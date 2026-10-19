@@ -1,0 +1,42 @@
+# CCS build output
+Debug/
+Release/
+bootloader/Debug/
+combined/
+*.obj
+*.o
+*.out
+*.map
+*.d
+*.pp
+
+# Libraries and host build artifacts
+*.a
+*.lib
+*.so
+*.dll
+*.exe
+build_rk3506/
+cmake/build_rk3506/
+
+# Local tools and temporary data
+.agents/
+.codex/
+.opencode/
+.sisyphus/
+opencode.json
+tmp/
+/.vscode
+logs/
+
+# Nested repository metadata
+rk3506_8710/.git/
+
+# Generated build outputs
+test_spi/build/
+test_spi/images/
+test_spi/reports/
+
+# Hardware evidence and historical backups
+test_spi/logs/
+test_spi/previous/

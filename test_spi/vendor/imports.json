@@ -1,0 +1,688 @@
+{
+  "created": "2026-10-14T16:18:36.218Z",
+  "description": "Original source hashes at import, before local test_spi adaptations",
+  "sources": [
+    "sys_intvecs.asm",
+    "sys_core.asm",
+    "sys_mpu.asm",
+    "sys_pmu.asm",
+    "dabort.asm",
+    "sys_startup.c",
+    "system.c",
+    "sys_selftest.c",
+    "errata_SSWF021_45.c",
+    "emif.c",
+    "pinmux.c",
+    "sys_vim.c",
+    "sys_phantom.c",
+    "esm.c"
+  ],
+  "files": [
+    {
+      "source": "source/sys_intvecs.asm",
+      "file": "firmware/hal/source/sys_intvecs.asm",
+      "bytes": 2550,
+      "sha256": "cee3bb06c5f64128fd72ff7bdde0c32fd985c744cd049e4e4a2a8d747631b0aa"
+    },
+    {
+      "source": "source/sys_core.asm",
+      "file": "firmware/hal/source/sys_core.asm",
+      "bytes": 19570,
+      "sha256": "f6fe8bf7d0812c90083dd12bcf226b3f3c381c63c04cd4c1efdfe97c39de3492"
+    },
+    {
+      "source": "source/sys_mpu.asm",
+      "file": "firmware/hal/source/sys_mpu.asm",
+      "bytes": 13926,
+      "sha256": "3f63ff68aa6b005241ebdca20beb421b3e7b8bd38580064f17c765d88c3fed02"
+    },
+    {
+      "source": "source/sys_pmu.asm",
+      "file": "firmware/hal/source/sys_pmu.asm",
+      "bytes": 7618,
+      "sha256": "da2ed7ee2ba7228c207f2bb4f932c818cb8ad38202dbc799b384a876a2e3b053"
+    },
+    {
+      "source": "source/dabort.asm",
+      "file": "firmware/hal/source/dabort.asm",
+      "bytes": 5706,
+      "sha256": "e4731283291d4fb8ddd75e92de53ddeca8726821c16229f5ae3073b26e853121"
+    },
+    {
+      "source": "source/sys_startup.c",
+      "file": "firmware/hal/source/sys_startup.c",
+      "bytes": 22981,
+      "sha256": "5886b0eed36f20160745a5673511c8e32afb2fd14aa3161127d55897848fb27f"
+    },
+    {
+      "source": "source/system.c",
+      "file": "firmware/hal/source/system.c",
+      "bytes": 29034,
+      "sha256": "be76e9ad030797c755e4d53fb15292cb7a5938acdff0fd28ec6e28c17270babf"
+    },
+    {
+      "source": "source/sys_selftest.c",
+      "file": "firmware/hal/source/sys_selftest.c",
+      "bytes": 93990,
+      "sha256": "be2b8b48506e54f6c98060c6e61125f419d7d54547696250e870ce333044bf2a"
+    },
+    {
+      "source": "source/errata_SSWF021_45.c",
+      "file": "firmware/hal/source/errata_SSWF021_45.c",
+      "bytes": 14260,
+      "sha256": "2f761f5b44200dfe9c21fba213fb5fff320bedb721e541a5b9ce9a1a02039f29"
+    },
+    {
+      "source": "source/emif.c",
+      "file": "firmware/hal/source/emif.c",
+      "bytes": 12346,
+      "sha256": "bc069d30ab035010e0e7904b5df9bf101349862b167142e29c8e828b2b8049a6"
+    },
+    {
+      "source": "source/pinmux.c",
+      "file": "firmware/hal/source/pinmux.c",
+      "bytes": 13785,
+      "sha256": "20e1eaedf7ae6c32b8f6bb4bd6ae6b5913cb78102909cd180b3f472011bc1201"
+    },
+    {
+      "source": "source/sys_vim.c",
+      "file": "firmware/hal/source/sys_vim.c",
+      "bytes": 34030,
+      "sha256": "15e5be37fab40a4de1547a5beb862e4b40f94536c03b22a08808ff4122fd137f"
+    },
+    {
+      "source": "source/sys_phantom.c",
+      "file": "firmware/hal/source/sys_phantom.c",
+      "bytes": 2272,
+      "sha256": "df23e4dac88c525c769e41a8fce274dc2209b60479742692fe9c7ecd75c2b1e3"
+    },
+    {
+      "source": "source/esm.c",
+      "file": "firmware/hal/source/esm.c",
+      "bytes": 25050,
+      "sha256": "badaa860e494789825fa64280142c1f97a75864221dfc2523f4f15b7ec150880"
+    },
+    {
+      "source": "source/sys_link.cmd",
+      "file": "firmware/hal/sys_link.cmd",
+      "bytes": 4462,
+      "sha256": "69c766999d68a73d0946ad51f7e813d938c8c58b77117f885964dcf3de0422dc"
+    },
+    {
+      "source": "include/Device_TMS570LS31.h",
+      "file": "firmware/hal/include/Device_TMS570LS31.h",
+      "bytes": 4719,
+      "sha256": "0576000183ed7159bbd0c6474a983852f9507ebd7f57a96001ea75335dca3f98"
+    },
+    {
+      "source": "include/Device_header.h",
+      "file": "firmware/hal/include/Device_header.h",
+      "bytes": 3485,
+      "sha256": "1579e9d08a5413a36a5c103d263425b1152706b81a34c61b94e443cd7abd65c6"
+    },
+    {
+      "source": "include/Device_types.h",
+      "file": "firmware/hal/include/Device_types.h",
+      "bytes": 6275,
+      "sha256": "02f2fa0158978dce442bc9661670593726de2b5eb316ef629b5d02fd7c472bd3"
+    },
+    {
+      "source": "include/MemMap.h",
+      "file": "firmware/hal/include/MemMap.h",
+      "bytes": 2460,
+      "sha256": "edfcf0795bd250ccb733e110dde30e5ac671d2a9cf15b94838f27badbddaee42"
+    },
+    {
+      "source": "include/adc.h",
+      "file": "firmware/hal/include/adc.h",
+      "bytes": 12122,
+      "sha256": "f881aa69376d3362a30a2034a45ed9a7ad91edead994ab176439af4a603c244f"
+    },
+    {
+      "source": "include/adc_telemetry.h",
+      "file": "firmware/hal/include/adc_telemetry.h",
+      "bytes": 580,
+      "sha256": "b77227748ae312a3ab64370bbe06f1ebdc1d038bdc4e6732d84d203d482ae8b8"
+    },
+    {
+      "source": "include/app_faults.h",
+      "file": "firmware/hal/include/app_faults.h",
+      "bytes": 721,
+      "sha256": "07bbdddac21a5a39828cda091461f893259e306b3ef4cafeb254dcd8280b3cda"
+    },
+    {
+      "source": "include/app_selftest.h",
+      "file": "firmware/hal/include/app_selftest.h",
+      "bytes": 530,
+      "sha256": "15d9bd4f2a189f178c1272ae5a8274920db40c94a2638eb1ba58e8648143b7b4"
+    },
+    {
+      "source": "include/can.h",
+      "file": "firmware/hal/include/can.h",
+      "bytes": 36943,
+      "sha256": "b63273b84d0c622c181a39a148b3f20a1853ab102641a01fb5e086248f3b91e2"
+    },
+    {
+      "source": "include/crc.h",
+      "file": "firmware/hal/include/crc.h",
+      "bytes": 9689,
+      "sha256": "499defaa124b17651a32b7a270d4249531714f990180ba3841b3d73e4fde35c7"
+    },
+    {
+      "source": "include/data_transfer.h",
+      "file": "firmware/hal/include/data_transfer.h",
+      "bytes": 7261,
+      "sha256": "dfa2c4e9ca14dec18c4a075856f79728947c04fa019c234f779b6eeab9c40e1d"
+    },
+    {
+      "source": "include/dcc.h",
+      "file": "firmware/hal/include/dcc.h",
+      "bytes": 11985,
+      "sha256": "8f9f92e8846ae41bdad5237a35168d1fbb8077a36320207c21c18310908d2893"
+    },
+    {
+      "source": "include/dmm.h",
+      "file": "firmware/hal/include/dmm.h",
+      "bytes": 10088,
+      "sha256": "94120aa2305d4daf1bc1ccf0a88e031826b73c85538a68f74a916cd3d3481707"
+    },
+    {
+      "source": "include/emac.h",
+      "file": "firmware/hal/include/emac.h",
+      "bytes": 16690,
+      "sha256": "762377556c4d8dc82e64c012d907399beac2245c31089d1657ec1bc2a3cfdeca"
+    },
+    {
+      "source": "include/emif.h",
+      "file": "firmware/hal/include/emif.h",
+      "bytes": 8437,
+      "sha256": "0d797aa550667dc6c1575dfab6336befe0df5f42fb865ebcb2d9c5b3f3534875"
+    },
+    {
+      "source": "include/errata_SSWF021_45.h",
+      "file": "firmware/hal/include/errata_SSWF021_45.h",
+      "bytes": 2040,
+      "sha256": "a1d3932e2b05ae84e14deb28caa507e8ddd045f72375df60e8a17f70c3cf901b"
+    },
+    {
+      "source": "include/errata_SSWF021_45_defs.h",
+      "file": "firmware/hal/include/errata_SSWF021_45_defs.h",
+      "bytes": 9379,
+      "sha256": "d271f8841d7a34cdd2f40ffe7c72daefd656ee1b38659008e40bff43c4b93368"
+    },
+    {
+      "source": "include/esm.h",
+      "file": "firmware/hal/include/esm.h",
+      "bytes": 33746,
+      "sha256": "40c6ec01232a281df303289b8e1608556728ec84ebe186d77d075188a3f92d20"
+    },
+    {
+      "source": "include/external_watchdog.h",
+      "file": "firmware/hal/include/external_watchdog.h",
+      "bytes": 540,
+      "sha256": "e9e228c8ee5ad97bdfcbbcea9637527c8756cdb46fe28f33f7f22ddc323e213b"
+    },
+    {
+      "source": "include/fee_interface.h",
+      "file": "firmware/hal/include/fee_interface.h",
+      "bytes": 13189,
+      "sha256": "6cef1e4daca8dbc2962e3c30640bdc68052a70f392aef9a01ae195ebb761d77b"
+    },
+    {
+      "source": "include/fpga_param_store.h",
+      "file": "firmware/hal/include/fpga_param_store.h",
+      "bytes": 1768,
+      "sha256": "b1a698aacfca7382c0fc2a0770c1a3b68b87b7be92fc083dcd1ca3d34d25dc97"
+    },
+    {
+      "source": "include/fpga_protocol.h",
+      "file": "firmware/hal/include/fpga_protocol.h",
+      "bytes": 3284,
+      "sha256": "5803f2500f27ececeab12926c2d81b039bf27148227d1518444507457e7b04f2"
+    },
+    {
+      "source": "include/gio.h",
+      "file": "firmware/hal/include/gio.h",
+      "bytes": 7663,
+      "sha256": "655dbeb77d54dadf8f908850f9232955b68bfc32f9b0db609e1f71ab39fff926"
+    },
+    {
+      "source": "include/hal_stdtypes.h",
+      "file": "firmware/hal/include/hal_stdtypes.h",
+      "bytes": 5444,
+      "sha256": "8d720f298575a94aa2b45278ab278761d83ec303d18456cbb6ef742de4f16a00"
+    },
+    {
+      "source": "include/het.h",
+      "file": "firmware/hal/include/het.h",
+      "bytes": 25318,
+      "sha256": "ccf3835308a27dae3d8f5817c819a56b51a632b2860b450c1b66b9474d03f54f"
+    },
+    {
+      "source": "include/htu.h",
+      "file": "firmware/hal/include/htu.h",
+      "bytes": 2294,
+      "sha256": "9ef14d120b2e389d4c2833c4efd8a9c5e749c7821f4db58143db1acf7080fd28"
+    },
+    {
+      "source": "include/hw_emac.h",
+      "file": "firmware/hal/include/hw_emac.h",
+      "bytes": 43686,
+      "sha256": "5dc0d9da1e5eb20b556dea3a58fb0c098d2ba62215763a9c904933fb82654333"
+    },
+    {
+      "source": "include/hw_emac_ctrl.h",
+      "file": "firmware/hal/include/hw_emac_ctrl.h",
+      "bytes": 3500,
+      "sha256": "8b0385414598ede82cf7ea084fb44b6dc877e1b4c49a5a294a7c1365d955212d"
+    },
+    {
+      "source": "include/hw_mdio.h",
+      "file": "firmware/hal/include/hw_mdio.h",
+      "bytes": 7446,
+      "sha256": "a844e6d71db8f8bc17089ef33f6fc238295bf6286a43389844986ff914d7a68c"
+    },
+    {
+      "source": "include/hw_reg_access.h",
+      "file": "firmware/hal/include/hw_reg_access.h",
+      "bytes": 3344,
+      "sha256": "d3ef1fa469c96df95764dd206da4cb47fe7630178eaa51a34b69851c177b47ab"
+    },
+    {
+      "source": "include/i2c.h",
+      "file": "firmware/hal/include/i2c.h",
+      "bytes": 9407,
+      "sha256": "7249cf3664c357dc02c986b4b85e67f0613cb8563a92e31a17062a6a53b21b1d"
+    },
+    {
+      "source": "include/lin.h",
+      "file": "firmware/hal/include/lin.h",
+      "bytes": 10232,
+      "sha256": "4126e3519eebaa3e3e348549d736c08f83742b91cdc469a2963ff67d019aa720"
+    },
+    {
+      "source": "include/mdio.h",
+      "file": "firmware/hal/include/mdio.h",
+      "bytes": 3073,
+      "sha256": "02ede69c106556a958c15dad8bd8b73e8beeb11f7bee113422247f5e55c8ae57"
+    },
+    {
+      "source": "include/mibspi.h",
+      "file": "firmware/hal/include/mibspi.h",
+      "bytes": 26321,
+      "sha256": "082675e73c989977a6d7c277e9b8746e70ad5ba7979a9b9893bf2aeb0fc85cb2"
+    },
+    {
+      "source": "include/phy_dp83640.h",
+      "file": "firmware/hal/include/phy_dp83640.h",
+      "bytes": 5293,
+      "sha256": "1b11d419a1d1d22863e67ba4593c136470ccff1ad3721ebe023ff9533b7247c2"
+    },
+    {
+      "source": "include/pinmux.h",
+      "file": "firmware/hal/include/pinmux.h",
+      "bytes": 46049,
+      "sha256": "71b37722d3d8eb9afd3436becf4d6fd9dc106412b404a8c6397d6f7b9a25a925"
+    },
+    {
+      "source": "include/pom.h",
+      "file": "firmware/hal/include/pom.h",
+      "bytes": 12963,
+      "sha256": "0bcdadf9044a21c074f322f91a204a0c8957e08eaf8262140f0773f9c1c11199"
+    },
+    {
+      "source": "include/reg_adc.h",
+      "file": "firmware/hal/include/reg_adc.h",
+      "bytes": 10576,
+      "sha256": "40253435cb588fb39bb20d1603a445178beb44778ff00623c5bec6648e204914"
+    },
+    {
+      "source": "include/reg_can.h",
+      "file": "firmware/hal/include/reg_can.h",
+      "bytes": 9384,
+      "sha256": "5e3db24675b304f5b3c7eb5c75601ca418393ef5a404061d688d7c9c18b9cf53"
+    },
+    {
+      "source": "include/reg_crc.h",
+      "file": "firmware/hal/include/reg_crc.h",
+      "bytes": 6434,
+      "sha256": "eb7ca51703f7f2164461b00c8112f39d034bca1634ada6d80fb1914e6f8fbf12"
+    },
+    {
+      "source": "include/reg_dcc.h",
+      "file": "firmware/hal/include/reg_dcc.h",
+      "bytes": 3632,
+      "sha256": "a408a26b4933649ea33dff9862e4da0b6aab67f8e3ff9b91f7373c74689afbba"
+    },
+    {
+      "source": "include/reg_dma.h",
+      "file": "firmware/hal/include/reg_dma.h",
+      "bytes": 10188,
+      "sha256": "aeef5642e910ad49349d2054d28aa3bf699eeca073074f01c9c090f343257f7e"
+    },
+    {
+      "source": "include/reg_dmm.h",
+      "file": "firmware/hal/include/reg_dmm.h",
+      "bytes": 5799,
+      "sha256": "f2efcac16fa78c645e00bce7e0d3f24d56dcb2cdc8b94a77876264d09ea571a2"
+    },
+    {
+      "source": "include/reg_efc.h",
+      "file": "firmware/hal/include/reg_efc.h",
+      "bytes": 4140,
+      "sha256": "adfe65ef299f2ad4385e14a9a7fc7168d3dfe1dd2fb55e9591c101d2482c08c2"
+    },
+    {
+      "source": "include/reg_emif.h",
+      "file": "firmware/hal/include/reg_emif.h",
+      "bytes": 3643,
+      "sha256": "d3be9ebe436f21cc5ab9465424f14487b4afb3ecf0c9dce2574bfda5e5a44c93"
+    },
+    {
+      "source": "include/reg_esm.h",
+      "file": "firmware/hal/include/reg_esm.h",
+      "bytes": 3886,
+      "sha256": "d40fafe82b2c29d85f0edf406151ad2c8f3251dd3fd7533eccff45700f69f96a"
+    },
+    {
+      "source": "include/reg_flash.h",
+      "file": "firmware/hal/include/reg_flash.h",
+      "bytes": 4737,
+      "sha256": "f8ecf24d5a957e60e11a16707552731349d7cb3f6de75e4316bfd25dc0b9309b"
+    },
+    {
+      "source": "include/reg_gio.h",
+      "file": "firmware/hal/include/reg_gio.h",
+      "bytes": 4556,
+      "sha256": "010b5354cb8af9890469da3f74191c9c9b3e0d58b2e8201cc707551aaed875e8"
+    },
+    {
+      "source": "include/reg_het.h",
+      "file": "firmware/hal/include/reg_het.h",
+      "bytes": 7463,
+      "sha256": "4005402cc28d06d55ecee388fc510525b524e106ad9b2491dffd8fff3b936d60"
+    },
+    {
+      "source": "include/reg_htu.h",
+      "file": "firmware/hal/include/reg_htu.h",
+      "bytes": 4302,
+      "sha256": "da3406c5213542dcd85d6f466701a8e7f6d5e59a427575055b4239cef5ced8c6"
+    },
+    {
+      "source": "include/reg_i2c.h",
+      "file": "firmware/hal/include/reg_i2c.h",
+      "bytes": 6547,
+      "sha256": "9b6e1535f3538fe52b9fbd6ece3f1beec562a77ef67feddd42105c9d07c8f8ef"
+    },
+    {
+      "source": "include/reg_lin.h",
+      "file": "firmware/hal/include/reg_lin.h",
+      "bytes": 5660,
+      "sha256": "a438aa085f54276a4b21878d6908787586f9f212720cfc072102131cd9503a1e"
+    },
+    {
+      "source": "include/reg_mibspi.h",
+      "file": "firmware/hal/include/reg_mibspi.h",
+      "bytes": 9729,
+      "sha256": "63484ac06768c7a1bb9aa913443ad47d26c0d8cb9a66cfa68f1854c4552c640c"
+    },
+    {
+      "source": "include/reg_pbist.h",
+      "file": "firmware/hal/include/reg_pbist.h",
+      "bytes": 3812,
+      "sha256": "d0c6c96fa2f34418eeac8911e9cd98d691d52d5ed752c5d9ff37c7df499df938"
+    },
+    {
+      "source": "include/reg_pcr.h",
+      "file": "firmware/hal/include/reg_pcr.h",
+      "bytes": 3846,
+      "sha256": "3e2cdd4bc8a5ee4c629b4e1ef0855e5825680b7b4cb09fdefba0a281d5502340"
+    },
+    {
+      "source": "include/reg_pinmux.h",
+      "file": "firmware/hal/include/reg_pinmux.h",
+      "bytes": 6528,
+      "sha256": "ebbca1ef10aaa64d104d9352526ba7380c263239580c74d9b80391384c4bc6d5"
+    },
+    {
+      "source": "include/reg_pmm.h",
+      "file": "firmware/hal/include/reg_pmm.h",
+      "bytes": 4354,
+      "sha256": "e02e1ec01fec14cba8550c1b6de842a4086d274f8fc0968b2d14c82c7adbd663"
+    },
+    {
+      "source": "include/reg_pom.h",
+      "file": "firmware/hal/include/reg_pom.h",
+      "bytes": 4420,
+      "sha256": "596c5012f6d7f7d6048b9d3c3c11e82df2d9e616968e9d06589c2399892b917d"
+    },
+    {
+      "source": "include/reg_rti.h",
+      "file": "firmware/hal/include/reg_rti.h",
+      "bytes": 5845,
+      "sha256": "526b51fbb01fbdcc3228d9cbcc5013f9ba1396089736ffcbf171b5d694172cc5"
+    },
+    {
+      "source": "include/reg_rtp.h",
+      "file": "firmware/hal/include/reg_rtp.h",
+      "bytes": 4572,
+      "sha256": "6bba6dea343edfe2d721bd8a6a29f734e21be63c21a32b58a212393a85a1c10b"
+    },
+    {
+      "source": "include/reg_sci.h",
+      "file": "firmware/hal/include/reg_sci.h",
+      "bytes": 5257,
+      "sha256": "b8c1f38ff7298fb7989ce9b262f9c73bff7c527e1d56b353b5998b2d0ddfa2e8"
+    },
+    {
+      "source": "include/reg_spi.h",
+      "file": "firmware/hal/include/reg_spi.h",
+      "bytes": 6710,
+      "sha256": "f2df2513e02f9d32da4209ff960c6ccb088a702e1ecf7d9758ecdc3848a6af53"
+    },
+    {
+      "source": "include/reg_stc.h",
+      "file": "firmware/hal/include/reg_stc.h",
+      "bytes": 3669,
+      "sha256": "7f8420ee5bdf91f6f147076a64941796eeb6d6b0d7e2fc2860dd216cdca88b6c"
+    },
+    {
+      "source": "include/reg_system.h",
+      "file": "firmware/hal/include/reg_system.h",
+      "bytes": 7237,
+      "sha256": "c22646bb19edfab5d49b722562680ade721d98f3a94bc02e62459afb24ee39d8"
+    },
+    {
+      "source": "include/reg_tcram.h",
+      "file": "firmware/hal/include/reg_tcram.h",
+      "bytes": 3133,
+      "sha256": "f158b6618fcc1b2ff217435a9963ceb7c2bf992c4de00cffdddefab26d65b59d"
+    },
+    {
+      "source": "include/reg_vim.h",
+      "file": "firmware/hal/include/reg_vim.h",
+      "bytes": 4244,
+      "sha256": "4cb94b815411ca426adaf6a09edaa7cd4e78fb6723ace1cc6320aaa3fc6bedcc"
+    },
+    {
+      "source": "include/rti.h",
+      "file": "firmware/hal/include/rti.h",
+      "bytes": 9626,
+      "sha256": "160b8292faf6a10aebf2cfd762d17127d0a8fd410a758819deefde5902255f50"
+    },
+    {
+      "source": "include/rtp.h",
+      "file": "firmware/hal/include/rtp.h",
+      "bytes": 10081,
+      "sha256": "f64c6f101f73059daf214d0274c6496aab4cb9638543bf3dc619ce71abb65e05"
+    },
+    {
+      "source": "include/sci.h",
+      "file": "firmware/hal/include/sci.h",
+      "bytes": 7284,
+      "sha256": "53e647511cc3f921b5699be0c5914b563231762c68c9ef478d2af8c81320bece"
+    },
+    {
+      "source": "include/spi.h",
+      "file": "firmware/hal/include/spi.h",
+      "bytes": 13151,
+      "sha256": "20130439595dfb3df9ed3c5c201f2ff1056f2398f3cfe58050a70f7d8bbc407a"
+    },
+    {
+      "source": "include/spi_flash.h",
+      "file": "firmware/hal/include/spi_flash.h",
+      "bytes": 792,
+      "sha256": "733dc5ee9f0f0746279ac15236e47790f8b0d5ce43becb6bc29823aa39de893c"
+    },
+    {
+      "source": "include/std_nhet.h",
+      "file": "firmware/hal/include/std_nhet.h",
+      "bytes": 68443,
+      "sha256": "be9755e26f19e4ca40b4cddb99904c0007f89b858dc3430cc12cc11ea29ff601"
+    },
+    {
+      "source": "include/sys_common.h",
+      "file": "firmware/hal/include/sys_common.h",
+      "bytes": 4012,
+      "sha256": "1f63a3fba9efb9c25f6a6612ed006c478bbd0d046461f5d5b62f95114b75f54f"
+    },
+    {
+      "source": "include/sys_core.h",
+      "file": "firmware/hal/include/sys_core.h",
+      "bytes": 12704,
+      "sha256": "37c81eb24fa2272eff8e7ff3bdbec02e9a8a9a84591230cd79ff6f09a0015ab9"
+    },
+    {
+      "source": "include/sys_dma.h",
+      "file": "firmware/hal/include/sys_dma.h",
+      "bytes": 10625,
+      "sha256": "6a589362f8e109f0c3ad9155d602df1f239b348575adbf5117c0e6f6d91927b8"
+    },
+    {
+      "source": "include/sys_mpu.h",
+      "file": "firmware/hal/include/sys_mpu.h",
+      "bytes": 21383,
+      "sha256": "910ebf127fb869201c4e507bfec5f326241ad98c7a5cd6047d0c6c736089023e"
+    },
+    {
+      "source": "include/sys_pcr.h",
+      "file": "firmware/hal/include/sys_pcr.h",
+      "bytes": 10473,
+      "sha256": "5170a4e77783aefa61d8294b64d635253817697fceb88f1edec8b7b0dc4d6d42"
+    },
+    {
+      "source": "include/sys_pmm.h",
+      "file": "firmware/hal/include/sys_pmm.h",
+      "bytes": 5712,
+      "sha256": "1e3f4a44c110eb3d2208ea0c9e4310d079475283b400bd2fa8124271cf283c63"
+    },
+    {
+      "source": "include/sys_pmu.h",
+      "file": "firmware/hal/include/sys_pmu.h",
+      "bytes": 8468,
+      "sha256": "713a2675449c43a7329ca8e93f4140742d1e3cbdec0d010c43bd9193a3a7dfa8"
+    },
+    {
+      "source": "include/sys_selftest.h",
+      "file": "firmware/hal/include/sys_selftest.h",
+      "bytes": 17120,
+      "sha256": "c99ba854e78e31e46a1c25be7e6bc6196b6122113ff93daa1d046f10e7738073"
+    },
+    {
+      "source": "include/sys_vim.h",
+      "file": "firmware/hal/include/sys_vim.h",
+      "bytes": 23543,
+      "sha256": "700cc31940df6507e3aabd7b67a7ce2770bd92260c6f854f82aa4a8e99fd61f5"
+    },
+    {
+      "source": "include/system.h",
+      "file": "firmware/hal/include/system.h",
+      "bytes": 17679,
+      "sha256": "1ffa021483a330272dfbbfafd1681fec1ddade10b8900aac1e6919224a9a117b"
+    },
+    {
+      "source": "include/ti_fee.h",
+      "file": "firmware/hal/include/ti_fee.h",
+      "bytes": 32434,
+      "sha256": "98cfebe159d1bf68c25aab33f33e6d4a6d61343ff709deb0f6ca3f02b391cc24"
+    },
+    {
+      "source": "include/ti_fee_cfg.h",
+      "file": "firmware/hal/include/ti_fee_cfg.h",
+      "bytes": 3028,
+      "sha256": "97e4f78fdd9ae53f4fc8ef19ed737c663951512bd4d540198ebfde33831b1a94"
+    },
+    {
+      "source": "include/ti_fee_types.h",
+      "file": "firmware/hal/include/ti_fee_types.h",
+      "bytes": 11259,
+      "sha256": "9c4cb77dd3f9482db770ad4e9ee10bc99157253d4a0de4554fe2c53a657e3196"
+    },
+    {
+      "source": "include/tk8710_sat_payload_app.h",
+      "file": "firmware/hal/include/tk8710_sat_payload_app.h",
+      "bytes": 7837,
+      "sha256": "bfe59ef21b5751d5cb089f8f82e35af5e932f896eabe788203308ceec8a78a4c"
+    },
+    {
+      "source": "targetConfigs/TMS570LS3137.ccxml",
+      "file": "target/TMS570LS3137.ccxml",
+      "bytes": 1222,
+      "sha256": "a28b0473c79ff2c14c13aba80a4cd59d2009748d43daf436752982ad7fe08b7c"
+    },
+    {
+      "source": "tools/fpga_jtool_tester/jtool.dll",
+      "file": "vendor/jtool/jtool.dll",
+      "bytes": 137216,
+      "sha256": "9f0b9f9dfa4d88f105abce3455f93c5888e4cd06bc32d1e37180c762c70284c8"
+    },
+    {
+      "source": "tools/fpga_jtool_tester/jtool.h",
+      "file": "vendor/jtool/jtool.h",
+      "bytes": 10116,
+      "sha256": "a02682e8571c4bfb6ece613e8eb4b5aad72d6e72d424c5108a294b91d62112ac"
+    },
+    {
+      "source": "参考代码/ti_bootloader_ls31_boot_at_0x180000/ti_bootloader_ls31_boot_at_0x180000/ti_bootloader_ls31/其他工程/boot/TurMass.out",
+      "file": "boot/TurMass.out",
+      "bytes": 319188,
+      "sha256": "2c98204f743e08816fc5de5d0a19a330c74142be1394912341009afb93d6075f"
+    },
+    {
+      "source": "scripts/build-turmass-test-image.js",
+      "file": "scripts/pack_image.js",
+      "bytes": 6598,
+      "sha256": "556d565b426ae7af8e32ed1208b74919e859d5dc107f9686a3c6a78a3742f11c"
+    },
+    {
+      "source": "combined/spi_usb_bench_20261014/fixed/app.out",
+      "file": "previous/app.out",
+      "bytes": 1667004,
+      "sha256": "32cf8f145b0499a417bb91b6f3c977d04946b461e2ab0b49c00e51e74e94ddb1"
+    },
+    {
+      "source": "combined/spi_usb_bench_20261014/fixed/app.bin",
+      "file": "previous/app.bin",
+      "bytes": 229664,
+      "sha256": "a6008406d2675a6c06d711cb3a616acc73a502459eef9e3cb3c4217e217a06dc"
+    },
+    {
+      "source": "combined/spi_usb_bench_20261014/fixed/boot.bin",
+      "file": "previous/boot.bin",
+      "bytes": 48760,
+      "sha256": "723337d14b6f9b8f2d4d3416359aab7ab71068f184e442e240709f9acd80d26a"
+    },
+    {
+      "source": "combined/spi_usb_bench_20261014/fixed/manifest.json",
+      "file": "previous/manifest.json",
+      "bytes": 1546,
+      "sha256": "6073844bc5a287875102e58242882b39fb11a2bff8f3e9a1a92309273c7c3b8a"
+    },
+    {
+      "source": "combined/spi_usb_bench_20261014/fixed/turmass_boot_app_flash.hex",
+      "file": "previous/turmass_boot_app_flash.hex",
+      "bytes": 765764,
+      "sha256": "2fd98487b8837aca89f9a5e71ada857a41af84b46ae1e3843f36db4f5e8f2f7b"
+    }
+  ]
+}

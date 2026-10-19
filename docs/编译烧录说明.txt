@@ -1,0 +1,7 @@
+cd F:\opencode\02-new-projects\02-embedded-software\tms570ls3137_halcogen_base_570RAM
+powershell -ExecutionPolicy Bypass -File .\scripts\build-bootloader.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configuration Debug
+powershell -ExecutionPolicy Bypass -File .\scripts\build-combined-image.ps1
+F:\ti\uniflash_9.6.0\dslite.bat --config=targetConfigs\TMS570LS3137.ccxml --flash combined\tms570_boot_app_flash.hex --verify --verbose
+
+说明：-DataTransferSpi2SlaveTest 只用于 PC/JTOOL bench 验证。正式数传固件不要加该参数；正式 SPI2 路径为 TMS570 SPI2 master -> FPGA slave，当前 JTOOL DLL 不能被动抓取该路径。

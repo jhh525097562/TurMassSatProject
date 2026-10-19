@@ -1,0 +1,1953 @@
+#include "data_transfer.h"
+
+#include <string.h>
+
+#include "spi_flash.h"
+
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+#include "spi.h"
+#include "tk8710_hal.h"
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+#include "reg_esm.h"
+#include "sys_dma.h"
+#endif
+#endif
+
+#define DATA_TRANSFER_METADATA_MAGIC 0x44545846UL
+#define DATA_TRANSFER_METADATA_VERSION 1U
+#define DATA_TRANSFER_METADATA_LEN 24U
+#define DATA_TRANSFER_RECORD_HEADER_LEN 8U
+#define DATA_TRANSFER_RUNTIME_MAGIC 0x44545254UL
+#define DATA_TRANSFER_PAYLOAD_VERSION 1U
+#define DATA_TRANSFER_FIRST_USER_PAYLOAD_LEN 96U
+#define DATA_TRANSFER_CAPTURE_HEADER_LEN 20U
+#define DATA_TRANSFER_SWEEP_HEADER_LEN 32U
+#define DATA_TRANSFER_SWEEP_POINT_LEN 36U
+#define DATA_TRANSFER_SPI2_WAIT_LIMIT 100000UL
+#define DATA_TRANSFER_ALPHABET_PATTERN_TOTAL (64UL * 1024UL)
+#define DATA_TRANSFER_ALPHABET_PATTERN_CHUNK 512U
+
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+#define DATA_TRANSFER_SPI2_IDLE_BYTE 0xFFU
+#define DATA_TRANSFER_SPI2_DMA_RX_CHANNEL 2U
+#define DATA_TRANSFER_SPI2_DMA_TX_CHANNEL 3U
+#define DATA_TRANSFER_SPI2_DMA_RX_REQUEST 2U
+#define DATA_TRANSFER_SPI2_DMA_TX_REQUEST 3U
+#define DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK \
+    (((uint32_t)1U << DATA_TRANSFER_SPI2_DMA_RX_CHANNEL) | \
+     ((uint32_t)1U << DATA_TRANSFER_SPI2_DMA_TX_CHANNEL))
+#define DATA_TRANSFER_SPI2_DMA_REQUEST_ENABLE ((uint32_t)1U << 16U)
+#define DATA_TRANSFER_SPI2_DMA_PORT_B_ASSIGNMENT 4U
+#define DATA_TRANSFER_SPI2_DMA_PORT_B_BYPASS ((uint32_t)1U << 18U)
+#define DATA_TRANSFER_SPI2_DMA_COUNT_MASK 0x1FFFU
+#define DATA_TRANSFER_DMA_ESM_ERROR_MASK (((uint32_t)1U << 5U) | ((uint32_t)1U << 13U))
+#endif
+
+typedef struct
+{
+    uint32_t runtimeMagic;
+    uint32_t head;
+    uint32_t tail;
+    uint32_t metadataSequence;
+    uint32_t metadataNext;
+    uint32_t ramLength;
+    uint32_t utcBaseSeconds;
+    uint32_t utcSyncLocalSeconds;
+    uint32_t txFlashRead;
+    uint32_t txFlashEnd;
+    uint32_t txRamLength;
+    uint32_t txRamRead;
+    uint32_t txStartTail;
+    uint32_t txStartHead;
+    uint32_t txStartRamLength;
+    uint32_t txStartCount;
+    uint32_t txFramesBuilt;
+    uint32_t txFramesSent;
+    uint32_t txSendErrors;
+    uint32_t flashLastError;
+    uint32_t flashLastOffset;
+    int32_t lastBuildResult;
+    int32_t lastSendResult;
+    uint16_t txPacketSeq;
+    uint16_t lastFrameLength;
+    uint16_t lastPacketSeq;
+    uint8_t initialized;
+    uint8_t transmitActive;
+    uint8_t utcValid;
+    uint8_t flashAvailable;
+    uint8_t ram[DATA_TRANSFER_RAM_CAPACITY];
+    uint8_t txRam[DATA_TRANSFER_RAM_CAPACITY];
+    uint8_t txFrame[DATA_TRANSFER_FRAME_LEN];
+    uint8_t txFramePending;
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    uint32_t slaveTxWords[DATA_TRANSFER_FRAME_LEN];
+    volatile uint32_t slaveRxWords[DATA_TRANSFER_FRAME_LEN];
+#endif
+    uint32_t slaveProcessCount;
+    uint32_t slaveRxReadyCount;
+    uint32_t slavePc2ChangeCount;
+    uint32_t slaveLastPc2;
+    uint32_t slaveLastFlg;
+    uint32_t slaveLastPc0;
+    uint32_t slaveLastPc1;
+    uint32_t slaveLastGcr1;
+    uint32_t slaveDmaStatus;
+    uint32_t slaveDmaPending;
+    uint32_t slaveDmaHwEnable;
+    uint32_t slaveDmaBtcFlag;
+    uint32_t slaveDmaErrorEpoch;
+    uint32_t slaveLastRxChecksum;
+    uint16_t slaveDmaRxRemaining;
+    uint16_t slaveDmaTxRemaining;
+    uint16_t slaveLastTransferred;
+    uint8_t slaveLastRxFirst;
+    uint8_t slaveLastRxLast;
+    uint8_t slaveDmaStarted;
+    uint8_t slaveDmaError;
+    uint16_t slaveOffset;
+    uint8_t slaveFrameReady;
+    uint8_t slaveNeedsReset;
+    int8_t slaveResult;
+#endif
+} DataTransferContext;
+
+#if !defined(FPGA_PROTOCOL_HOST_TEST) && defined(__TI_COMPILER_VERSION__)
+#pragma DATA_SECTION(g_dataTransfer, ".tk8710_sdram")
+#endif
+static DataTransferContext g_dataTransfer;
+/* C runtime clears this .bss guard each boot; the SDRAM context is NOINIT. */
+static uint8_t g_dataTransferInitialized;
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+/* Only the ESM callback advances this counter; foreground never clears it. */
+static volatile uint32_t g_dataTransferDmaErrorEpoch;
+#endif
+
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+static uint32_t g_testTimestamp;
+static struct
+{
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    uint16_t received;
+    uint32_t btcFlags;
+    uint32_t esmGroup1Status;
+    uint8_t error;
+    uint8_t busy;
+    uint8_t csActive;
+#else
+    int sendResult;
+    uint32_t sendCount;
+    uint8_t frame[DATA_TRANSFER_FRAME_LEN];
+#endif
+} g_testSpi2;
+#endif
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint32_t DataTransferReadBe32(const uint8_t *data)
+{
+    return ((uint32_t)data[0] << 24U) |
+           ((uint32_t)data[1] << 16U) |
+           ((uint32_t)data[2] << 8U) |
+           data[3];
+}
+#endif
+
+static void DataTransferWriteBe16(uint8_t *data, uint16_t value)
+{
+    data[0] = (uint8_t)(value >> 8U);
+    data[1] = (uint8_t)value;
+}
+
+static void DataTransferWriteBe32(uint8_t *data, uint32_t value)
+{
+    data[0] = (uint8_t)(value >> 24U);
+    data[1] = (uint8_t)(value >> 16U);
+    data[2] = (uint8_t)(value >> 8U);
+    data[3] = (uint8_t)value;
+}
+
+static void DataTransferWriteBe64(uint8_t *data, uint64_t value)
+{
+    DataTransferWriteBe32(&data[0], (uint32_t)(value >> 32U));
+    DataTransferWriteBe32(&data[4], (uint32_t)value);
+}
+
+static void DataTransferWriteFloatBe32(uint8_t *data, float value)
+{
+    uint32_t bits;
+
+    (void)memcpy(&bits, &value, sizeof(bits));
+    DataTransferWriteBe32(data, bits);
+}
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint32_t DataTransferChecksum32(const uint8_t *data, uint32_t length)
+{
+    uint32_t i;
+    uint32_t sum = 0U;
+
+    for (i = 0U; i < length; i++)
+    {
+        sum = (sum << 5U) - sum + data[i];
+    }
+    return ~sum;
+}
+#endif
+
+static uint16_t DataTransferFrameChecksum(const uint8_t *frame)
+{
+    uint32_t i;
+    uint32_t sum = 0U;
+
+    for (i = 0U; i < (DATA_TRANSFER_FRAME_LEN - 2U); i += 2U)
+    {
+        sum += ((uint16_t)frame[i] << 8U) | frame[i + 1U];
+    }
+    return (uint16_t)sum;
+}
+
+static uint32_t DataTransferNowSeconds(void)
+{
+    uint32_t localSeconds;
+
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    localSeconds = g_testTimestamp;
+#else
+    localSeconds = (uint32_t)(TK8710GetTimeUs() / 1000000ULL);
+#endif
+    if (g_dataTransfer.utcValid != 0U)
+    {
+        return g_dataTransfer.utcBaseSeconds + (localSeconds - g_dataTransfer.utcSyncLocalSeconds);
+    }
+    return localSeconds;
+}
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint32_t DataTransferAdvanceSector(uint32_t address)
+{
+    address += DATA_TRANSFER_FLASH_SECTOR_SIZE;
+    if (address >= DATA_TRANSFER_FLASH_TOTAL_SIZE)
+    {
+        address = DATA_TRANSFER_FLASH_DATA_START;
+    }
+    return address;
+}
+#endif
+
+static void DataTransferSetEmptyState(void)
+{
+    g_dataTransfer.head = DATA_TRANSFER_FLASH_DATA_START;
+    g_dataTransfer.tail = DATA_TRANSFER_FLASH_DATA_START;
+    g_dataTransfer.metadataSequence = 0U;
+    g_dataTransfer.metadataNext = 0U;
+}
+
+static void DataTransferSetEmptyPending(void)
+{
+    g_dataTransfer.head = DATA_TRANSFER_FLASH_DATA_START;
+    g_dataTransfer.tail = DATA_TRANSFER_FLASH_DATA_START;
+}
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint8_t DataTransferAddressInDataRegion(uint32_t address)
+{
+    return ((address >= DATA_TRANSFER_FLASH_DATA_START) &&
+            (address < DATA_TRANSFER_FLASH_TOTAL_SIZE) &&
+            ((address % DATA_TRANSFER_FLASH_SECTOR_SIZE) == 0U))
+               ? 1U
+               : 0U;
+}
+
+static void DataTransferBuildMetadata(uint8_t *record, uint32_t sequence,
+                                      uint32_t head, uint32_t tail)
+{
+    (void)memset(record, 0xFF, DATA_TRANSFER_METADATA_LEN);
+    DataTransferWriteBe32(&record[0], DATA_TRANSFER_METADATA_MAGIC);
+    DataTransferWriteBe16(&record[4], DATA_TRANSFER_METADATA_VERSION);
+    DataTransferWriteBe16(&record[6], DATA_TRANSFER_METADATA_LEN);
+    DataTransferWriteBe32(&record[8], sequence);
+    DataTransferWriteBe32(&record[12], head);
+    DataTransferWriteBe32(&record[16], tail);
+    DataTransferWriteBe32(&record[20], DataTransferChecksum32(record, 20U));
+}
+
+static uint8_t DataTransferMetadataIsBlank(const uint8_t *record)
+{
+    uint32_t i;
+
+    for (i = 0U; i < DATA_TRANSFER_METADATA_LEN; i++)
+    {
+        if (record[i] != 0xFFU)
+        {
+            return 0U;
+        }
+    }
+    return 1U;
+}
+
+static uint8_t DataTransferMetadataIsValid(const uint8_t *record)
+{
+    uint32_t head;
+    uint32_t tail;
+
+    if ((DataTransferReadBe32(&record[0]) != DATA_TRANSFER_METADATA_MAGIC) ||
+        (((uint16_t)record[4] << 8U | record[5]) != DATA_TRANSFER_METADATA_VERSION) ||
+        (((uint16_t)record[6] << 8U | record[7]) != DATA_TRANSFER_METADATA_LEN) ||
+        (DataTransferReadBe32(&record[20]) != DataTransferChecksum32(record, 20U)))
+    {
+        return 0U;
+    }
+    head = DataTransferReadBe32(&record[12]);
+    tail = DataTransferReadBe32(&record[16]);
+    return ((DataTransferAddressInDataRegion(head) != 0U) &&
+            (DataTransferAddressInDataRegion(tail) != 0U))
+               ? 1U
+               : 0U;
+}
+
+static void DataTransferLoadMetadata(void)
+{
+    uint8_t record[DATA_TRANSFER_METADATA_LEN];
+    uint32_t offset;
+    uint8_t found = 0U;
+
+    DataTransferSetEmptyState();
+    for (offset = DATA_TRANSFER_FLASH_METADATA_START;
+         (offset + DATA_TRANSFER_METADATA_LEN) <= DATA_TRANSFER_FLASH_SECTOR_SIZE;
+         offset += DATA_TRANSFER_FLASH_PAGE_SIZE)
+    {
+        if (SpiFlash_Read(offset, record, sizeof(record)) != 0)
+        {
+            break;
+        }
+        if (DataTransferMetadataIsBlank(record) != 0U)
+        {
+            g_dataTransfer.metadataNext = offset;
+            return;
+        }
+        if (DataTransferMetadataIsValid(record) != 0U)
+        {
+            g_dataTransfer.metadataSequence = DataTransferReadBe32(&record[8]);
+            g_dataTransfer.head = DataTransferReadBe32(&record[12]);
+            g_dataTransfer.tail = DataTransferReadBe32(&record[16]);
+            g_dataTransfer.metadataNext = offset + DATA_TRANSFER_FLASH_PAGE_SIZE;
+            found = 1U;
+        }
+    }
+    if (found == 0U)
+    {
+        DataTransferSetEmptyState();
+    }
+}
+#endif
+
+static int DataTransferSaveMetadata(void)
+{
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    uint8_t record[DATA_TRANSFER_METADATA_LEN];
+
+    if ((g_dataTransfer.metadataNext + DATA_TRANSFER_METADATA_LEN) > DATA_TRANSFER_FLASH_SECTOR_SIZE)
+    {
+        if (SpiFlash_EraseSector(DATA_TRANSFER_FLASH_METADATA_START) != 0)
+        {
+            return -1;
+        }
+        g_dataTransfer.metadataNext = DATA_TRANSFER_FLASH_METADATA_START;
+    }
+    g_dataTransfer.metadataSequence++;
+    DataTransferBuildMetadata(record, g_dataTransfer.metadataSequence,
+                              g_dataTransfer.head, g_dataTransfer.tail);
+    if (SpiFlash_PageProgram(g_dataTransfer.metadataNext, record, sizeof(record)) != 0)
+    {
+        return -1;
+    }
+    g_dataTransfer.metadataNext += DATA_TRANSFER_FLASH_PAGE_SIZE;
+#endif
+    return 0;
+}
+
+static void DataTransferEnsureInitialized(void)
+{
+    if ((g_dataTransferInitialized == 0U) ||
+        (g_dataTransfer.runtimeMagic != DATA_TRANSFER_RUNTIME_MAGIC) ||
+        (g_dataTransfer.initialized == 0U))
+    {
+        DataTransfer_Init();
+    }
+}
+
+static uint8_t DataTransferIsInitialized(void)
+{
+    return ((g_dataTransferInitialized != 0U) &&
+            (g_dataTransfer.runtimeMagic == DATA_TRANSFER_RUNTIME_MAGIC) &&
+            (g_dataTransfer.initialized != 0U)) ? 1U : 0U;
+}
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static int DataTransferFlushSector(void)
+{
+    uint8_t verify[DATA_TRANSFER_FLASH_PAGE_SIZE];
+    uint32_t offset;
+    uint32_t chunk;
+    uint32_t nextHead;
+    uint32_t eraseAddress;
+
+    if (g_dataTransfer.ramLength != DATA_TRANSFER_FLASH_SECTOR_SIZE)
+    {
+        return 0;
+    }
+    g_dataTransfer.flashLastError = 0U;
+    g_dataTransfer.flashLastOffset = 0U;
+    if (g_dataTransfer.flashAvailable == 0U)
+    {
+        g_dataTransfer.flashLastError = 1U;
+        return -1;
+    }
+    eraseAddress = g_dataTransfer.head - (g_dataTransfer.head % DATA_TRANSFER_FLASH_ERASE_SIZE);
+    if (((g_dataTransfer.head % DATA_TRANSFER_FLASH_ERASE_SIZE) == 0U) &&
+        (SpiFlash_EraseSector(eraseAddress) != 0))
+    {
+        g_dataTransfer.flashLastError = 2U;
+        return -1;
+    }
+    for (offset = 0U; offset < DATA_TRANSFER_FLASH_SECTOR_SIZE; offset += DATA_TRANSFER_FLASH_PAGE_SIZE)
+    {
+        chunk = DATA_TRANSFER_FLASH_SECTOR_SIZE - offset;
+        if (chunk > DATA_TRANSFER_FLASH_PAGE_SIZE)
+        {
+            chunk = DATA_TRANSFER_FLASH_PAGE_SIZE;
+        }
+        if (SpiFlash_PageProgram(g_dataTransfer.head + offset,
+                                 &g_dataTransfer.ram[offset], chunk) != 0)
+        {
+            g_dataTransfer.flashLastError = 3U;
+            g_dataTransfer.flashLastOffset = offset;
+            return -1;
+        }
+        if (SpiFlash_Read(g_dataTransfer.head + offset, verify, chunk) != 0)
+        {
+            g_dataTransfer.flashLastError = 4U;
+            g_dataTransfer.flashLastOffset = offset;
+            return -1;
+        }
+        if (memcmp(verify, &g_dataTransfer.ram[offset], chunk) != 0)
+        {
+            g_dataTransfer.flashLastError = 5U;
+            g_dataTransfer.flashLastOffset = offset;
+            return -1;
+        }
+    }
+    nextHead = DataTransferAdvanceSector(g_dataTransfer.head);
+    if (nextHead == g_dataTransfer.tail)
+    {
+        g_dataTransfer.tail = DataTransferAdvanceSector(g_dataTransfer.tail);
+    }
+    g_dataTransfer.head = nextHead;
+    g_dataTransfer.ramLength = 0U;
+    if (DataTransferSaveMetadata() != 0)
+    {
+        g_dataTransfer.flashLastError = 6U;
+        return -1;
+    }
+    return 0;
+}
+#endif
+
+static uint32_t DataTransferRamLimit(void)
+{
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    if (g_dataTransfer.flashAvailable != 0U)
+    {
+        return DATA_TRANSFER_FLASH_SECTOR_SIZE;
+    }
+#endif
+    return DATA_TRANSFER_RAM_CAPACITY;
+}
+
+static int DataTransferAppendRaw(const uint8_t *data, uint32_t length)
+{
+    uint32_t chunk;
+    uint32_t copied = 0U;
+    uint32_t ramLimit;
+
+    while (copied < length)
+    {
+        ramLimit = DataTransferRamLimit();
+        if (g_dataTransfer.ramLength >= ramLimit)
+        {
+            return -1;
+        }
+        chunk = ramLimit - g_dataTransfer.ramLength;
+        if (chunk > (length - copied))
+        {
+            chunk = length - copied;
+        }
+        (void)memcpy(&g_dataTransfer.ram[g_dataTransfer.ramLength], &data[copied], chunk);
+        g_dataTransfer.ramLength += chunk;
+        copied += chunk;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+        if ((g_dataTransfer.flashAvailable != 0U) &&
+            (g_dataTransfer.ramLength == DATA_TRANSFER_FLASH_SECTOR_SIZE))
+        {
+            if (DataTransferFlushSector() != 0)
+            {
+                return -1;
+            }
+        }
+#endif
+    }
+    return 0;
+}
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint32_t DataTransferFlashBytesAvailable(void)
+{
+    if (g_dataTransfer.txFlashRead == g_dataTransfer.txFlashEnd)
+    {
+        return 0U;
+    }
+    if (g_dataTransfer.txFlashRead < g_dataTransfer.txFlashEnd)
+    {
+        return g_dataTransfer.txFlashEnd - g_dataTransfer.txFlashRead;
+    }
+    return DATA_TRANSFER_FLASH_TOTAL_SIZE - g_dataTransfer.txFlashRead;
+}
+#endif
+
+static uint32_t DataTransferPersistedLength(void)
+{
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    if (g_dataTransfer.head == g_dataTransfer.tail)
+    {
+        return 0U;
+    }
+    if (g_dataTransfer.head > g_dataTransfer.tail)
+    {
+        return g_dataTransfer.head - g_dataTransfer.tail;
+    }
+    return (DATA_TRANSFER_FLASH_TOTAL_SIZE - g_dataTransfer.tail) +
+           (g_dataTransfer.head - DATA_TRANSFER_FLASH_DATA_START);
+#else
+    return 0U;
+#endif
+}
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint32_t DataTransferAddressFromPendingOffset(uint32_t offset)
+{
+    uint32_t address = g_dataTransfer.tail + offset;
+
+    if (address >= DATA_TRANSFER_FLASH_TOTAL_SIZE)
+    {
+        address = DATA_TRANSFER_FLASH_DATA_START + (address - DATA_TRANSFER_FLASH_TOTAL_SIZE);
+    }
+    return address;
+}
+#endif
+
+static int DataTransferReadTransmitBytes(uint8_t *dest, uint32_t capacity)
+{
+    uint32_t copied = 0U;
+    uint32_t chunk;
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    while (copied < capacity)
+    {
+        chunk = DataTransferFlashBytesAvailable();
+        if (chunk == 0U)
+        {
+            break;
+        }
+        if (chunk > (capacity - copied))
+        {
+            chunk = capacity - copied;
+        }
+        if (SpiFlash_Read(g_dataTransfer.txFlashRead, &dest[copied], chunk) != 0)
+        {
+            return -1;
+        }
+        g_dataTransfer.txFlashRead += chunk;
+        if (g_dataTransfer.txFlashRead >= DATA_TRANSFER_FLASH_TOTAL_SIZE)
+        {
+            g_dataTransfer.txFlashRead = DATA_TRANSFER_FLASH_DATA_START;
+        }
+        copied += chunk;
+    }
+#endif
+
+    if ((copied < capacity) && (g_dataTransfer.txRamRead < g_dataTransfer.txRamLength))
+    {
+        chunk = g_dataTransfer.txRamLength - g_dataTransfer.txRamRead;
+        if (chunk > (capacity - copied))
+        {
+            chunk = capacity - copied;
+        }
+        (void)memcpy(&dest[copied], &g_dataTransfer.txRam[g_dataTransfer.txRamRead], chunk);
+        g_dataTransfer.txRamRead += chunk;
+        copied += chunk;
+    }
+    return (int)copied;
+}
+
+static int DataTransferCommitTransmitCleanup(void)
+{
+    uint32_t oldTail;
+    uint32_t remaining;
+
+    if (g_dataTransfer.txFramePending != 0U)
+    {
+        return 0;
+    }
+
+    if (g_dataTransfer.txStartTail != g_dataTransfer.txStartHead)
+    {
+        oldTail = g_dataTransfer.tail;
+        g_dataTransfer.tail = g_dataTransfer.txStartHead;
+        if (DataTransferSaveMetadata() != 0)
+        {
+            g_dataTransfer.tail = oldTail;
+            return -1;
+        }
+    }
+
+    if (g_dataTransfer.txStartRamLength != 0U)
+    {
+        if (g_dataTransfer.ramLength > g_dataTransfer.txStartRamLength)
+        {
+            remaining = g_dataTransfer.ramLength - g_dataTransfer.txStartRamLength;
+            (void)memmove(g_dataTransfer.ram,
+                          &g_dataTransfer.ram[g_dataTransfer.txStartRamLength],
+                          remaining);
+            g_dataTransfer.ramLength = remaining;
+        }
+        else
+        {
+            g_dataTransfer.ramLength = 0U;
+        }
+    }
+    return 0;
+}
+
+static void DataTransferLoadTransmitWindow(uint8_t resetSession)
+{
+    g_dataTransfer.txFlashRead = g_dataTransfer.tail;
+    g_dataTransfer.txFlashEnd = g_dataTransfer.head;
+    g_dataTransfer.txRamLength = g_dataTransfer.ramLength;
+    g_dataTransfer.txRamRead = 0U;
+    g_dataTransfer.txStartTail = g_dataTransfer.tail;
+    g_dataTransfer.txStartHead = g_dataTransfer.head;
+    g_dataTransfer.txStartRamLength = g_dataTransfer.ramLength;
+    if (resetSession != 0U)
+    {
+        g_dataTransfer.txPacketSeq = 0U;
+        g_dataTransfer.txStartCount++;
+    }
+    g_dataTransfer.lastBuildResult = 0;
+    g_dataTransfer.txFramePending = 0U;
+    g_dataTransfer.lastFrameLength = 0U;
+    g_dataTransfer.lastPacketSeq = 0U;
+    if (g_dataTransfer.txRamLength != 0U)
+    {
+        (void)memcpy(g_dataTransfer.txRam, g_dataTransfer.ram, g_dataTransfer.txRamLength);
+    }
+}
+
+static void DataTransferClearTransmitWindow(void)
+{
+    g_dataTransfer.txFlashRead = g_dataTransfer.tail;
+    g_dataTransfer.txFlashEnd = g_dataTransfer.tail;
+    g_dataTransfer.txRamLength = 0U;
+    g_dataTransfer.txRamRead = 0U;
+    g_dataTransfer.txStartTail = g_dataTransfer.tail;
+    g_dataTransfer.txStartHead = g_dataTransfer.tail;
+    g_dataTransfer.txStartRamLength = 0U;
+}
+
+static int DataTransferBuildNextFrame(uint8_t *frame)
+{
+    int length;
+    uint16_t checksum;
+    uint8_t reloaded = 0U;
+
+    if ((frame == 0) || (g_dataTransfer.transmitActive == 0U))
+    {
+        g_dataTransfer.lastBuildResult = 0;
+        return 0;
+    }
+
+    (void)memset(frame, 0x5A, DATA_TRANSFER_FRAME_LEN);
+read_again:
+    length = DataTransferReadTransmitBytes(&frame[8], DATA_TRANSFER_FRAME_DATA_LEN);
+    if (length < 0)
+    {
+        g_dataTransfer.lastBuildResult = -1;
+        g_dataTransfer.lastFrameLength = 0U;
+        g_dataTransfer.transmitActive = 0U;
+        return -1;
+    }
+    if (length == 0)
+    {
+        g_dataTransfer.lastBuildResult = 0;
+        g_dataTransfer.lastFrameLength = 0U;
+        if (DataTransferCommitTransmitCleanup() != 0)
+        {
+            g_dataTransfer.lastBuildResult = -1;
+            g_dataTransfer.transmitActive = 0U;
+            return -1;
+        }
+        DataTransferClearTransmitWindow();
+        if ((reloaded == 0U) && (DataTransfer_GetPendingLength() != 0U))
+        {
+            reloaded = 1U;
+            DataTransferLoadTransmitWindow(0U);
+            goto read_again;
+        }
+        return 0;
+    }
+
+    DataTransferWriteBe32(&frame[0], DATA_TRANSFER_FRAME_SYNC);
+    DataTransferWriteBe16(&frame[4], (uint16_t)length);
+    g_dataTransfer.lastPacketSeq = g_dataTransfer.txPacketSeq;
+    DataTransferWriteBe16(&frame[6], g_dataTransfer.lastPacketSeq);
+    checksum = DataTransferFrameChecksum(frame);
+    DataTransferWriteBe16(&frame[DATA_TRANSFER_FRAME_LEN - 2U], checksum);
+    g_dataTransfer.txFramesBuilt++;
+    g_dataTransfer.lastBuildResult = 1;
+    g_dataTransfer.lastFrameLength = (uint16_t)length;
+    return 1;
+}
+
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+void DataTransfer_NotifyDmaEsmError(uint32_t channel)
+{
+    if ((channel == 5U) || (channel == 13U))
+    {
+        g_dataTransferDmaErrorEpoch++;
+    }
+}
+
+static uint8_t DataTransferPollSpi2DmaError(void)
+{
+    uint32_t status;
+    uint32_t epoch;
+
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    status = g_testSpi2.esmGroup1Status & DATA_TRANSFER_DMA_ESM_ERROR_MASK;
+#else
+    /* LS3137 reports DMA bus errors through ESM, never through BERFLAG. */
+    status = esmREG->SR1[0U] & DATA_TRANSFER_DMA_ESM_ERROR_MASK;
+#endif
+    /* Read the ISR counter AFTER SR1: the ISR clears SR1 before its callback. */
+    epoch = g_dataTransferDmaErrorEpoch;
+    if ((status != 0U) || (epoch != g_dataTransfer.slaveDmaErrorEpoch))
+    {
+        g_dataTransfer.slaveDmaError = 1U;
+    }
+    g_dataTransfer.slaveDmaErrorEpoch = epoch;
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    g_testSpi2.esmGroup1Status &= ~status;
+#else
+    esmREG->SR1[0U] = status;
+#endif
+    return g_dataTransfer.slaveDmaError;
+}
+
+static void DataTransferStopSpi2SlaveDma(void)
+{
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    spiREG2->INT0 &= ~DATA_TRANSFER_SPI2_DMA_REQUEST_ENABLE;
+    dmaREG->HWCHENAR = DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK;
+    dmaREG->SWCHENAR = DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK;
+#endif
+}
+
+static uint8_t DataTransferSpi2SlaveDmaStopped(void)
+{
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    return (g_testSpi2.busy == 0U) ? 1U : 0U;
+#else
+    /* Disable takes effect at an arbitration boundary. Never reset SPI or
+     * rewrite DMA packets/buffers until enables, active channels and bus clear.
+     */
+    if (((dmaREG->HWCHENAS | dmaREG->SWCHENAS) &
+         DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK) != 0U)
+    {
+        return 0U;
+    }
+    return (((dmaREG->DMASTAT & DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK) == 0U) &&
+            ((dmaREG->GCTRL & DMA_GCTRL_BUSBUSY) == 0U)) ? 1U : 0U;
+#endif
+}
+
+static uint8_t DataTransferSpi2SlaveCsInactive(void)
+{
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    return (g_testSpi2.csActive == 0U) ? 1U : 0U;
+#else
+    return ((spiREG2->PC2 & 1U) != 0U) ? 1U : 0U; /* nSCS[0] */
+#endif
+}
+
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+static uint16_t DataTransferSpi2DmaRemaining(uint32_t channel)
+{
+    uint32_t remaining;
+
+    /* WCP is loaded by hardware only after the first request is accepted. */
+    if ((dmaRAMREG->WCP[channel].CSADDR == 0U) &&
+        (dmaRAMREG->WCP[channel].CDADDR == 0U))
+    {
+        return DATA_TRANSFER_FRAME_LEN;
+    }
+    remaining = dmaRAMREG->WCP[channel].CTCOUNT;
+    return (uint16_t)((remaining >> 16U) & DATA_TRANSFER_SPI2_DMA_COUNT_MASK);
+}
+
+static void DataTransferConfigSpi2DmaPacket(uint32_t channel,
+                                           uint32_t request,
+                                           uint32_t source,
+                                           uint32_t destination,
+                                           uint32_t sourceMode,
+                                           uint32_t destinationMode)
+{
+    g_dmaCTRL packet;
+
+    (void)memset(&packet, 0, sizeof(packet));
+    packet.SADD = source;
+    packet.DADD = destination;
+    packet.FRCNT = DATA_TRANSFER_FRAME_LEN;
+    packet.ELCNT = 1U;
+    packet.PORTASGN = DATA_TRANSFER_SPI2_DMA_PORT_B_ASSIGNMENT;
+    packet.RDSIZE = ACCESS_32_BIT;
+    packet.WRSIZE = ACCESS_32_BIT;
+    packet.TTYPE = FRAME_TRANSFER;
+    packet.ADDMODERD = sourceMode;
+    packet.ADDMODEWR = destinationMode;
+    packet.AUTOINIT = AUTOINIT_OFF;
+    dmaReqAssign(channel, request);
+    dmaSetCtrlPacket(channel, packet);
+    dmaSetPriority(channel, HIGHPRIORITY);
+}
+
+static void DataTransferConfigureSpi2SlaveDma(void)
+{
+    DataTransferConfigSpi2DmaPacket(
+        DATA_TRANSFER_SPI2_DMA_RX_CHANNEL, DATA_TRANSFER_SPI2_DMA_RX_REQUEST,
+        (uint32_t)&spiREG2->BUF, (uint32_t)g_dataTransfer.slaveRxWords,
+        ADDR_FIXED, ADDR_INC1);
+    DataTransferConfigSpi2DmaPacket(
+        DATA_TRANSFER_SPI2_DMA_TX_CHANNEL, DATA_TRANSFER_SPI2_DMA_TX_REQUEST,
+        (uint32_t)g_dataTransfer.slaveTxWords, (uint32_t)&spiREG2->DAT1,
+        ADDR_INC1, ADDR_FIXED);
+    /* SPI registers are single-word endpoints; bypass the four-deep DMA FIFO. */
+    dmaREG->PTCRL |= DATA_TRANSFER_SPI2_DMA_PORT_B_BYPASS;
+}
+
+static void DataTransferConfigSpi2Slave(void)
+{
+    /* Only with DMA quiescent and CS inactive; discard stale TX/shifter state. */
+    spiREG2->GCR1 &= 0xFEFFFFFFU;
+    spiREG2->GCR0 = 0U;
+    spiREG2->GCR0 = 1U;
+    spiREG2->GCR1 = (spiREG2->GCR1 & 0xFFFFFFFCU); /* slave, external clock */
+    spiREG2->INT0 = 0U;
+    spiREG2->DELAY = 0U;
+    spiREG2->FMT0 = 8U; /* TI phase 0, polarity 0: standard SPI mode 1. */
+    spiREG2->FMT1 = spiREG2->FMT0;
+    spiREG2->FMT2 = spiREG2->FMT0;
+    spiREG2->FMT3 = spiREG2->FMT0;
+    spiREG2->DEF = SPI_CS_NONE;
+    spiREG2->LVL = 0U;
+    spiREG2->FLG |= 0xFFFFU;
+    spiREG2->PC3 = 0x00000803U;
+    spiREG2->PC1 = 0x00000800U; /* Only SOMI is an output. */
+    spiREG2->PC6 = 0U;
+    spiREG2->PC8 = 0x00000F03U;
+    spiREG2->PC7 = 0U;
+    spiREG2->PC0 = 0x00000F03U;
+    spiREG2->GCR1 = (spiREG2->GCR1 & 0xFEFFFFFFU) | 0x01000000U;
+    g_dataTransfer.slaveLastPc2 = spiREG2->PC2;
+    g_dataTransfer.slaveLastFlg = spiREG2->FLG;
+    g_dataTransfer.slaveLastPc0 = spiREG2->PC0;
+    g_dataTransfer.slaveLastPc1 = spiREG2->PC1;
+    g_dataTransfer.slaveLastGcr1 = spiREG2->GCR1;
+}
+
+static void DataTransferPrimeSpi2SlaveIdle(void)
+{
+    spiREG2->DAT1 = ((uint32_t)SPI_FMT_0 << 24U) |
+                   ((uint32_t)SPI_CS_0 << 16U) | DATA_TRANSFER_SPI2_IDLE_BYTE;
+}
+#endif
+
+static void DataTransferArmSpi2SlaveDma(void)
+{
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    uint32_t i;
+
+    DataTransferConfigSpi2Slave();
+    for (i = 0U; i < DATA_TRANSFER_FRAME_LEN; i++)
+    {
+        g_dataTransfer.slaveTxWords[i] = ((uint32_t)SPI_FMT_0 << 24U) |
+            ((uint32_t)SPI_CS_0 << 16U) | (uint32_t)g_dataTransfer.txFrame[i];
+        g_dataTransfer.slaveRxWords[i] = 0U;
+    }
+    DataTransferConfigureSpi2SlaveDma();
+    dmaREG->FTCFLAG = DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK;
+    dmaREG->LFSFLAG = DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK;
+    dmaREG->HBCFLAG = DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK;
+    dmaREG->BTCFLAG = DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK;
+    spiREG2->FLG |= 0xFFFFU;
+#else
+    g_testSpi2.received = 0U;
+    g_testSpi2.btcFlags = 0U;
+    g_testSpi2.error = 0U;
+#endif
+    g_dataTransfer.slaveDmaBtcFlag = 0U;
+    g_dataTransfer.slaveOffset = 0U;
+    g_dataTransfer.slaveDmaRxRemaining = DATA_TRANSFER_FRAME_LEN;
+    g_dataTransfer.slaveDmaTxRemaining = DATA_TRANSFER_FRAME_LEN;
+    g_dataTransfer.slaveLastTransferred = 0U;
+    g_dataTransfer.slaveDmaStarted = 0U;
+    g_dataTransfer.slaveDmaError = 0U;
+    g_dataTransfer.slaveFrameReady = 1U;
+    g_dataTransfer.slaveResult = 0;
+    g_dataTransfer.slaveNeedsReset = 0U;
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    /* Enabling SPI DMA creates the first TX request; both channels must be ready. */
+    dmaSetChEnable(DATA_TRANSFER_SPI2_DMA_RX_CHANNEL, DMA_HW);
+    dmaSetChEnable(DATA_TRANSFER_SPI2_DMA_TX_CHANNEL, DMA_HW);
+    spiREG2->INT0 |= DATA_TRANSFER_SPI2_DMA_REQUEST_ENABLE;
+#endif
+}
+
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+static void DataTransferCaptureSpi2SlaveRxDiagnostics(void)
+{
+    uint32_t checksum = 0U;
+    uint32_t i;
+
+    for (i = 0U; i < DATA_TRANSFER_FRAME_LEN; i++)
+    {
+        checksum += (uint8_t)g_dataTransfer.slaveRxWords[i];
+    }
+    g_dataTransfer.slaveLastRxFirst = (uint8_t)g_dataTransfer.slaveRxWords[0];
+    g_dataTransfer.slaveLastRxLast =
+        (uint8_t)g_dataTransfer.slaveRxWords[DATA_TRANSFER_FRAME_LEN - 1U];
+    g_dataTransfer.slaveLastRxChecksum = checksum & 0xFFFFU;
+}
+#endif
+
+static int DataTransferPollSpi2Slave(void)
+{
+    uint16_t transferred;
+    uint8_t error;
+    uint8_t dmaError = DataTransferPollSpi2DmaError();
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    uint32_t ftcFlag;
+    uint32_t pc2 = spiREG2->PC2;
+
+    if (pc2 != g_dataTransfer.slaveLastPc2)
+    {
+        g_dataTransfer.slavePc2ChangeCount++;
+        g_dataTransfer.slaveLastPc2 = pc2;
+    }
+    g_dataTransfer.slaveLastFlg = spiREG2->FLG;
+    g_dataTransfer.slaveLastPc0 = spiREG2->PC0;
+    g_dataTransfer.slaveLastPc1 = spiREG2->PC1;
+    g_dataTransfer.slaveLastGcr1 = spiREG2->GCR1;
+    g_dataTransfer.slaveDmaStatus = dmaREG->DMASTAT;
+    g_dataTransfer.slaveDmaPending = dmaREG->PEND;
+    g_dataTransfer.slaveDmaHwEnable = dmaREG->HWCHENAS;
+    if (g_dataTransfer.slaveFrameReady == 0U)
+    {
+        return 0;
+    }
+    g_dataTransfer.slaveDmaBtcFlag = dmaREG->BTCFLAG;
+    error = ((spiREG2->FLG & 0x000000FFU) != 0U) ? 1U : 0U;
+    ftcFlag = dmaREG->FTCFLAG;
+    if ((ftcFlag & ((uint32_t)1U << DATA_TRANSFER_SPI2_DMA_RX_CHANNEL)) != 0U)
+    {
+        g_dataTransfer.slaveDmaStarted = 1U;
+    }
+    g_dataTransfer.slaveDmaRxRemaining = (g_dataTransfer.slaveDmaStarted != 0U)
+        ? DataTransferSpi2DmaRemaining(DATA_TRANSFER_SPI2_DMA_RX_CHANNEL)
+        : DATA_TRANSFER_FRAME_LEN;
+    g_dataTransfer.slaveDmaTxRemaining =
+        ((ftcFlag & ((uint32_t)1U << DATA_TRANSFER_SPI2_DMA_TX_CHANNEL)) != 0U)
+        ? DataTransferSpi2DmaRemaining(DATA_TRANSFER_SPI2_DMA_TX_CHANNEL)
+        : DATA_TRANSFER_FRAME_LEN;
+#else
+    if (g_dataTransfer.slaveFrameReady == 0U)
+    {
+        return 0;
+    }
+    error = g_testSpi2.error;
+    g_dataTransfer.slaveDmaBtcFlag = g_testSpi2.btcFlags;
+    g_dataTransfer.slaveDmaStarted = (g_testSpi2.received != 0U) ? 1U : 0U;
+    g_dataTransfer.slaveDmaRxRemaining = DATA_TRANSFER_FRAME_LEN - g_testSpi2.received;
+    g_dataTransfer.slaveDmaTxRemaining =
+        ((g_testSpi2.btcFlags & ((uint32_t)1U << DATA_TRANSFER_SPI2_DMA_TX_CHANNEL)) != 0U)
+        ? 0U : DATA_TRANSFER_FRAME_LEN;
+#endif
+    transferred = (uint16_t)(DATA_TRANSFER_FRAME_LEN - g_dataTransfer.slaveDmaRxRemaining);
+    g_dataTransfer.slaveOffset = transferred;
+    if (transferred > g_dataTransfer.slaveLastTransferred)
+    {
+        g_dataTransfer.slaveRxReadyCount += transferred - g_dataTransfer.slaveLastTransferred;
+        g_dataTransfer.slaveLastTransferred = transferred;
+    }
+    if ((error != 0U) || (dmaError != 0U))
+    {
+        return -1;
+    }
+    /* RX must have started and BOTH BTC bits must be set. WCP counts can lag
+     * the final in-flight transfer on LS3137; they are diagnostic only.
+     */
+    if ((g_dataTransfer.slaveDmaStarted != 0U) &&
+        ((g_dataTransfer.slaveDmaBtcFlag & DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK) ==
+         DATA_TRANSFER_SPI2_DMA_CHANNEL_MASK))
+    {
+        return 1;
+    }
+    if ((g_dataTransfer.slaveDmaStarted != 0U) &&
+        (DataTransferSpi2SlaveCsInactive() != 0U))
+    {
+        return -2; /* Early CS release: recheck BTC after DMA has stopped. */
+    }
+    return 0;
+}
+
+static void DataTransferProcessSpi2Slave(void)
+{
+    int result;
+
+    g_dataTransfer.slaveProcessCount++;
+    result = DataTransferPollSpi2Slave();
+    if (g_dataTransfer.slaveFrameReady != 0U)
+    {
+        if (g_dataTransfer.slaveResult == 0)
+        {
+            if (result == 0)
+            {
+                return; /* Armed without clocks is normal, with no timeout. */
+            }
+            g_dataTransfer.slaveResult = (int8_t)result;
+            DataTransferStopSpi2SlaveDma();
+        }
+        if (DataTransferSpi2SlaveDmaStopped() == 0U)
+        {
+            return;
+        }
+        result = DataTransferPollSpi2Slave();
+        if ((result == -1) || (g_dataTransfer.slaveResult == -2))
+        {
+            g_dataTransfer.slaveResult = (result == 1) ? 1 : -1;
+        }
+        if (DataTransferSpi2SlaveCsInactive() == 0U)
+        {
+            return;
+        }
+        result = (g_dataTransfer.slaveResult == 1) ? 0 : -1;
+        if (result == 0)
+        {
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+            DataTransferCaptureSpi2SlaveRxDiagnostics();
+#endif
+            if (g_dataTransfer.slaveLastTransferred < DATA_TRANSFER_FRAME_LEN)
+            {
+                g_dataTransfer.slaveRxReadyCount +=
+                    DATA_TRANSFER_FRAME_LEN - g_dataTransfer.slaveLastTransferred;
+                g_dataTransfer.slaveLastTransferred = DATA_TRANSFER_FRAME_LEN;
+            }
+            g_dataTransfer.txFramesSent++;
+            g_dataTransfer.txPacketSeq++;
+            g_dataTransfer.txFramePending = 0U;
+        }
+        else
+        {
+            g_dataTransfer.txSendErrors++;
+        }
+        g_dataTransfer.lastSendResult = (int32_t)result;
+        g_dataTransfer.slaveFrameReady = 0U;
+        g_dataTransfer.slaveResult = 0;
+        g_dataTransfer.slaveOffset = 0U;
+        g_dataTransfer.slaveDmaRxRemaining = 0U;
+        g_dataTransfer.slaveDmaTxRemaining = 0U;
+        g_dataTransfer.slaveDmaStarted = 0U;
+        g_dataTransfer.slaveNeedsReset = 1U;
+        if (result != 0)
+        {
+            /* Cursors are past this pending frame. Retry identical bytes/sequence. */
+            DataTransferArmSpi2SlaveDma();
+            return;
+        }
+    }
+    /* Exactly 512 bytes per CS assertion, then a gap for service/rearm. A CS
+     * sample cannot protect against an unpaced assertion during this code.
+     */
+    if ((DataTransferSpi2SlaveDmaStopped() == 0U) ||
+        (DataTransferSpi2SlaveCsInactive() == 0U))
+    {
+        return;
+    }
+    if ((g_dataTransfer.transmitActive != 0U) &&
+        (DataTransferBuildNextFrame(g_dataTransfer.txFrame) == 1))
+    {
+        g_dataTransfer.txFramePending = 1U;
+        DataTransferArmSpi2SlaveDma();
+        return;
+    }
+    if (g_dataTransfer.slaveNeedsReset != 0U)
+    {
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+        DataTransferConfigSpi2Slave();
+        DataTransferPrimeSpi2SlaveIdle();
+#endif
+        g_dataTransfer.slaveNeedsReset = 0U;
+    }
+}
+#else
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+static void DataTransferConfigSpi2Master(void)
+{
+    /* Match the generated SPI2 master settings without resetting SPI4/SPI5. */
+    spiREG2->GCR1 &= 0xFEFFFFFFU;
+    spiREG2->GCR0 = 0U;
+    spiREG2->GCR0 = 1U;
+    spiREG2->GCR1 = (spiREG2->GCR1 & 0xFFFFFFFCU) | 0x3U;
+    spiREG2->INT0 = 0U;
+    spiREG2->DELAY = 0U;
+    /* TI phase 0, polarity 0: standard SPI mode 1, VCLK / 90, MSB first. */
+    spiREG2->FMT0 = ((uint32_t)89U << 8U) | 8U;
+    spiREG2->FMT1 = spiREG2->FMT0;
+    spiREG2->FMT2 = spiREG2->FMT0;
+    spiREG2->FMT3 = spiREG2->FMT0;
+    spiREG2->DEF = SPI_CS_NONE;
+    spiREG2->LVL = 0U;
+    spiREG2->FLG |= 0xFFFFU;
+    spiREG2->PC3 = (uint32_t)((uint32_t)1U << 0U) |
+                  (uint32_t)((uint32_t)1U << 1U) |
+                  (uint32_t)((uint32_t)0U << 8U) |
+                  (uint32_t)((uint32_t)0U << 9U) |
+                  (uint32_t)((uint32_t)0U << 10U) |
+                  (uint32_t)((uint32_t)0U << 11U);
+    spiREG2->PC1 = (uint32_t)((uint32_t)1U << 0U) |
+                  (uint32_t)((uint32_t)1U << 1U) |
+                  (uint32_t)((uint32_t)0U << 8U) |
+                  (uint32_t)((uint32_t)1U << 9U) |
+                  (uint32_t)((uint32_t)1U << 10U) |
+                  (uint32_t)((uint32_t)0U << 11U);
+    spiREG2->PC6 = 0U;
+    spiREG2->PC8 = (uint32_t)((uint32_t)1U << 0U) |
+                  (uint32_t)((uint32_t)1U << 1U) |
+                  (uint32_t)((uint32_t)1U << 8U) |
+                  (uint32_t)((uint32_t)1U << 9U) |
+                  (uint32_t)((uint32_t)1U << 10U) |
+                  (uint32_t)((uint32_t)1U << 11U);
+    spiREG2->PC7 = 0U;
+    spiREG2->PC0 = (uint32_t)((uint32_t)1U << 0U) |
+                  (uint32_t)((uint32_t)1U << 1U) |
+                  (uint32_t)((uint32_t)1U << 8U) |
+                  (uint32_t)((uint32_t)1U << 9U) |
+                  (uint32_t)((uint32_t)1U << 10U) |
+                  (uint32_t)((uint32_t)1U << 11U);
+    spiREG2->GCR1 = (spiREG2->GCR1 & 0xFEFFFFFFU) | 0x01000000U;
+}
+
+static int DataTransferWaitSpi2MasterRxReady(void)
+{
+    uint32_t guard = DATA_TRANSFER_SPI2_WAIT_LIMIT;
+    uint32_t status;
+
+    do
+    {
+        status = spiREG2->FLG;
+        if ((status & 0x000000FFU) != 0U)
+        {
+            return -1;
+        }
+        if ((status & 0x00000100U) != 0U)
+        {
+            return 0;
+        }
+        guard--;
+    } while (guard != 0U);
+    return -2;
+}
+#endif
+
+static int DataTransferSendSpi2MasterFrame(const uint8_t *frame)
+{
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    (void)memcpy(g_testSpi2.frame, frame, DATA_TRANSFER_FRAME_LEN);
+    g_testSpi2.sendCount++;
+    return g_testSpi2.sendResult;
+#else
+    uint32_t i;
+    uint32_t chipSelectHold;
+    volatile uint32_t received;
+    int result = 0;
+
+    for (i = 0U; i < DATA_TRANSFER_FRAME_LEN; i++)
+    {
+        if ((spiREG2->FLG & 0x000000FFU) != 0U)
+        {
+            result = -1;
+            break;
+        }
+        chipSelectHold = (i < (DATA_TRANSFER_FRAME_LEN - 1U)) ? 0x10000000U : 0U;
+        spiREG2->DAT1 = ((uint32_t)SPI_FMT_0 << 24U) |
+                       ((uint32_t)SPI_CS_0 << 16U) |
+                       chipSelectHold | frame[i];
+        result = DataTransferWaitSpi2MasterRxReady();
+        if (result != 0)
+        {
+            break;
+        }
+        received = spiREG2->BUF;
+        (void)received;
+    }
+    if ((result == 0) && ((spiREG2->FLG & 0x000000FFU) != 0U))
+    {
+        result = -1;
+    }
+    if (result != 0)
+    {
+        /* Abort held CS without clocking an extra byte, then discard stale RX
+         * and any partial TX word before the next complete-frame retry.
+         */
+        spiREG2->PC4 = 1U;
+        spiREG2->PC0 &= ~1U;
+        DataTransferConfigSpi2Master();
+    }
+    return result;
+#endif
+}
+#endif /* DATA_TRANSFER_SPI2_SLAVE_TEST */
+
+void DataTransfer_Init(void)
+{
+    if (DataTransferIsInitialized() != 0U)
+    {
+        return;
+    }
+    g_dataTransferInitialized = 0U;
+    g_dataTransfer.runtimeMagic = 0U;
+    g_dataTransfer.initialized = 0U;
+    g_dataTransfer.flashAvailable = 0U;
+    g_dataTransfer.flashLastError = 0U;
+    g_dataTransfer.flashLastOffset = 0U;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    if (SpiFlash_Init() != 0)
+    {
+        DataTransferSetEmptyState();
+        g_dataTransfer.flashAvailable = 0U;
+    }
+    else
+    {
+        DataTransferLoadMetadata();
+        g_dataTransfer.flashAvailable = 1U;
+    }
+#else
+    DataTransferSetEmptyState();
+#endif
+    g_dataTransfer.ramLength = 0U;
+    g_dataTransfer.utcBaseSeconds = 0U;
+    g_dataTransfer.utcSyncLocalSeconds = 0U;
+    g_dataTransfer.txFlashRead = 0U;
+    g_dataTransfer.txFlashEnd = 0U;
+    g_dataTransfer.txRamLength = 0U;
+    g_dataTransfer.txRamRead = 0U;
+    g_dataTransfer.txStartTail = 0U;
+    g_dataTransfer.txStartHead = 0U;
+    g_dataTransfer.txStartRamLength = 0U;
+    g_dataTransfer.txStartCount = 0U;
+    g_dataTransfer.txFramesBuilt = 0U;
+    g_dataTransfer.txFramesSent = 0U;
+    g_dataTransfer.txSendErrors = 0U;
+    g_dataTransfer.lastBuildResult = 0;
+    g_dataTransfer.lastSendResult = 0;
+    g_dataTransfer.txPacketSeq = 0U;
+    g_dataTransfer.lastFrameLength = 0U;
+    g_dataTransfer.lastPacketSeq = 0U;
+    g_dataTransfer.transmitActive = 0U;
+    g_dataTransfer.txFramePending = 0U;
+    g_dataTransfer.utcValid = 0U;
+    g_dataTransfer.initialized = 1U;
+    g_dataTransfer.runtimeMagic = DATA_TRANSFER_RUNTIME_MAGIC;
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    g_dataTransfer.slaveProcessCount = 0U;
+    g_dataTransfer.slaveRxReadyCount = 0U;
+    g_dataTransfer.slavePc2ChangeCount = 0U;
+    g_dataTransfer.slaveLastPc2 = 0U;
+    g_dataTransfer.slaveLastFlg = 0U;
+    g_dataTransfer.slaveLastPc0 = 0U;
+    g_dataTransfer.slaveLastPc1 = 0U;
+    g_dataTransfer.slaveLastGcr1 = 0U;
+    g_dataTransfer.slaveDmaStatus = 0U;
+    g_dataTransfer.slaveDmaPending = 0U;
+    g_dataTransfer.slaveDmaHwEnable = 0U;
+    g_dataTransfer.slaveDmaBtcFlag = 0U;
+    g_dataTransfer.slaveDmaErrorEpoch = 0U;
+    g_dataTransfer.slaveLastRxChecksum = 0U;
+    g_dataTransfer.slaveDmaRxRemaining = 0U;
+    g_dataTransfer.slaveDmaTxRemaining = 0U;
+    g_dataTransfer.slaveLastTransferred = 0U;
+    g_dataTransfer.slaveLastRxFirst = 0U;
+    g_dataTransfer.slaveLastRxLast = 0U;
+    g_dataTransfer.slaveDmaStarted = 0U;
+    g_dataTransfer.slaveDmaError = 0U;
+    g_dataTransfer.slaveFrameReady = 0U;
+    g_dataTransfer.slaveOffset = 0U;
+    g_dataTransfer.slaveResult = 0;
+    g_dataTransfer.slaveNeedsReset = 1U;
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    /* Release reset for PC2 sampling; keep communication disabled and slave. */
+    spiREG2->GCR0 = 1U;
+    spiREG2->GCR1 &= 0xFEFFFFFCU;
+#endif
+    DataTransferStopSpi2SlaveDma();
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    /* Startup initializes DMA RAM but leaves the controller disabled. */
+    dmaEnable();
+#endif
+    DataTransferProcessSpi2Slave();
+#else
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    DataTransferConfigSpi2Master();
+#endif
+#endif
+    /* Runtime logging must not append or trigger lazy init during setup. */
+    g_dataTransferInitialized = 1U;
+}
+
+void DataTransfer_Process(void)
+{
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    DataTransferEnsureInitialized();
+    DataTransferProcessSpi2Slave();
+#else
+    int result;
+
+    DataTransferEnsureInitialized();
+    if (g_dataTransfer.transmitActive == 0U)
+    {
+        return;
+    }
+    if (g_dataTransfer.txFramePending == 0U)
+    {
+        if (DataTransferBuildNextFrame(g_dataTransfer.txFrame) != 1)
+        {
+            return;
+        }
+        g_dataTransfer.txFramePending = 1U;
+    }
+    result = DataTransferSendSpi2MasterFrame(g_dataTransfer.txFrame);
+    g_dataTransfer.lastSendResult = (int32_t)result;
+    if (result != 0)
+    {
+        /* The cursors point past this frame; keep it for an identical retry. */
+        g_dataTransfer.txSendErrors++;
+        return;
+    }
+    g_dataTransfer.txFramesSent++;
+    g_dataTransfer.txPacketSeq++;
+    g_dataTransfer.txFramePending = 0U;
+    if ((g_dataTransfer.txFlashRead == g_dataTransfer.txFlashEnd) &&
+        (g_dataTransfer.txRamRead == g_dataTransfer.txRamLength))
+    {
+        if (DataTransferCommitTransmitCleanup() != 0)
+        {
+            g_dataTransfer.lastBuildResult = -1;
+            g_dataTransfer.transmitActive = 0U;
+            return;
+        }
+        DataTransferClearTransmitWindow();
+    }
+#endif
+}
+
+static int DataTransferAppendRecord(uint8_t format, uint8_t type,
+                                    const uint8_t *data, uint16_t length)
+{
+    uint8_t header[DATA_TRANSFER_RECORD_HEADER_LEN];
+    uint32_t recordLength = (uint32_t)DATA_TRANSFER_RECORD_HEADER_LEN +
+                            (uint32_t)length;
+    uint32_t ramLimit;
+
+    if ((data == 0) && (length != 0U))
+    {
+        return -1;
+    }
+    DataTransferEnsureInitialized();
+    ramLimit = DataTransferRamLimit();
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    /* An exact fill would flush the RAM snapshot underneath TX cleanup. */
+    if (((g_dataTransfer.flashAvailable == 0U) &&
+         (recordLength > (ramLimit - g_dataTransfer.ramLength))) ||
+        ((g_dataTransfer.flashAvailable != 0U) &&
+         (g_dataTransfer.transmitActive != 0U) &&
+         (recordLength >= (ramLimit - g_dataTransfer.ramLength))))
+    {
+        return -1;
+    }
+#else
+    if (recordLength >
+        (ramLimit - g_dataTransfer.ramLength))
+    {
+        return -1;
+    }
+#endif
+    DataTransferWriteBe32(&header[0], DataTransferNowSeconds());
+    header[4] = format;
+    header[5] = type;
+    DataTransferWriteBe16(&header[6], length);
+    if (DataTransferAppendRaw(header, sizeof(header)) != 0)
+    {
+        return -1;
+    }
+    if (length != 0U)
+    {
+        return DataTransferAppendRaw(data, length);
+    }
+    return 0;
+}
+
+static int DataTransferAppendStructuredHeader(uint8_t type, uint16_t length)
+{
+    uint8_t header[DATA_TRANSFER_RECORD_HEADER_LEN];
+    uint32_t recordLength = (uint32_t)DATA_TRANSFER_RECORD_HEADER_LEN +
+                            (uint32_t)length;
+    uint32_t ramLimit;
+
+    DataTransferEnsureInitialized();
+    ramLimit = DataTransferRamLimit();
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    if (((g_dataTransfer.flashAvailable == 0U) &&
+         (recordLength > (ramLimit - g_dataTransfer.ramLength))) ||
+        ((g_dataTransfer.flashAvailable != 0U) &&
+         (g_dataTransfer.transmitActive != 0U) &&
+         (recordLength >= (ramLimit - g_dataTransfer.ramLength))))
+    {
+        return -1;
+    }
+#else
+    if (recordLength >
+        (ramLimit - g_dataTransfer.ramLength))
+    {
+        return -1;
+    }
+#endif
+    DataTransferWriteBe32(&header[0], DataTransferNowSeconds());
+    header[4] = DATA_TRANSFER_RECORD_FORMAT_BINARY;
+    header[5] = type;
+    DataTransferWriteBe16(&header[6], length);
+    return DataTransferAppendRaw(header, sizeof(header));
+}
+
+int DataTransfer_AppendBytes(uint8_t type, const uint8_t *data, uint16_t length)
+{
+    return DataTransferAppendRecord(DATA_TRANSFER_RECORD_FORMAT_BINARY, type, data, length);
+}
+
+int DataTransfer_AppendAlphabetPattern64K(uint8_t type)
+{
+    uint8_t chunk[DATA_TRANSFER_ALPHABET_PATTERN_CHUNK];
+    uint32_t offset;
+    uint32_t i;
+
+    for (offset = 0U; offset < DATA_TRANSFER_ALPHABET_PATTERN_TOTAL;
+         offset += DATA_TRANSFER_ALPHABET_PATTERN_CHUNK)
+    {
+        for (i = 0U; i < DATA_TRANSFER_ALPHABET_PATTERN_CHUNK; i++)
+        {
+            chunk[i] = (uint8_t)('A' + ((offset + i) % 26U));
+        }
+        if (DataTransfer_AppendBytes(type, chunk,
+                                     DATA_TRANSFER_ALPHABET_PATTERN_CHUNK) != 0)
+        {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int DataTransfer_ClearPending(void)
+{
+    DataTransferEnsureInitialized();
+    DataTransfer_StopTransmit();
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    if ((DataTransferSpi2SlaveDmaStopped() == 0U) ||
+        (DataTransferSpi2SlaveCsInactive() == 0U))
+    {
+        return -1; /* Queue remains intact; retry after quiescence. */
+    }
+#endif
+    g_dataTransfer.ramLength = 0U;
+    g_dataTransfer.txFlashRead = 0U;
+    g_dataTransfer.txFlashEnd = 0U;
+    g_dataTransfer.txRamLength = 0U;
+    g_dataTransfer.txRamRead = 0U;
+    g_dataTransfer.transmitActive = 0U;
+    DataTransferSetEmptyPending();
+    DataTransferClearTransmitWindow();
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    if (g_dataTransfer.flashAvailable != 0U)
+    {
+        return DataTransferSaveMetadata();
+    }
+#endif
+    return 0;
+}
+
+int DataTransfer_AppendString(uint8_t type, const char *data, uint16_t length)
+{
+    return DataTransferAppendRecord(DATA_TRANSFER_RECORD_FORMAT_STRING, type,
+                                    (const uint8_t *)data, length);
+}
+
+int DataTransfer_AppendRuntimeLog(const char *text, uint16_t length)
+{
+    if ((text == 0) || (length == 0U) ||
+        (DataTransferIsInitialized() == 0U))
+    {
+        return -1;
+    }
+    return DataTransferAppendRecord(DATA_TRANSFER_RECORD_FORMAT_STRING,
+                                    DATA_TRANSFER_TYPE_RUNTIME_LOG_STATUS,
+                                    (const uint8_t *)text, length);
+}
+
+int DataTransfer_AppendFirstUserInfo(const DataTransferFirstUserInfo *info)
+{
+    uint8_t payload[DATA_TRANSFER_FIRST_USER_PAYLOAD_LEN];
+    uint32_t i;
+
+    if (info == 0)
+    {
+        return -1;
+    }
+    (void)memset(payload, 0, sizeof(payload));
+    payload[0] = DATA_TRANSFER_PAYLOAD_VERSION;
+    payload[1] = info->rateMode;
+    DataTransferWriteBe16(&payload[2], (uint16_t)info->rssi);
+    payload[4] = info->snr;
+    DataTransferWriteBe16(&payload[6], info->dataLen);
+    DataTransferWriteBe32(&payload[8], info->frameNo);
+    DataTransferWriteBe32(&payload[12], info->userId);
+    DataTransferWriteBe32(&payload[16], (uint32_t)info->freqOffset);
+    DataTransferWriteBe32(&payload[20], info->frequencyHz);
+    DataTransferWriteBe64(&payload[24], info->pilotPower);
+    for (i = 0U; i < DATA_TRANSFER_AH_VALUE_COUNT; i++)
+    {
+        DataTransferWriteBe32(&payload[32U + (i * 4U)], info->ahData[i]);
+    }
+    return DataTransferAppendRecord(DATA_TRANSFER_RECORD_FORMAT_BINARY,
+                                    DATA_TRANSFER_TYPE_FIRST_USER_INFO,
+                                    payload, sizeof(payload));
+}
+
+int DataTransfer_AppendCaptureRawData(const DataTransferCaptureChunk *chunk)
+{
+    uint8_t header[DATA_TRANSFER_CAPTURE_HEADER_LEN];
+    uint32_t payloadLength;
+
+    if ((chunk == 0) || (chunk->antenna >= 8U) ||
+        ((chunk->data == 0) && (chunk->length != 0U)) ||
+        (chunk->offset > chunk->bytesPerAntenna) ||
+        ((uint32_t)chunk->length >
+         (chunk->bytesPerAntenna - chunk->offset)))
+    {
+        return -1;
+    }
+    payloadLength = DATA_TRANSFER_CAPTURE_HEADER_LEN + chunk->length;
+    if (payloadLength > 0xFFFFU)
+    {
+        return -1;
+    }
+    (void)memset(header, 0, sizeof(header));
+    header[0] = DATA_TRANSFER_PAYLOAD_VERSION;
+    header[1] = chunk->rateMode;
+    header[2] = chunk->antenna;
+    header[3] = 1U;
+    DataTransferWriteBe32(&header[4], chunk->generation);
+    DataTransferWriteBe32(&header[8], chunk->bytesPerAntenna);
+    DataTransferWriteBe32(&header[12], chunk->offset);
+    DataTransferWriteBe16(&header[16], chunk->length);
+    if (DataTransferAppendStructuredHeader(
+            DATA_TRANSFER_TYPE_CAPTURE_RAW_DATA,
+            (uint16_t)payloadLength) != 0)
+    {
+        return -1;
+    }
+    if (DataTransferAppendRaw(header, sizeof(header)) != 0)
+    {
+        return -1;
+    }
+    return (chunk->length == 0U) ? 0 : DataTransferAppendRaw(chunk->data, chunk->length);
+}
+
+int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk)
+{
+    uint8_t header[DATA_TRANSFER_SWEEP_HEADER_LEN];
+    uint8_t point[DATA_TRANSFER_SWEEP_POINT_LEN];
+    uint32_t payloadLength;
+    uint32_t pointIndex;
+    uint32_t antenna;
+
+    if ((chunk == 0) ||
+        ((chunk->points == 0) && (chunk->pointCount != 0U)) ||
+        (chunk->startIndex > chunk->totalPoints) ||
+        ((uint32_t)chunk->pointCount >
+         (chunk->totalPoints - chunk->startIndex)))
+    {
+        return -1;
+    }
+    payloadLength = DATA_TRANSFER_SWEEP_HEADER_LEN +
+                    ((uint32_t)chunk->pointCount *
+                     DATA_TRANSFER_SWEEP_POINT_LEN);
+    if (payloadLength > 0xFFFFU)
+    {
+        return -1;
+    }
+    (void)memset(header, 0, sizeof(header));
+    header[0] = DATA_TRANSFER_PAYLOAD_VERSION;
+    header[1] = chunk->sweepMode;
+    header[2] = chunk->rateMode;
+    header[3] = DATA_TRANSFER_SWEEP_ANTENNA_COUNT;
+    DataTransferWriteBe32(&header[4], chunk->generation);
+    DataTransferWriteBe32(&header[8], chunk->startFrequencyHz);
+    DataTransferWriteBe32(&header[12], chunk->endFrequencyHz);
+    DataTransferWriteBe32(&header[16], chunk->stepFrequencyHz);
+    DataTransferWriteBe32(&header[20], chunk->totalPoints);
+    DataTransferWriteBe32(&header[24], chunk->startIndex);
+    DataTransferWriteBe16(&header[28], chunk->pointCount);
+    if (DataTransferAppendStructuredHeader(
+            DATA_TRANSFER_TYPE_SWEEP_BACKGROUND_NOISE,
+            (uint16_t)payloadLength) != 0)
+    {
+        return -1;
+    }
+    if (DataTransferAppendRaw(header, sizeof(header)) != 0)
+    {
+        return -1;
+    }
+    for (pointIndex = 0U; pointIndex < chunk->pointCount; pointIndex++)
+    {
+        DataTransferWriteBe32(&point[0],
+                              chunk->points[pointIndex].frequencyHz);
+        for (antenna = 0U; antenna < DATA_TRANSFER_SWEEP_ANTENNA_COUNT;
+             antenna++)
+        {
+            DataTransferWriteFloatBe32(
+                &point[4U + (antenna * 4U)],
+                chunk->points[pointIndex].noiseDbmHz[antenna]);
+        }
+        if (DataTransferAppendRaw(point, sizeof(point)) != 0)
+        {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int DataTransfer_StartTransmit(void)
+{
+    DataTransferEnsureInitialized();
+    if (g_dataTransfer.transmitActive != 0U)
+    {
+        return 0;
+    }
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    DataTransferStopSpi2SlaveDma();
+    if (DataTransferSpi2SlaveDmaStopped() == 0U)
+    {
+        return -1; /* Previous stop still draining; leave buffers intact. */
+    }
+    g_dataTransfer.slaveFrameReady = 0U;
+    g_dataTransfer.slaveResult = 0;
+    g_dataTransfer.slaveNeedsReset = 1U;
+#endif
+    DataTransferLoadTransmitWindow(1U);
+    g_dataTransfer.transmitActive = 1U;
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    DataTransferProcessSpi2Slave();
+#endif
+    return 0;
+}
+
+void DataTransfer_StopTransmit(void)
+{
+    DataTransferEnsureInitialized();
+    g_dataTransfer.transmitActive = 0U;
+    g_dataTransfer.txFramePending = 0U;
+    DataTransferClearTransmitWindow();
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    DataTransferStopSpi2SlaveDma();
+    g_dataTransfer.slaveFrameReady = 0U;
+    g_dataTransfer.slaveResult = 0;
+    g_dataTransfer.slaveNeedsReset = 1U;
+    g_dataTransfer.slaveOffset = 0U;
+    g_dataTransfer.slaveDmaRxRemaining = 0U;
+    g_dataTransfer.slaveDmaTxRemaining = 0U;
+    g_dataTransfer.slaveDmaStarted = 0U;
+    DataTransferProcessSpi2Slave();
+#endif
+}
+
+void DataTransfer_SetUtcSeconds(uint32_t utcSeconds)
+{
+    DataTransferEnsureInitialized();
+    g_dataTransfer.utcBaseSeconds = utcSeconds;
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    g_dataTransfer.utcSyncLocalSeconds = g_testTimestamp;
+#else
+    g_dataTransfer.utcSyncLocalSeconds = (uint32_t)(TK8710GetTimeUs() / 1000000ULL);
+#endif
+    g_dataTransfer.utcValid = 1U;
+}
+
+uint32_t DataTransfer_GetPendingLength(void)
+{
+    DataTransferEnsureInitialized();
+    return DataTransferPersistedLength() + g_dataTransfer.ramLength;
+}
+
+uint32_t DataTransfer_ReadPending(uint32_t offset, uint8_t *data, uint32_t length)
+{
+    uint32_t total;
+    uint32_t flashLen;
+    uint32_t copied = 0U;
+    uint32_t chunk;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    uint32_t address;
+#endif
+
+    if ((data == 0) || (length == 0U))
+    {
+        return 0U;
+    }
+    DataTransferEnsureInitialized();
+    total = DataTransfer_GetPendingLength();
+    if (offset >= total)
+    {
+        return 0U;
+    }
+    if (length > (total - offset))
+    {
+        length = total - offset;
+    }
+
+    flashLen = 0U;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    flashLen = DataTransferPersistedLength();
+    if (offset < flashLen)
+    {
+        chunk = flashLen - offset;
+        if (chunk > length)
+        {
+            chunk = length;
+        }
+        address = DataTransferAddressFromPendingOffset(offset);
+        if ((address + chunk) > DATA_TRANSFER_FLASH_TOTAL_SIZE)
+        {
+            chunk = DATA_TRANSFER_FLASH_TOTAL_SIZE - address;
+        }
+        if (SpiFlash_Read(address, data, chunk) != 0)
+        {
+            return 0U;
+        }
+        copied += chunk;
+        if ((copied < length) && ((offset + copied) < flashLen))
+        {
+            chunk = flashLen - offset - copied;
+            if (chunk > (length - copied))
+            {
+                chunk = length - copied;
+            }
+            address = DataTransferAddressFromPendingOffset(offset + copied);
+            if (SpiFlash_Read(address, &data[copied], chunk) != 0)
+            {
+                return copied;
+            }
+            copied += chunk;
+        }
+    }
+#endif
+
+    if (copied < length)
+    {
+        uint32_t ramOffset = offset + copied - flashLen;
+        chunk = length - copied;
+        if (chunk > (g_dataTransfer.ramLength - ramOffset))
+        {
+            chunk = g_dataTransfer.ramLength - ramOffset;
+        }
+        (void)memcpy(&data[copied], &g_dataTransfer.ram[ramOffset], chunk);
+        copied += chunk;
+    }
+    return copied;
+}
+
+void DataTransfer_GetSnapshot(DataTransferSnapshot *snapshot)
+{
+    if (snapshot == 0)
+    {
+        return;
+    }
+    snapshot->head = g_dataTransfer.head;
+    snapshot->tail = g_dataTransfer.tail;
+    snapshot->ramLength = g_dataTransfer.ramLength;
+    snapshot->metadataSequence = g_dataTransfer.metadataSequence;
+    snapshot->txStartCount = g_dataTransfer.txStartCount;
+    snapshot->txFramesBuilt = g_dataTransfer.txFramesBuilt;
+    snapshot->txFramesSent = g_dataTransfer.txFramesSent;
+    snapshot->txSendErrors = g_dataTransfer.txSendErrors;
+    snapshot->flashLastError = g_dataTransfer.flashLastError;
+    snapshot->flashLastOffset = g_dataTransfer.flashLastOffset;
+    snapshot->lastBuildResult = g_dataTransfer.lastBuildResult;
+    snapshot->lastSendResult = g_dataTransfer.lastSendResult;
+    snapshot->lastFrameLength = g_dataTransfer.lastFrameLength;
+    snapshot->lastPacketSeq = g_dataTransfer.lastPacketSeq;
+    snapshot->transmitActive = g_dataTransfer.transmitActive;
+    snapshot->txFramePending = g_dataTransfer.txFramePending;
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    snapshot->spi2SlaveProcessCount = g_dataTransfer.slaveProcessCount;
+    snapshot->spi2SlaveRxReadyCount = g_dataTransfer.slaveRxReadyCount;
+    snapshot->spi2SlavePc2ChangeCount = g_dataTransfer.slavePc2ChangeCount;
+    snapshot->spi2SlaveFlg = g_dataTransfer.slaveLastFlg;
+    snapshot->spi2SlavePc0 = g_dataTransfer.slaveLastPc0;
+    snapshot->spi2SlavePc1 = g_dataTransfer.slaveLastPc1;
+    snapshot->spi2SlavePc2 = g_dataTransfer.slaveLastPc2;
+    snapshot->spi2SlaveGcr1 = g_dataTransfer.slaveLastGcr1;
+    snapshot->spi2DmaStatus = g_dataTransfer.slaveDmaStatus;
+    snapshot->spi2DmaPending = g_dataTransfer.slaveDmaPending;
+    snapshot->spi2DmaHwEnable = g_dataTransfer.slaveDmaHwEnable;
+    snapshot->spi2DmaBtcFlag = g_dataTransfer.slaveDmaBtcFlag;
+    snapshot->spi2DmaLastRxChecksum = g_dataTransfer.slaveLastRxChecksum;
+    snapshot->spi2DmaRxRemaining = g_dataTransfer.slaveDmaRxRemaining;
+    snapshot->spi2DmaTxRemaining = g_dataTransfer.slaveDmaTxRemaining;
+    snapshot->spi2DmaLastRxFirst = g_dataTransfer.slaveLastRxFirst;
+    snapshot->spi2DmaLastRxLast = g_dataTransfer.slaveLastRxLast;
+    snapshot->spi2DmaStarted = g_dataTransfer.slaveDmaStarted;
+    snapshot->spi2SlaveOffset = g_dataTransfer.slaveOffset;
+    snapshot->spi2SlaveReady = g_dataTransfer.slaveFrameReady;
+#endif
+}
+
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+void DataTransfer_TestResetRuntimeOnly(void)
+{
+    uint32_t timestamp = g_testTimestamp;
+
+    (void)memset(&g_dataTransfer, 0, sizeof(g_dataTransfer));
+    (void)memset(&g_testSpi2, 0, sizeof(g_testSpi2));
+    g_dataTransferInitialized = 0U;
+    g_testTimestamp = timestamp;
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    g_dataTransferDmaErrorEpoch = 0U;
+#endif
+}
+
+void DataTransfer_TestReset(void)
+{
+    (void)memset(&g_dataTransfer, 0, sizeof(g_dataTransfer));
+    (void)memset(&g_testSpi2, 0, sizeof(g_testSpi2));
+    g_dataTransferInitialized = 0U;
+    g_testTimestamp = 0U;
+    SpiFlash_TestEraseAll();
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    g_dataTransferDmaErrorEpoch = 0U;
+#endif
+}
+
+void DataTransfer_TestWarmReset(void)
+{
+    /* Model C-runtime/peripheral reset while retaining SDRAM and SPI flash. */
+    g_dataTransferInitialized = 0U;
+    g_testTimestamp = 0U;
+    (void)memset(&g_testSpi2, 0, sizeof(g_testSpi2));
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    g_dataTransferDmaErrorEpoch = 0U;
+#endif
+}
+
+void DataTransfer_TestSetTimestamp(uint32_t timestamp)
+{
+    g_testTimestamp = timestamp;
+}
+
+uint32_t DataTransfer_TestCopyRamBuffer(uint8_t *dest, uint32_t capacity)
+{
+    uint32_t copyLen = g_dataTransfer.ramLength;
+
+    if ((dest != 0) && (capacity != 0U))
+    {
+        if (copyLen > capacity)
+        {
+            copyLen = capacity;
+        }
+        (void)memcpy(dest, g_dataTransfer.ram, copyLen);
+    }
+    return g_dataTransfer.ramLength;
+}
+
+void DataTransfer_TestReadFlash(uint32_t address, uint8_t *dest, uint32_t length)
+{
+    (void)SpiFlash_Read(address, dest, length);
+}
+
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+int DataTransfer_TestCopyArmedFrame(uint8_t *frame)
+{
+    if ((frame == 0) || (g_dataTransfer.slaveFrameReady == 0U))
+    {
+        return 0;
+    }
+    (void)memcpy(frame, g_dataTransfer.txFrame, DATA_TRANSFER_FRAME_LEN);
+    return 1;
+}
+
+void DataTransfer_TestSetSpi2Status(uint16_t received, uint32_t btcFlags,
+                                   uint8_t error, uint8_t busy, uint8_t csActive)
+{
+    g_testSpi2.received = (received > DATA_TRANSFER_FRAME_LEN)
+        ? DATA_TRANSFER_FRAME_LEN : received;
+    g_testSpi2.btcFlags = btcFlags;
+    g_testSpi2.error = error;
+    g_testSpi2.busy = busy;
+    g_testSpi2.csActive = csActive;
+}
+
+void DataTransfer_TestSetEsmGroup1Status(uint32_t status)
+{
+    g_testSpi2.esmGroup1Status = status;
+}
+
+uint32_t DataTransfer_TestGetEsmGroup1Status(void)
+{
+    return g_testSpi2.esmGroup1Status;
+}
+#else
+int DataTransfer_TestCopyLastFrame(uint8_t *frame)
+{
+    if ((frame == 0) || (g_testSpi2.sendCount == 0U))
+    {
+        return 0;
+    }
+    (void)memcpy(frame, g_testSpi2.frame, DATA_TRANSFER_FRAME_LEN);
+    return 1;
+}
+
+void DataTransfer_TestSetSendResult(int result)
+{
+    g_testSpi2.sendResult = result;
+}
+
+uint32_t DataTransfer_TestGetSendCount(void)
+{
+    return g_testSpi2.sendCount;
+}
+#endif
+#endif
