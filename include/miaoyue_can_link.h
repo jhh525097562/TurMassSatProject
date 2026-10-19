@@ -1,0 +1,73 @@
+#ifndef MIAOYUE_CAN_LINK_H
+#define MIAOYUE_CAN_LINK_H
+
+#include <stdint.h>
+
+#include "miaoyue_runtime.h"
+
+#define MIAOYUE_CAN_LINK_QUEUE_CAPACITY 8U
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    MIAOYUE_CAN_LINK_ERROR = -1,
+    MIAOYUE_CAN_LINK_PENDING = 0,
+    MIAOYUE_CAN_LINK_EXECUTED = 1
+} MiaoyueCanLinkResult;
+
+typedef struct {
+    MiaoyueRuntimeContext *runtime;
+    const MiaoyueAdpOps *ops;
+    int (*transmit)(void *user, const MiaoyueCanFrame *frame);
+    void *transmit_user;
+    void *hal_tx_node;
+    uint32_t hal_tx_message_box;
+    MiaoyueCanFrame queue[MIAOYUE_CAN_LINK_QUEUE_CAPACITY];
+    uint8_t queue_head;
+    uint8_t queue_tail;
+    uint8_t queue_count;
+    uint32_t rx_count;
+    uint32_t tx_count;
+    uint32_t error_count;
+    uint32_t tx_error_count;
+    uint32_t queue_overflow_count;
+    uint16_t last_id;
+    uint8_t last_dlc;
+    int32_t last_result;
+} MiaoyueCanLinkContext;
+
+void MiaoyueCanLink_Init(MiaoyueCanLinkContext *context,
+                         MiaoyueRuntimeContext *runtime,
+                         const MiaoyueAdpOps *ops);
+int MiaoyueCanLink_AcceptFrame(MiaoyueCanLinkContext *context,
+                               uint16_t id,
+                               uint8_t dlc,
+                               const uint8_t *data);
+int MiaoyueCanLink_QueueFrame(MiaoyueCanLinkContext *context,
+                              uint16_t id,
+                              uint8_t dlc,
+                              const uint8_t *data);
+int MiaoyueCanLink_ProcessQueued(MiaoyueCanLinkContext *context);
+void MiaoyueCanLink_SetTransmit(MiaoyueCanLinkContext *context,
+                                int (*transmit)(void *user,
+                                                const MiaoyueCanFrame *frame),
+                                void *user);
+void MiaoyueCanLink_SetHalTransmit(MiaoyueCanLinkContext *context,
+                                   void *node,
+                                   uint32_t message_box);
+int MiaoyueCanLink_SendTelemetry(MiaoyueCanLinkContext *context,
+                                 uint8_t bus,
+                                 const uint8_t *telemetry,
+                                 uint32_t telemetry_length);
+uint16_t MiaoyueCanLink_NormalizeStandardId(uint32_t arbitration_id);
+int MiaoyueCanLink_NormalizeReceivedArbitration(uint32_t arbitration_id,
+                                                uint16_t *id);
+void MiaoyueCanLink_SetActiveContext(MiaoyueCanLinkContext *context);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* MIAOYUE_CAN_LINK_H */

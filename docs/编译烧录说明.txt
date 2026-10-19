@@ -1,0 +1,18 @@
+powershell -ExecutionPolicy Bypass -File "scripts\build-bootloader.ps1"
+powershell -ExecutionPolicy Bypass -File "scripts\build-tms570.ps1" -Product MiaoyueAppA -AppVersion 1.0.1
+powershell -ExecutionPolicy Bypass -File "scripts\build-combined-image.ps1" -Product MiaoyueAppA
+powershell -ExecutionPolicy Bypass -File "scripts\flash-tms570.ps1" -Image Combined -Erase Entire
+
+powershell -ExecutionPolicy Bypass -File "scripts\build-tms570.ps1" -Product MiaoyueAppB -AppVersion 1.0.2
+powershell -ExecutionPolicy Bypass -File "scripts\build-combined-image.ps1" -Product MiaoyueAppB
+powershell -ExecutionPolicy Bypass -File "scripts\flash-tms570.ps1" -Image Combined -Erase Entire
+
+powershell -ExecutionPolicy Bypass -File "scripts\build-tms570.ps1" -Product MiaoyueDefault -AppVersion 1.0.0
+powershell -ExecutionPolicy Bypass -File "scripts\build-combined-image.ps1" -Product MiaoyueDefault
+powershell -ExecutionPolicy Bypass -File "scripts\flash-tms570.ps1" -Image Combined -Erase Entire
+
+
+名字	         含义	             Flash 槽位
+MiaoyueAppA	     AppA 主应用槽	     0x00020000 起
+MiaoyueAppB	     AppB 备份/升级槽	 0x00100000 起
+MiaoyueDefault	 默认/兜底应用槽	 0x001E0000 起
