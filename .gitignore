@@ -41,5 +41,4 @@ test_spi/reports/
 test_spi/logs/
 test_spi/previous/
 
-tests/
 tools/combined_spi_gui_tester/reports
