@@ -1,7 +1,26 @@
-cd F:\opencode\02-new-projects\02-embedded-software\tms570ls3137_halcogen_base_570RAM
+在 PowerShell 中先进入本机项目根目录：
+
+Set-Location 'F:\codex\02-new-projects\02-embedded-software\tms570_X'
+
+随后运行以下命令。
+
+正式固件（已连接 TK8710，SPI1 从机、SPI2 主机）：
+
 powershell -ExecutionPolicy Bypass -File .\scripts\build-bootloader.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configuration Debug
 powershell -ExecutionPolicy Bypass -File .\scripts\build-combined-image.ps1
-F:\ti\uniflash_9.6.0\dslite.bat --config=targetConfigs\TMS570LS3137.ccxml --flash combined\tms570_boot_app_flash.hex --verify --verbose
+powershell -ExecutionPolicy Bypass -File .\scripts\flash-tms570.ps1 -Image Combined
 
-说明：-DataTransferSpi2SlaveTest 只用于 PC/JTOOL bench 验证。正式数传固件不要加该参数；正式 SPI2 路径为 TMS570 SPI2 master -> FPGA slave，当前 JTOOL DLL 不能被动抓取该路径。
+未连接 TK8710 时，只验证 SPI1 遥控遥测，可将上述 APP 编译命令改为：
+
+powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configuration Debug -FpgaSelfTest
+
+未连接 TK8710，且使用两个均为主机的 PC/JTOOL 分别测试 SPI1、SPI2 时，将 APP 编译命令改为：
+
+powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configuration Debug -FpgaSelfTest -DataTransferSpi2SlaveTest
+
+两种测试固件也按上面的顺序构建合并镜像、烧录。-FpgaSelfTest 跳过 TK8710；-DataTransferSpi2SlaveTest 将 TMS570 SPI2 改为从机，仅供 PC/JTOOL 测试。正式固件不要使用这两个开关。
+
+build-combined-image.ps1 读取 bootloader\Debug 和 Debug 下的编译结果，生成 combined\tms570_boot_app_flash.hex。flash-tms570.ps1 使用 UniFlash 烧录并校验合并镜像，同时指定 FlashEraseSelection=1，避免默认整片擦除影响 Bank7 运行时数据。
+
+若 Debug\makefile 已存在，build-tms570.ps1 会走 CCS 生成的 makefile；两个测试开关只支持没有该 makefile 时的直接 armcl 构建。使用 CCS 构建测试固件时，需在 CCS 中配置对应的编译宏。
