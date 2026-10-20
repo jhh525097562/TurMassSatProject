@@ -25,7 +25,7 @@
 #define REPORT_TOOL_VERSION "combined_spi_gui_tester v0.3"
 #define REPORT_TEST_VERSION "载荷基带软件测试报告_v0.1自动报告"
 #define DEFAULT_UART_BAUD 115200U
-#define DEFAULT_UART_PORT "COM47"
+#define DEFAULT_UART_PORT "COM6"
 #define DT_EPOCH_UNIX_OFFSET 1230768000LL
 #define UART_RESPONSE_CAPACITY 8192U
 #define DT_QUEUE_CHUNK 512U
@@ -1173,10 +1173,11 @@ static int ReportWriteMarkdown(const char* path, const ReportTable* table,
     (void)fprintf(file, "| 测试环境 | ROOT protocol 1.0.1: SPI1 SLAVE mode 0, 128-byte pages; LIN UART 8N1 |\r\n");
     (void)fprintf(file, "| ROOT profile | %s |\r\n", config->rootProfile == ROOT_PROFILE_TEST ? "ROOT test (SPI2 SLAVE)" : "ROOT production (SPI2 MASTER)");
     (void)fprintf(file, "| 测试环境与真实环境差异 | %s |\r\n", SPI2_REPORT_SKIP_REASON);
-    (void)fprintf(file, "| 测试依据 | `载荷基带软件测试方案_v0.5.md`、`TMS570L与FPGA接口和协议定义_v0.5.md`、`AT指令.md` |\r\n");
+    (void)fprintf(file, "| 测试依据 | `载荷基带软件测试方案_v0.5.md`、`TMS570L与FPGA接口和协议定义_v0.7.md`、`AT指令.md` |\r\n");
     (void)fprintf(file, "| UART | %s @ %lu |\r\n",
                   config->uartPort, (unsigned long)config->uartBaud);
-    (void)fprintf(file, "| SPI选择 | SPI1=%d; SPI2 capture unsupported |\r\n", config->spi1Index);
+    (void)fprintf(file, "| SPI选择 | SPI1=%d; SPI2=%d; this report does not run SPI2 wire capture |\r\n",
+                  config->spi1Index, config->spi2Index);
     if (g_rawLogFailed) {
         (void)fprintf(file, "| Raw UART evidence | FAILED: raw log write/flush/close failed; run incomplete |\r\n");
     }
@@ -1565,12 +1566,54 @@ static int UartResponseStatus(const char* response, const char* expected)
     return matched;
 }
 
+static void FormatUartResponsePreview(const char* response, size_t length,
+                                      char* out, size_t outSize)
+{
+    size_t used = 0U;
+    size_t i;
+
+    if (outSize == 0U) {
+        return;
+    }
+    out[0] = '\0';
+    for (i = 0U; (i < length) && (i < 32U); i++) {
+        unsigned char byte = (unsigned char)response[i];
+        char escaped[5];
+        const char* token = escaped;
+        size_t tokenLength;
+
+        if (byte == '\r') {
+            token = "\\r";
+        } else if (byte == '\n') {
+            token = "\\n";
+        } else if ((byte >= 0x20U) && (byte <= 0x7EU) &&
+                   (byte != '|') && (byte != '\\') && (byte != '`')) {
+            escaped[0] = (char)byte;
+            escaped[1] = '\0';
+        } else {
+            (void)snprintf(escaped, sizeof(escaped), "\\x%02X", byte);
+        }
+        tokenLength = strlen(token);
+        if ((used + tokenLength + 4U) > outSize) {
+            break;
+        }
+        (void)memcpy(&out[used], token, tokenLength);
+        used += tokenLength;
+    }
+    if ((i < length) && ((used + 4U) <= outSize)) {
+        (void)memcpy(&out[used], "...", 3U);
+        used += 3U;
+    }
+    out[used] = '\0';
+}
+
 static int ReadUartResponse(HANDLE serial, const char* expected, char* response,
                              size_t capacity, char* detail, size_t detailSize)
 {
     uint32_t start = TickMs();
     uint32_t timeoutMs = REPORT_UART_WAIT_TIMEOUT_MS;
     size_t used = 0U;
+    char preview[144];
 
     response[0] = '\0';
     while ((TickMs() - start) < timeoutMs) {
@@ -1599,12 +1642,14 @@ static int ReadUartResponse(HANDLE serial, const char* expected, char* response,
         used += (size_t)got;
         status = UartResponseStatus(response, expected);
         if (status != 0) {
-            (void)snprintf(detail, detailSize, "%s expected=%s response=%.140s",
-                           (status > 0) ? "UART matched" : "UART command error", expected, response);
+            FormatUartResponsePreview(response, used, preview, sizeof(preview));
+            (void)snprintf(detail, detailSize, "%s expected=%s response=%s",
+                           (status > 0) ? "UART matched" : "UART command error", expected, preview);
             return (status > 0) ? 0 : -1;
         }
     }
-    (void)snprintf(detail, detailSize, "UART timeout expected=%s response=%.140s", expected, response);
+    FormatUartResponsePreview(response, used, preview, sizeof(preview));
+    (void)snprintf(detail, detailSize, "UART timeout expected=%s response=%s", expected, preview);
     return -1;
 }
 
@@ -2171,25 +2216,11 @@ static void ReportRunTc12Tc13Rows(ReportTable* table, const ReportRunConfig* con
                                    int spi1OpenFailed, int uartOpenFailed)
 {
     static const uint8_t tc13Payload[] = {1U, 2U, 3U, 4U, 5U};
-    const char* tc12Expected = "RC OK CMD_0C rollback flagWrite=2 flagRead=2 noReset";
     char detail[256];
     int result;
 
-    if ((spi1Dev == NULL) || (serial == INVALID_HANDLE_VALUE)) {
-        const char* resultText = ReportMissingAutomatedResourceResult(spi1OpenFailed || uartOpenFailed);
-        const char* reason = (spi1OpenFailed != 0) ? "打开SPI1设备失败" :
-                             ((uartOpenFailed != 0) ? "打开UART失败" :
-                              "需要SPI1和UART读取CMD_0C回滚日志");
-        ReportTableAdd(table, "TC-12", "版本回滚", resultText, reason);
-    } else {
-        SerialDrain(serial);
-        if ((ReportSendSpi1WithHandle(spi1Dev, 0x0CU, "00 00 00 00 00 00", detail, sizeof(detail)) == 0) &&
-               (ReportReadUartUntilContains(serial, tc12Expected, detail, sizeof(detail)) == 0)) {
-            ReportTableAdd(table, "TC-12", "版本回滚", "PASS", detail);
-        } else {
-            ReportTableAdd(table, "TC-12", "版本回滚", "FAILED", detail);
-        }
-    }
+    ReportTableAdd(table, "TC-12", "版本回滚", "SKIP/人工测试",
+                   "回滚命令会写启动标志并触发复位，需人工验证和恢复板卡状态");
 
     if (!SupportsSpi2ReportTests()) {
         ReportTableAdd(table, "TC-13", "UTC时间", "SKIP", SPI2_REPORT_SKIP_REASON);
@@ -2266,7 +2297,8 @@ static void ReportRunErAndFlowRows(ReportTable* table, const ReportRunConfig* co
         ReportTableAdd(table, "FL-02", "配置覆盖+遥测确认", resultText, reason);
         ReportTableAdd(table, "FL-03", "错误帧夹杂+状态保持", resultText, reason);
         ReportTableAdd(table, "FL-04", "遥控遥测并发+配置更新", resultText, reason);
-        ReportTableAdd(table, "FL-08", "寄存器写入+读取+遥测返回", resultText, reason);
+        ReportTableAdd(table, "FL-08", "寄存器写入+读取+遥测返回", "SKIP",
+                       "v0.7协议CMD_0A为保留项，跳过依赖寄存器写入的流程");
         ReportTableAdd(table, "FL-11", "高频遥控压力+遥测", resultText, reason);
     } else {
         if (ReportReadTelemetryWithHandle(spi1Dev, tm, detail, sizeof(detail)) == 0) {
@@ -2316,12 +2348,8 @@ static void ReportRunErAndFlowRows(ReportTable* table, const ReportRunConfig* co
         } else {
             ReportTableAdd(table, "FL-04", "遥控遥测并发+配置更新", "FAILED", detail);
         }
-        if ((ReportSendSpi1WithHandle(spi1Dev, 0x0AU, "0xC020 0xAABBCCDD", detail, sizeof(detail)) == 0) &&
-            (ReportSendSpi1AndVerifyTelemetryU32(spi1Dev, 0x0BU, "0xC020", 67U, 0xAABBCCDDUL, detail, sizeof(detail)) == 0)) {
-            ReportTableAdd(table, "FL-08", "寄存器写入+读取+遥测返回", "PASS", "寄存器0xC020写入0xAABBCCDD后读取，遥测DATA67..70回读一致");
-        } else {
-            ReportTableAdd(table, "FL-08", "寄存器写入+读取+遥测返回", "FAILED", detail);
-        }
+        ReportTableAdd(table, "FL-08", "寄存器写入+读取+遥测返回", "SKIP",
+                       "v0.7协议CMD_0A为保留项，跳过依赖寄存器写入的流程");
     }
 
     result = ReportRunDtScenario(config, spi1Dev, serial, spi1OpenFailed, uartOpenFailed,
@@ -2467,8 +2495,8 @@ static void ReportAddMissingV01Rows(ReportTable* table)
                             "需数传启动、停止、再次启动并确认包序号和pending策略");
     ReportTableAddIfMissing(table, "FL-07", "UTC连续下发+缓存+数传", "SKIP/人工测试",
                             "需连续UTC、写缓存、数传导出并确认时间戳");
-    ReportTableAddIfMissing(table, "FL-08", "寄存器写入+读取+遥测返回", "SKIP/人工测试",
-                            "需写寄存器、读寄存器并确认遥测寄存器字段一致");
+    ReportTableAddIfMissing(table, "FL-08", "寄存器写入+读取+遥测返回", "SKIP",
+                            "v0.7协议CMD_0A为保留项，跳过依赖寄存器写入的流程");
     ReportTableAddIfMissing(table, "FL-09", "复位恢复+遥测确认", "SKIP/人工测试",
                             "需遥控复位后确认复位次数、来源、启动状态和遥测恢复");
     ReportTableAddIfMissing(table, "FL-10", "看门狗复位+启动路径", "SKIP/人工测试",
@@ -2484,6 +2512,7 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
 {
     static const uint8_t rfMasks[] = {0x00U, 0x01U, 0x02U, 0x55U, 0xAAU, 0xFFU};
     void* dev;
+    uint8_t tm[TM_LEN];
     char detail[256];
 
     if (config->spi1Index < 0) {
@@ -2493,8 +2522,8 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
         ReportTableAdd(table, "TC-04", "发射功率遥控下发和遥测回读", "SKIP", "未选择SPI1设备");
         ReportTableAdd(table, "TC-05", "频率遥控下发和遥测回读", "SKIP", "未选择SPI1设备");
         ReportTableAdd(table, "TC-06", "射频通道遥控下发和遥测回读", "SKIP", "未选择SPI1设备，未遍历代表值0x00/0x01/0x02/0x55/0xAA/0xFF");
-        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "未选择SPI1设备");
-        ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP", "未选择SPI1设备");
+        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "v0.7协议CMD_0A为保留项");
+        ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP", "测试固件跳过8710，没有可验证的寄存器预置值");
         return;
     }
     if (LoadJtoolApi() != 0) {
@@ -2504,8 +2533,8 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
         ReportTableAdd(table, "TC-04", "发射功率遥控下发和遥测回读", "SKIP", "jtool.dll SPI接口不可用");
         ReportTableAdd(table, "TC-05", "频率遥控下发和遥测回读", "SKIP", "jtool.dll SPI接口不可用");
         ReportTableAdd(table, "TC-06", "射频通道遥控下发和遥测回读", "SKIP", "jtool.dll SPI接口不可用，未遍历代表值0x00/0x01/0x02/0x55/0xAA/0xFF");
-        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "jtool.dll SPI接口不可用");
-        ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP", "jtool.dll SPI接口不可用");
+        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "v0.7协议CMD_0A为保留项");
+        ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP", "测试固件跳过8710，没有可验证的寄存器预置值");
         return;
     }
     dev = OpenSpiDevice(config->spi1Index, WM_APP_LOG_SPI1, NULL);
@@ -2516,11 +2545,15 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
         ReportTableAdd(table, "TC-04", "发射功率遥控下发和遥测回读", "FAILED", "打开SPI1设备失败");
         ReportTableAdd(table, "TC-05", "频率遥控下发和遥测回读", "FAILED", "打开SPI1设备失败");
         ReportTableAdd(table, "TC-06", "射频通道遥控下发和遥测回读", "FAILED", "打开SPI1设备失败，未遍历代表值0x00/0x01/0x02/0x55/0xAA/0xFF");
-        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "FAILED", "打开SPI1设备失败");
-        ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "FAILED", "打开SPI1设备失败");
+        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "v0.7协议CMD_0A为保留项");
+        ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP", "测试固件跳过8710，没有可验证的寄存器预置值");
         return;
     }
-    ReportRunU8RangeWithTelemetry(table, dev, "TC-01", "工作模式遥控下发和遥测回读", 0x01U, 0U, 7U, 20U);
+    if (ReportReadTelemetryWithHandle(dev, tm, detail, sizeof(detail)) == 0) {
+        ReportRunU8RangeWithTelemetry(table, dev, "TC-01", "工作模式遥控下发和遥测回读", 0x01U, 0U, 7U, 20U);
+    } else {
+        ReportTableAdd(table, "TC-01", "工作模式遥控下发和遥测回读", "FAILED", detail);
+    }
     ReportRunU8RangeWithTelemetry(table, dev, "TC-02", "速率遥控下发和遥测回读", 0x02U, 0U, 2U, 21U);
     ReportTableAdd(table, "TC-03", "时隙配置遥控下发和遥测回读",
                    (ReportSendSpi1AndVerifyTelemetry(dev, 0x03U, "3", 22U, 3U, detail, sizeof(detail)) == 0) ? "PASS" : "FAILED",
@@ -2533,12 +2566,10 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
                    detail);
     ReportRunByteValueSetWithTelemetry(table, dev, "TC-06", "射频通道遥控下发和遥测回读", 0x06U,
                                        rfMasks, (uint32_t)(sizeof(rfMasks) / sizeof(rfMasks[0])), 28U);
-    ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证",
-                   (ReportSendSpi1WithHandle(dev, 0x0AU, "0xC020 0xAABBCCDD", detail, sizeof(detail)) == 0) ? "PASS" : "FAILED",
-                   detail);
-    ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回",
-                   (ReportSendSpi1AndVerifyTelemetryU32(dev, 0x0BU, "0xC020", 67U, 0xAABBCCDDUL, detail, sizeof(detail)) == 0) ? "PASS" : "FAILED",
-                   detail);
+    ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP",
+                   "v0.7协议CMD_0A为保留项");
+    ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP",
+                   "测试固件跳过8710，且CMD_0A为保留项；没有可验证的寄存器预置值");
     CloseSpiDevice(dev);
 }
 
@@ -3076,7 +3107,7 @@ static const char* GetCommandHint(uint8_t command)
         case 0x07U: return "reset: no params";
         case 0x08U: return "upgrade: 6 raw hex bytes, e.g. 01 02 03 04 05 06";
         case 0x09U: return "data transfer switch: 0=off, 1=on; other params ignored";
-        case 0x0AU: return "write reg: regAddr regValue, e.g. 0x1234 0xAABBCCDD";
+        case 0x0AU: return "reserved in protocol v0.7";
         case 0x0BU: return "read reg: regAddr, e.g. 0x1234";
         case 0x0CU: return "rollback: 6 raw hex bytes, e.g. 01 02 03 04 05 06";
         case 0x0DU: return "UTC seconds since 2009-01-01: decimal/0x u32, e.g. 556369297";
@@ -4816,7 +4847,7 @@ static void CreateMainControls(HWND hwnd)
     static const char* const cmds[] = {
         "CMD_01 work mode", "CMD_02 rate", "CMD_03 slot config", "CMD_04 TX power",
         "CMD_05 frequency Hz bytes", "CMD_06 RF mask", "CMD_07 reset",
-        "CMD_08 upgrade", "CMD_09 data transfer", "CMD_0A write register",
+        "CMD_08 upgrade", "CMD_09 data transfer", "CMD_0A reserved",
         "CMD_0B read register", "CMD_0C rollback", "CMD_0D UTC seconds", "CMD_0E DC params",
         "Manual raw SPI1 frame"};
     HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
@@ -5215,7 +5246,6 @@ static int RunSelftest(void)
     const ReportRow* foundRow;
     char markdownRow[560];
     char longAt[180];
-    const char* tc12Expected = "RC OK CMD_0C rollback flagWrite=2 flagRead=2 noReset";
     uint32_t reportIndex;
     FILE* selfReport;
     long selfReportSize;
@@ -5235,12 +5265,12 @@ static int RunSelftest(void)
     };
     static const char* const autoReportIds[] = {
         "RC-ERR-01", "RC-ERR-02", "RC-ERR-03", "RC-ERR-04", "RC-ERR-05",
-        "TC-12", "TC-13", "DT-01", "DT-02", "DT-03", "DT-04",
+        "TC-13", "DT-01", "DT-02", "DT-03", "DT-04",
         "ER-04", "ER-05", "ER-06", "FL-01", "FL-02", "FL-03",
         "ER-07", "FL-04", "FL-05", "FL-06", "FL-07", "FL-08", "FL-11", "FL-12"
     };
 
-    if ((DEFAULT_UART_BAUD != 115200U) || (strcmp(DEFAULT_UART_PORT, "COM47") != 0)) {
+    if ((DEFAULT_UART_BAUD != 115200U) || (strcmp(DEFAULT_UART_PORT, "COM6") != 0)) {
         printf("SELFTEST FAIL default UART baud\n");
         return 1;
     }
@@ -5277,8 +5307,12 @@ static int RunSelftest(void)
         printf("SELFTEST FAIL report log routing\n");
         return 1;
     }
-    if (strcmp(tc12Expected, "RC OK CMD_0C rollback flagWrite=2 flagRead=2 noReset") != 0) {
-        printf("SELFTEST FAIL TC-12 rollback expected log\n");
+    {
+        const char uartBytes[] = {'O', 'K', '\r', '\n', (char)0xFF, '|', '\0'};
+        FormatUartResponsePreview(uartBytes, 6U, formatted, sizeof(formatted));
+    }
+    if (strcmp(formatted, "OK\\r\\n\\xFF\\x7C") != 0) {
+        printf("SELFTEST FAIL UART report preview escaping\n");
         return 1;
     }
     (void)memset(longAt, 'A', sizeof(longAt));
@@ -5720,6 +5754,11 @@ static int RunSelftest(void)
             return 1;
         }
     }
+    foundRow = ReportTableFindRow(&reportTable, "TC-12");
+    if ((foundRow == NULL) || (strcmp(foundRow->result, "SKIP/人工测试") != 0)) {
+        printf("SELFTEST FAIL TC-12 must require manual rollback verification\n");
+        return 1;
+    }
     foundRow = ReportTableFindRow(&reportTable, "FL-07");
     if ((foundRow == NULL) || (strcmp(foundRow->result, "SKIP") != 0)) {
         printf("SELFTEST FAIL FL-07 without slave capture must skip\n");
@@ -5766,6 +5805,8 @@ static int RunSelftest(void)
         (strstr(selfReportText, "| 测试开始时间 | 2026-09-03 10:00:00 |") == NULL) ||
         (strstr(selfReportText, "| 测试结束时间 | 2026-09-03 10:05:00 |") == NULL) ||
         (strstr(selfReportText, "| 测试环境与真实环境差异 |") == NULL) ||
+        (strstr(selfReportText, "TMS570L与FPGA接口和协议定义_v0.7.md") == NULL) ||
+        (strstr(selfReportText, "SPI2 capture unsupported") != NULL) ||
         (strstr(selfReportText, "### 3.1 遥控错误帧类型") == NULL) ||
         (strstr(selfReportText, "### 3.2 单条遥控指令测试") == NULL) ||
         (strstr(selfReportText, "### 3.7 完整流程和组合流程测试") == NULL)) {

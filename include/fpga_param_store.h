@@ -42,6 +42,8 @@ extern "C"
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)
     void FpgaParamStore_TestErase(void);
+    uint32_t FpgaParamStore_TestGetParamSequence(void);
+    uint32_t FpgaParamStore_TestGetCalibrationSequence(void);
     void FpgaParamStore_TestCorrupt(void);
     void FpgaParamStore_TestSetBootFlagSaveFailure(uint8_t enabled);
     void FpgaParamStore_TestSetBootFlagReadback(uint8_t enabled, uint8_t value);

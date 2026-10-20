@@ -73,7 +73,7 @@
 #define TK8710_TMS570_RTI_TICKS_PER_US 10U
 #endif
 
-#define TK8710_TMS570_SCILIN_VCLK_HZ 80000000UL
+#define TK8710_TMS570_SCILIN_VCLK_HZ 90000000UL
 #define TK8710_TMS570_SCILIN_BRS \
     (((TK8710_TMS570_SCILIN_VCLK_HZ + (TK8710_TMS570_UART_BAUD * 8UL)) / \
       (TK8710_TMS570_UART_BAUD * 16UL)) - 1UL)
@@ -1223,7 +1223,7 @@ static void configure_scilin_uart(void)
     scilinREG->GCR1 = (uint32)((uint32)1U << 25U)
                     | (uint32)((uint32)1U << 24U)
                     | (uint32)((uint32)1U << 5U)
-                    | (uint32)((uint32)(2U - 1U) << 4U)
+                    | (uint32)((uint32)(1U - 1U) << 4U)
                     | (uint32)((uint32)1U << 1U);
     scilinREG->BRS = (uint32)TK8710_TMS570_SCILIN_BRS;
     scilinREG->FORMAT = 8U - 1U;

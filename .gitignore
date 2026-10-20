@@ -40,3 +40,6 @@ test_spi/reports/
 # Hardware evidence and historical backups
 test_spi/logs/
 test_spi/previous/
+
+tests/
+tools/combined_spi_gui_tester/reports

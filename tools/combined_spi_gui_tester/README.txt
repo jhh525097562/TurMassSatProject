@@ -5,7 +5,7 @@ ROOT firmware protocol 1.0.1 (2026-10-15 roles)
   ROOT production: SPI1 SLAVE mode 0; SPI2 MASTER mode 1.
   ROOT test:       SPI1 SLAVE mode 0; SPI2 SLAVE mode 1.
   Both profiles:   full 128-byte SPI1 pages; full 512-byte SPI2 frames;
-                   8-bit MSB first; LIN UART, COM47 / 115200 / 8N1 by default.
+                   8-bit MSB first; LIN UART, COM6 / 115200 / 8N1 by default.
                    Flow control, DTR and RTS are off.
   ROOT test uses SPI2 DMA; production retains the SPI2 master transport.
 
@@ -56,16 +56,15 @@ refresh periodically and on Windows device changes while idle. Profile and
 adapter selection stay locked during I/O and until a stopping SPI1 worker exits.
 
 The UART COM dropdown enumerates Windows serial port names and remains editable.
-It defaults to editable COM47. Refresh preserves the user's
+It defaults to editable COM6. Refresh preserves the user's
 typed/selected port, including an absent port; it does not change the baud field.
 The baud textbox and fallback default are both 115200. The UART handle is opened
 exclusively; close other serial terminals before using it.
-Board testing confirmed the XDS100 COM47 path reaches the MCU LIN UART:
-fresh TEST_SPI STATUS reports LIN_UART, and JTAG confirms scilinREG at 115200 8N1.
-CH340 previously enumerated as COM55 but returned no startup or STATUS bytes.
-Only COM47 was enumerated at the end of this test session; COM39/COM56 are
-historical. USB port numbers do not select an MCU peripheral. A fresh ROOT
-role response is still required before SPI2 capture.
+Board testing on 2026-10-20 confirmed COM6 (CH340) reaches the MCU LIN UART:
+AT+VER, AT+STATE, and the complete AT+FPGATM response succeeded at 115200 8N1.
+Earlier COM47 and COM55 observations are historical. USB port numbers do not
+select an MCU peripheral. A fresh ROOT role response is still required before
+SPI2 capture.
 Edit the COM field if USB enumeration changes; baud remains 115200.
 
 Final hardware check after USB reconnection (2026-10-16): ROOT test r2, APP CRC
@@ -79,7 +78,7 @@ board state are in reports/four_modes_lin_20261015/replug_followup.md.
 The hardware automation's -PreflightOnly switch checks interfaces without
 sending CMD_09 or clearing/filling/consuming the stopped data queue:
 
-  powershell -ExecutionPolicy Bypass -File .\reports\four_modes_lin_20261015\test_root_gui.ps1 -Port COM47 -PreflightOnly
+  powershell -ExecutionPolicy Bypass -File .\reports\four_modes_lin_20261015\test_root_gui.ps1 -Port COM6 -PreflightOnly
 
 ROOT test integration and SPI2 monitor
 
@@ -126,7 +125,7 @@ For the deterministic payload test, performed by the integrator on hardware:
   2. Prepare an empty/disposable queue explicitly. AT+DTCLEAR discards pending
      data; use it only when that is intended. Send AT+DTFILL64K and require
      DTFILL64K OK bytes=65536 records=128, then close the serial terminal.
-   3. Select ROOT test, validated LIN port (default COM47) / 115200, both adapters,
+   3. Select ROOT test, validated LIN port (default COM6) / 115200, both adapters,
      and Verify DTFILL64K payload.
      Start SPI2 Monitor, then explicitly send CMD_09 with Params 1 over SPI1.
   4. Require SPI2 WIRE DTFILL64K PASS after the raw log closes successfully.
@@ -150,7 +149,7 @@ GUI control IDs for parent-driven automation
   1026 ROOT profile combo: index 0 production (default), index 1 dual-slave test.
        After CB_SETCURSEL, notify the parent with WM_COMMAND / CBN_SELCHANGE.
   1002 SPI1 adapter combo; 1003 SPI2 adapter combo: choose distinct JTOOL SNs.
-  1020 editable LIN COM combo (COM47 default); 1021 baud edit (115200).
+  1020 editable LIN COM combo (COM6 default); 1021 baud edit (115200).
   1028 Verify DTFILL64K checkbox: BM_SETCHECK / BST_CHECKED enables verification.
   1009 Start SPI2 Monitor / Stop SPI2 Monitor button (BM_CLICK).
   1007 Start SPI1 TM / Stop SPI1 TM; 1010 Start/Stop TM RX.
@@ -264,13 +263,18 @@ Run Report Tests generates reports\report_YYYYMMDD_HHMMSS.md and a raw UART
 response/result log alongside the EXE. Stop Report Tests requests cancellation.
 UART replies are assembled across reads, success requires complete expected
 lines, and firmware ERROR replies cannot pass on an embedded substring OK.
+Markdown details escape nonprintable UART bytes and table delimiters; the raw
+log retains the original received bytes for diagnosis.
 Report raw logs use the same exclusive creation and collision suffixes as queue
 logs. Creation failure aborts before hardware checks. UART/result writes and
 final flush/close failures make the run incomplete, and the Markdown report
 explicitly marks the raw evidence FAILED. The partial raw file is retained.
 
 Supported SPI1/UART rows retain their command, telemetry and RC-log checks,
-including workMode/rate traversals, register readback and malformed page cases.
+including workMode/rate traversals and malformed page cases.
+Under protocol v0.7, CMD_0A write-register is reserved. Automated TC-10,
+TC-11 and FL-08 skip because the test firmware has no known readable register
+value without the 8710; the report does not send CMD_0A.
 Legacy report rows requiring SPI2 wire evidence remain SKIP in BOTH profiles
 with the explicit DMA-scenario-not-implemented reason:
 
@@ -284,3 +288,5 @@ cannot produce PASS. Queue reads never add PASS to wire or end-to-end rows.
 External RF, reset, upgrade and other manual-only requirements retain explicit
 SKIP reasons. The separate ROOT test monitor/DTFILL64K verification provides
 wire checks without promoting these incomplete report scenarios to PASS.
+TC-12 rollback is manual-only because it writes the boot flag and resets the
+board; verify and clear that flag as part of a dedicated rollback test.

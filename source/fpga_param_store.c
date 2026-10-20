@@ -349,6 +349,17 @@ static void BuildParamRecord(const FpgaStoredParams *params, uint32_t sequence,
     record->checksum = StoreChecksum(record, sizeof(*record));
 }
 
+static int ParamRecordMatches(const FpgaParamRecord *record,
+                              const FpgaStoredParams *params)
+{
+    return ((record->workMode == params->workMode) &&
+            (record->rateMode == params->rateMode) &&
+            (record->slotConfig == params->slotConfig) &&
+            (record->txPower == params->txPower) &&
+            (record->centerFreqHz == params->centerFreqHz) &&
+            (record->rfMask == params->rfMask)) ? 1 : 0;
+}
+
 static void BuildCalibrationRecord(const FpgaStoredParams *params, uint32_t sequence,
                                    FpgaCalibrationRecord *record)
 {
@@ -537,6 +548,7 @@ int FpgaParamStore_Save(const FpgaStoredParams *params)
 {
     FpgaParamRecord record;
     FpgaResetCountRecord resetCopy;
+    const FpgaParamRecord *latest;
     const FpgaResetCountRecord *reset;
     uint32_t offset;
     uint32_t sequence;
@@ -548,7 +560,11 @@ int FpgaParamStore_Save(const FpgaStoredParams *params)
     {
         return -1;
     }
-    (void)FindLatestParam(&offset, &sequence);
+    latest = FindLatestParam(&offset, &sequence);
+    if ((latest != 0) && (ParamRecordMatches(latest, params) != 0))
+    {
+        return SaveCalibration(params);
+    }
     reset = FindLatestResetCount(&resetOffset, &resetSequence);
     if (reset != 0)
     {
@@ -720,6 +736,24 @@ void FpgaParamStore_TestErase(void)
     g_bootFlagReadbackOverride = 0U;
     g_bootFlagReadbackValue = 0xFFU;
     g_eraseParamsFailure = 0U;
+}
+
+uint32_t FpgaParamStore_TestGetParamSequence(void)
+{
+    uint32_t offset;
+    uint32_t sequence;
+
+    (void)FindLatestParam(&offset, &sequence);
+    return sequence - 1U;
+}
+
+uint32_t FpgaParamStore_TestGetCalibrationSequence(void)
+{
+    uint32_t offset;
+    uint32_t sequence;
+
+    (void)FindLatestCalibration(&offset, &sequence);
+    return sequence - 1U;
 }
 
 void FpgaParamStore_TestCorrupt(void)
