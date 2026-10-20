@@ -3,8 +3,8 @@ param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Debug',
 
-    [ValidateSet('LegacyFpga', 'MiaoyueAppA', 'MiaoyueAppB', 'MiaoyueDefault')]
-    [string]$Product = 'LegacyFpga',
+    [ValidateSet('MiaoyueAppA', 'MiaoyueAppB', 'MiaoyueDefault')]
+    [string]$Product = 'MiaoyueAppA',
 
     [switch]$Clean,
 
@@ -13,10 +13,6 @@ param(
     [string]$CgtRoot,
 
     [string]$F021Root,
-
-    [switch]$FpgaSelfTest,
-
-    [switch]$DataTransferSpi2SlaveTest,
 
     [string]$AppVersion = '0.0.0'
 )
@@ -64,9 +60,8 @@ function Convert-AppVersionToUint32 {
 }
 
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$buildLeaf = if ($Product -eq 'LegacyFpga') { $Configuration } else { Join-Path $Configuration $Product }
+$buildLeaf = Join-Path $Configuration $Product
 $buildDir = Join-Path $projectRoot $buildLeaf
-$makefile = Join-Path $buildDir 'makefile'
 
 if ([string]::IsNullOrWhiteSpace($CcsRoot)) {
     $CcsRoot = Find-FirstPath @(
@@ -132,43 +127,7 @@ if (([string]::IsNullOrWhiteSpace($f021Include)) -or (-not (Test-Path -LiteralPa
     throw "F021 include directory was not found: $f021Include"
 }
 
-$gmake = $null
-if ($CcsRoot) {
-    $candidate = Join-Path $CcsRoot 'utils\bin\gmake.exe'
-    if (Test-Path -LiteralPath $candidate) {
-        $gmake = $candidate
-    }
-}
-if (-not $gmake) {
-    $gmake = Find-InPath 'gmake.exe'
-}
-if (-not $gmake) {
-    $gmake = Find-InPath 'make.exe'
-}
-if (([string]::IsNullOrWhiteSpace($gmake)) -or (-not (Test-Path -LiteralPath $gmake))) {
-    throw "GNU make was not found. Install Code Composer Studio for gmake.exe, or install make.exe and ensure it is on PATH."
-}
-
-$env:PATH = (Join-Path $CgtRoot 'bin') + ';' + (Split-Path -Parent $gmake) + ';' + $env:PATH
-
-$normalizedCgtRoot = $CgtRoot.Replace('\', '/')
-$normalizedProjectRoot = $projectRoot.Replace('\', '/')
-$generatedMakefiles = @()
-if (Test-Path -LiteralPath $buildDir) {
-    $generatedMakefiles = Get-ChildItem -LiteralPath $buildDir -Recurse -File -Include '*.mk', 'makefile'
-}
-
-foreach ($file in $generatedMakefiles) {
-    $content = Get-Content -LiteralPath $file.FullName -Raw
-    $updated = $content `
-        -replace 'D:/ti/ccs1281/ccs/tools/compiler/ti-cgt-arm_20\.2\.7\.LTS', $normalizedCgtRoot `
-        -replace 'C:/ti/ccs1281/ccs/tools/compiler/ti-cgt-arm_20\.2\.7\.LTS', $normalizedCgtRoot `
-        -replace 'D:/ti_workspace/tms570ls3137_halcogen_base_570RAM', $normalizedProjectRoot `
-        -replace 'C:/ti_workspace/tms570ls3137_halcogen_base_570RAM', $normalizedProjectRoot
-    if ($updated -ne $content) {
-        Set-Content -LiteralPath $file.FullName -Value $updated -NoNewline
-    }
-}
+$env:PATH = (Join-Path $CgtRoot 'bin') + ';' + $env:PATH
 
 Write-Host "Project: $projectRoot"
 Write-Host "Configuration: $Configuration"
@@ -176,7 +135,6 @@ Write-Host "Product: $Product"
 Write-Host "TI CGT: $CgtRoot"
 Write-Host "F021 API: $F021Root"
 Write-Host "armcl: $armcl"
-Write-Host "make: $gmake"
 $appVersionValue = Convert-AppVersionToUint32 $AppVersion
 $appVersionHex = ('0x00{0:X2}{1:X2}{2:X2}U' -f (($appVersionValue -shr 16) -band 0xFF), (($appVersionValue -shr 8) -band 0xFF), ($appVersionValue -band 0xFF))
 Write-Host "AppVersion: $AppVersion ($appVersionHex)"
@@ -184,18 +142,6 @@ Write-Host "AppVersion: $AppVersion ($appVersionHex)"
 & $armcl --compiler_revision
 if ($LASTEXITCODE -ne 0) {
     throw "armcl revision check failed with exit code $LASTEXITCODE."
-}
-
-if ((Test-Path -LiteralPath $makefile) -and ($Product -eq 'LegacyFpga')) {
-    if ($FpgaSelfTest) {
-        throw "-FpgaSelfTest is supported by the direct armcl build fallback only. Remove generated makefiles or rebuild from CCS with matching defines."
-    }
-    $target = if ($Clean) { 'clean' } else { 'all' }
-    & $gmake -C $buildDir $target
-    if ($LASTEXITCODE -ne 0) {
-        throw "Build failed with exit code $LASTEXITCODE. If errors mention D:/ti_workspace or a missing compiler path, regenerate the managed makefiles in CCS after importing this project into the current workspace."
-    }
-    return
 }
 
 if ($Clean) {
@@ -206,7 +152,7 @@ if ($Clean) {
     return
 }
 
-Write-Host "Generated CCS makefile not found. Using direct armcl build fallback."
+Write-Host "Using direct armcl build."
 
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 
@@ -254,7 +200,6 @@ $sourceFiles = @(
     'source/adc.c',
     'source/adc_telemetry.c',
     'source/app_faults.c',
-    'source/app_selftest.c',
     'source/app_status.c',
     'source/can.c',
     'source/crc.c',
@@ -268,7 +213,6 @@ $sourceFiles = @(
     'source/data_transfer.c',
     'source/external_watchdog.c',
     'source/fpga_param_store.c',
-    'source/fpga_protocol.c',
     'source/gio.c',
     'source/het.c',
     'source/i2c.c',
@@ -298,40 +242,28 @@ $sourceFiles = @(
     'source/system.c',
     'source/spi_flash.c',
     'source/tk8710_sat_payload_app.c',
-    'source/tk8710_sat_payload_mode_sim.c'
+    'source/miaoyue_image_validation.c',
+    'source/miaoyue_image_writer.c',
+    'source/miaoyue_upgrade_session.c',
+    'source/miaoyue_boot_state.c',
+    'source/miaoyue_boot_report_flash.c',
+    'source/miaoyue_boot_request_store.c',
+    'source/miaoyue_boot_request_flash.c',
+    'source/miaoyue_app_boot_confirm.c',
+    'source/miaoyue_protocol.c',
+    'source/miaoyue_tts.c',
+    'source/miaoyue_adp.c',
+    'source/miaoyue_runtime.c',
+    'source/miaoyue_payload_ops.c',
+    'source/miaoyue_can_link.c',
+    'source/miaoyue_telemetry.c',
+    'source/miaoyue_rs422_link.c',
+    'source/miaoyue_rs422_upgrade.c',
+    'source/miaoyue_rs422_updater.c',
+    'source/miaoyue_rs422_rx_ring.c',
+    'source/miaoyue_rs422_app_rx.c',
+    'source/miaoyue_rs422_app_upgrade.c'
 )
-
-$miaoyueExcludedSources = @(
-    'source/fpga_protocol.c',
-    'source/app_selftest.c'
-)
-
-if ($Product -ne 'LegacyFpga') {
-    $sourceFiles = @($sourceFiles | Where-Object { $miaoyueExcludedSources -notcontains $_ })
-    $sourceFiles += @(
-        'source/miaoyue_image_validation.c',
-        'source/miaoyue_image_writer.c',
-        'source/miaoyue_upgrade_session.c',
-        'source/miaoyue_boot_state.c',
-        'source/miaoyue_boot_report_flash.c',
-        'source/miaoyue_boot_request_store.c',
-        'source/miaoyue_boot_request_flash.c',
-        'source/miaoyue_app_boot_confirm.c',
-        'source/miaoyue_protocol.c',
-        'source/miaoyue_tts.c',
-        'source/miaoyue_adp.c',
-        'source/miaoyue_runtime.c',
-        'source/miaoyue_payload_ops.c',
-        'source/miaoyue_can_link.c',
-        'source/miaoyue_telemetry.c',
-        'source/miaoyue_rs422_link.c',
-        'source/miaoyue_rs422_upgrade.c',
-        'source/miaoyue_rs422_updater.c',
-        'source/miaoyue_rs422_rx_ring.c',
-        'source/miaoyue_rs422_app_rx.c',
-        'source/miaoyue_rs422_app_upgrade.c'
-    )
-}
 
 $includePaths = @(
     $projectRoot,
@@ -366,16 +298,6 @@ $commonArgs += @(
     '--enum_type=packed',
     '--abi=eabi'
 )
-if ($FpgaSelfTest) {
-    $commonArgs += '--define=FPGA_PROTOCOL_SELF_TEST'
-}
-if ($DataTransferSpi2SlaveTest) {
-    $commonArgs += '--define=DATA_TRANSFER_SPI2_SLAVE_TEST'
-}
-if ($Product -ne 'LegacyFpga') {
-    $commonArgs += '--define=MIAOYUE_PRODUCT'
-}
-$commonArgs += '--define=MIAOYUE_LINK_CAN'
 $objects = @()
 foreach ($relativeSource in $sourceFiles) {
     $sourcePath = Join-Path $projectRoot $relativeSource
@@ -406,7 +328,6 @@ $outFile = Join-Path $buildDir ($projectName + '.out')
 $mapFile = Join-Path $buildDir ($projectName + '.map')
 $xmlFile = Join-Path $buildDir ($projectName + '_linkInfo.xml')
 switch ($Product) {
-    'LegacyFpga' { $linkerRelative = 'source/sys_link.cmd' }
     'MiaoyueAppA' { $linkerRelative = 'source/sys_link_miaoyue_app_a.cmd' }
     'MiaoyueAppB' { $linkerRelative = 'source/sys_link_miaoyue_app_b.cmd' }
     'MiaoyueDefault' { $linkerRelative = 'source/sys_link_miaoyue_default.cmd' }
@@ -566,16 +487,14 @@ function Update-MiaoyueAppStatusMetadata {
 }
 
 Invoke-Tms570Link -Message "Building target: $outFile"
-if ($Product -ne 'LegacyFpga') {
-    Update-MiaoyueAppStatusMetadata
-    Invoke-Tms570Link -Message "Rebuilding target with Miaoyue APP metadata: $outFile"
+Update-MiaoyueAppStatusMetadata
+Invoke-Tms570Link -Message "Rebuilding target with Miaoyue APP metadata: $outFile"
 
-    $finalHexFile = Join-Path $buildDir ($projectName + '.hex')
-    & $armobjcopy -O ihex $outFile $finalHexFile
-    if ($LASTEXITCODE -ne 0) {
-        throw "armobjcopy failed for final linked image with exit code $LASTEXITCODE."
-    }
-    Write-Host "Final linked HEX: $finalHexFile"
+$finalHexFile = Join-Path $buildDir ($projectName + '.hex')
+& $armobjcopy -O ihex $outFile $finalHexFile
+if ($LASTEXITCODE -ne 0) {
+    throw "armobjcopy failed for final linked image with exit code $LASTEXITCODE."
 }
+Write-Host "Final linked HEX: $finalHexFile"
 
 Write-Host "Finished building target: $outFile"

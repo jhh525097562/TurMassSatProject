@@ -42,8 +42,6 @@
 #define MAX_SPI_DEVICES 16
 #define LOG_MAX_CHARS 60000
 #define LOG_EDIT_TEXT_LIMIT (LOG_MAX_CHARS + 8192)
-#define FIXED_SPI1_MODE ((SPICK_TYPE)0)
-#define FIXED_SPI2_MODE ((SPICK_TYPE)2)
 #define FIXED_SPI2_DELAY_MS 1
 #define SPI2_IDLE_DELAY_MS 20
 #define SPI2_CAPTURE_TIMEOUT_MS 3000U
@@ -51,7 +49,6 @@
 #define SPI2_CAPTURE_MAX_FRAMES 140000U
 #define SPI2_CAPTURE_ARM_DELAY_MS 100U
 #define SPI2_KEEP_DEVICE_OPEN 1
-#define SPI1_CMD_AFTER_TM_PAUSE_MS 120U
 #define REPORT_UART_WAIT_TIMEOUT_MS 3000U
 #define REPORT_TELEMETRY_VERIFY_TIMEOUT_MS 2000U
 #define REPORT_DETAIL_AT_SUMMARY_CHARS 96U
@@ -112,8 +109,6 @@
 
 typedef enum
 {
-    dev_all = -1,
-    dev_spi = 2,
     dev_can = 3
 } dev_type_enum;
 
@@ -129,20 +124,6 @@ typedef enum
     ErrFailACK = 1 << 6
 } ErrorType;
 
-typedef enum
-{
-    LOW_1EDG = 0,
-    LOW_2EDG = 1,
-    HIGH_1EDG = 2,
-    HIGH_2EDG = 3
-} SPICK_TYPE;
-
-typedef enum
-{
-    ENDIAN_MSB = 0,
-    ENDIAN_LSB = 1
-} SPIFIRSTBIT_TYPE;
-
 typedef int (*MiaoyueGuiRs422FrameSink)(void* user,
                                         const uint8_t* frame,
                                         uint32_t length,
@@ -151,11 +132,6 @@ typedef int (*MiaoyueGuiRs422FrameSink)(void* user,
 typedef char* (*DevicesScanFn)(int DevType, int* OutCnt);
 typedef void* (*DevOpenFn)(int DevType, char* Sn, int Id);
 typedef BOOL (*DevCloseFn)(void* DevHandle);
-typedef ErrorType (*SPIWriteReadFn)(void* DevHandle, SPICK_TYPE ck,
-                                    SPIFIRSTBIT_TYPE firstbit, uint32_t len,
-                                    uint8_t* dataw, uint8_t* bufr);
-typedef ErrorType (*JSPISetVioFn)(void* DevHandle, uint8_t val);
-typedef ErrorType (*JSPISetSpeedFn)(void* DevHandle, uint8_t val);
 typedef enum
 {
     CAN_MODE_NORMAL = 0,
@@ -315,16 +291,10 @@ typedef struct
     HWND upgradeSend;
     HWND upgradeEntry;
     DeviceEntry devices[MAX_SPI_DEVICES];
-    Spi1CommandQueue spi1Queue;
-    CRITICAL_SECTION spi1QueueLock;
-    CRITICAL_SECTION spiIoLock;
-    int spi1QueueLockReady;
-    int spiIoLockReady;
     char deviceSignature[512];
     char uartSignature[512];
     char rs422Signature[512];
     volatile LONG spi1Run;
-    volatile LONG spi1TelemetryEnabled;
     volatile LONG spi2Run;
     volatile LONG spi2CaptureRequest;
     volatile LONG spi2ContinuousCapture;
@@ -347,9 +317,6 @@ typedef struct
 static DevicesScanFn g_DevicesScan;
 static DevOpenFn g_DevOpen;
 static DevCloseFn g_DevClose;
-static SPIWriteReadFn g_SPIWriteRead;
-static JSPISetVioFn g_JSPISetVio;
-static JSPISetSpeedFn g_JSPISetSpeed;
 static CANStartFn g_CANStart;
 static CANStopFn g_CANStop;
 static CANSendFn g_CANSend;
@@ -483,10 +450,8 @@ static void ReportUpdateProgress(const ReportTable* table)
 static int BuildGuiCommandFromText(uint8_t command, const char* text, uint8_t* tx,
                                    uint32_t* txLength, uint8_t* requestSpi2Capture,
                                    char* error, size_t errorSize);
-static void* OpenSpiDevice(int index, UINT logMsg);
 static int SelectedComboIndex(HWND combo);
 static void PostLog(UINT msg, const char* fmt, ...);
-static int LoadJtoolApi(void);
 static int ValidateTelemetry(const uint8_t* rx);
 static int ParseHexBytes(const char* text, uint8_t* out, uint32_t maxLen, uint32_t* outLen);
 static int ValidateDtFrame(const uint8_t* frame, uint32_t* seq, uint16_t* length,
@@ -499,22 +464,6 @@ static int RecordStreamAppendAndMatch(RecordStream* stream, const uint8_t* data,
                                       uint8_t expectedFormat, uint8_t expectedType,
                                       const uint8_t* expectedPayload,
                                       uint16_t expectedLength);
-
-static ErrorType SpiWriteReadLocked(void* dev, SPICK_TYPE mode,
-                                    SPIFIRSTBIT_TYPE firstbit, uint32_t len,
-                                    uint8_t* tx, uint8_t* rx)
-{
-    ErrorType result;
-
-    if (g_app.spiIoLockReady != 0) {
-        EnterCriticalSection(&g_app.spiIoLock);
-    }
-    result = g_SPIWriteRead(dev, mode, firstbit, len, tx, rx);
-    if (g_app.spiIoLockReady != 0) {
-        LeaveCriticalSection(&g_app.spiIoLock);
-    }
-    return result;
-}
 
 static uint8_t Checksum8(const uint8_t* data, uint32_t start, uint32_t end)
 {
@@ -1720,7 +1669,7 @@ static int ReportWriteMarkdown(const char* path, const ReportTable* table,
     (void)fprintf(file, "| 测试结束时间 | %s |\r\n", config->endTime[0] != '\0' ? config->endTime : "未记录");
     (void)fprintf(file, "| 测试环境 | PC运行Miaoyue CAN/RS422 Payload Tool，通过CAN和RS422连接DUT |\r\n");
     (void)fprintf(file, "| 测试环境与真实环境差异 | 当前CAN适配器SDK未配置时仅记录封装帧；RS422通过Windows串口发送/接收896字节协议帧，需整机复测确认 |\r\n");
-    (void)fprintf(file, "| 测试依据 | `载荷基带软件测试方案_v0.5.md`、`TMS570L与FPGA接口和协议定义_v0.5.md`、`AT指令.md` |\r\n");
+    (void)fprintf(file, "| 测试依据 | `载荷基带软件测试方案_v0.5.md`、`妙月卫星载荷概要设计方案 - v0.4.md`、`AT指令.md` |\r\n");
     (void)fprintf(file, "| UART | %s @ %lu |\r\n",
                   config->uartPort, (unsigned long)config->uartBaud);
     (void)fprintf(file, "| CAN/RS422选择 | CAN adapter=%d, RS422 COM=%s |\r\n",
@@ -4354,6 +4303,7 @@ static int MiaoyueGuiCanAdapterOpen(MiaoyueGuiCanAdapter* adapter)
     char* serialEnd;
     void* device;
     int deviceCount = 0;
+    int selectedIndex;
 
     if (adapter == NULL) {
         return -1;
@@ -4364,18 +4314,34 @@ static int MiaoyueGuiCanAdapterOpen(MiaoyueGuiCanAdapter* adapter)
         return 0;
     }
     device = NULL;
-    scanText = g_DevicesScan(dev_can, &deviceCount);
-    serialStart = (scanText != NULL) ? strstr(scanText, "SN:") : NULL;
-    serialEnd = (serialStart != NULL) ? strchr(serialStart + 3, ')') : NULL;
-    if ((deviceCount > 0) && (serialStart != NULL) && (serialEnd != NULL) &&
-        ((size_t)(serialEnd - (serialStart + 3)) < sizeof(serialNumber))) {
-        size_t serialLength = (size_t)(serialEnd - (serialStart + 3));
-        (void)memcpy(serialNumber, serialStart + 3, serialLength);
-        serialNumber[serialLength] = '\0';
-        device = g_DevOpen(dev_can, serialNumber, 0);
+    selectedIndex = (g_app.spi1Device != NULL) ?
+        SelectedComboIndex(g_app.spi1Device) : -1;
+    if ((selectedIndex >= 0) && (selectedIndex < g_app.deviceCount)) {
+        DeviceEntry* selected = &g_app.devices[selectedIndex];
+        if (selected->type == DEVICE_ENTRY_SN) {
+            device = g_DevOpen(dev_can, selected->sn, 0);
+        } else {
+            device = g_DevOpen(dev_can, NULL, selected->id);
+        }
+        if (device == NULL) {
+            adapter->state = MIAOYUE_GUI_CAN_ADAPTER_NOT_CONFIGURED;
+            return -1;
+        }
     }
     if (device == NULL) {
-        device = g_DevOpen(dev_can, NULL, 0);
+        scanText = g_DevicesScan(dev_can, &deviceCount);
+        serialStart = (scanText != NULL) ? strstr(scanText, "SN:") : NULL;
+        serialEnd = (serialStart != NULL) ? strchr(serialStart + 3, ')') : NULL;
+        if ((deviceCount > 0) && (serialStart != NULL) && (serialEnd != NULL) &&
+            ((size_t)(serialEnd - (serialStart + 3)) < sizeof(serialNumber))) {
+            size_t serialLength = (size_t)(serialEnd - (serialStart + 3));
+            (void)memcpy(serialNumber, serialStart + 3, serialLength);
+            serialNumber[serialLength] = '\0';
+            device = g_DevOpen(dev_can, serialNumber, 0);
+        }
+        if (device == NULL) {
+            device = g_DevOpen(dev_can, NULL, 0);
+        }
     }
     if (device == NULL) {
         adapter->state = MIAOYUE_GUI_CAN_ADAPTER_NOT_CONFIGURED;
@@ -5175,34 +5141,6 @@ static HMODULE LoadJtoolDll(void)
 #endif
 }
 
-static int LoadJtoolApi(void)
-{
-#ifdef _WIN32
-    HMODULE dll;
-
-    if ((g_DevicesScan != NULL) && (g_DevOpen != NULL) &&
-        (g_DevClose != NULL) && (g_SPIWriteRead != NULL) &&
-        (g_JSPISetVio != NULL) && (g_JSPISetSpeed != NULL)) {
-        return 0;
-    }
-    dll = LoadJtoolDll();
-    if (dll == NULL) {
-        return -1;
-    }
-    g_DevicesScan = (DevicesScanFn)GetProcAddress(dll, "DevicesScan");
-    g_DevOpen = (DevOpenFn)GetProcAddress(dll, "DevOpen");
-    g_DevClose = (DevCloseFn)GetProcAddress(dll, "DevClose");
-    g_SPIWriteRead = (SPIWriteReadFn)GetProcAddress(dll, "SPIWriteRead");
-    g_JSPISetVio = (JSPISetVioFn)GetProcAddress(dll, "JSPISetVio");
-    g_JSPISetSpeed = (JSPISetSpeedFn)GetProcAddress(dll, "JSPISetSpeed");
-    return ((g_DevicesScan != NULL) && (g_DevOpen != NULL) &&
-            (g_DevClose != NULL) && (g_SPIWriteRead != NULL) &&
-            (g_JSPISetVio != NULL) && (g_JSPISetSpeed != NULL)) ? 0 : -1;
-#else
-    return -1;
-#endif
-}
-
 static int LoadJtoolCanApi(void)
 {
 #ifdef _WIN32
@@ -5246,279 +5184,6 @@ static int LoadJtoolCanApi(void)
 #else
     return -1;
 #endif
-}
-
-static void* OpenSpiDevice(int index, UINT logMsg)
-{
-    void* dev;
-
-    if ((g_DevOpen == NULL) || (g_JSPISetVio == NULL) || (g_JSPISetSpeed == NULL)) {
-        PostLog(logMsg, "ERROR legacy device API not loaded");
-        return NULL;
-    }
-    if ((index >= 0) && (index < g_app.deviceCount) &&
-        (g_app.devices[index].type == DEVICE_ENTRY_SN)) {
-        dev = g_DevOpen(dev_spi, g_app.devices[index].sn, 0);
-    } else {
-        dev = g_DevOpen(dev_spi, NULL, index);
-    }
-    if (dev == NULL) {
-        PostLog(logMsg, "ERROR open legacy device selection=%d failed", index);
-        return NULL;
-    }
-    (void)g_JSPISetVio(dev, 33U);
-    (void)g_JSPISetSpeed(dev, 0U);
-    return dev;
-}
-
-static DWORD WINAPI Spi1MonitorThread(LPVOID param)
-{
-    int deviceIndex = (int)(intptr_t)param;
-    SPICK_TYPE mode = FIXED_SPI1_MODE;
-    uint8_t tx[TM_LEN];
-    uint8_t page[SPI1_PAGE_LEN];
-    uint8_t page0[SPI1_PAGE_LEN];
-    uint8_t rx[TM_LEN];
-    char formatted[1400];
-    void* dev;
-    uint32_t frameCount = 0U;
-    uint32_t lastLogMs = 0U;
-    int havePage0 = 0;
-
-    dev = OpenSpiDevice(deviceIndex, WM_APP_LOG_SPI1);
-    if (dev == NULL) {
-        InterlockedExchange(&g_app.spi1Run, 0);
-        RequestSpiToggleRefresh();
-        return 1;
-    }
-    (void)memset(tx, 0, sizeof(tx));
-    PostLog(WM_APP_LOG_SPI1, "CAN telemetry monitor started selection=%d %s mode=%d",
-            deviceIndex,
-            ((deviceIndex >= 0) && (deviceIndex < g_app.deviceCount)) ? g_app.devices[deviceIndex].label : "",
-            (int)mode);
-    while (InterlockedCompareExchange(&g_app.spi1Run, 1, 1) != 0) {
-        int hasCommand;
-        uint32_t txLength = SPI1_PAGE_LEN;
-        uint8_t isManualCommand = 0U;
-        uint8_t requestSpi2Capture = 0U;
-
-        EnterCriticalSection(&g_app.spi1QueueLock);
-        hasCommand = TakeSpi1Command(&g_app.spi1Queue, tx, &txLength,
-                                     &isManualCommand, &requestSpi2Capture);
-        LeaveCriticalSection(&g_app.spi1QueueLock);
-        if (Spi1TelemetryShouldSuspendForSpi2(hasCommand)) {
-            Sleep(20);
-            continue;
-        }
-        if ((hasCommand == 0) &&
-            (InterlockedCompareExchange(&g_app.spi1TelemetryEnabled, 1, 1) == 0)) {
-            havePage0 = 0;
-            Sleep(50);
-            continue;
-        }
-        if (SpiWriteReadLocked(dev, mode, ENDIAN_MSB, txLength, tx, page) != ErrNone) {
-            PostLog(WM_APP_LOG_SPI1, "ERROR CAN telemetry transfer failed");
-            Sleep(100);
-            continue;
-        }
-        if (hasCommand != 0) {
-            char hex[(SPI1_PAGE_LEN * 3U) + 1U];
-            char rxHeadHex[(16U * 3U) + 1U];
-            uint32_t logLength = (isManualCommand != 0U) ? txLength : RC_LEN;
-
-            FormatHex(hex, sizeof(hex), tx, logLength);
-            FormatHex(rxHeadHex, sizeof(rxHeadHex), page, 16U);
-            if (isManualCommand != 0U) {
-                PostLog(WM_APP_LOG_SPI1, "queued manual CAN frame sent by legacy monitor len=%lu: %s",
-                        (unsigned long)txLength, hex);
-            } else {
-                PostLog(WM_APP_LOG_SPI1, "queued command sent by CAN telemetry monitor: %s", hex);
-            }
-            PostLog(WM_APP_LOG_SPI1,
-                    "CAN command diagnostic txLen=%lu requestRs422=%u rxHead=%s",
-                    (unsigned long)txLength, requestSpi2Capture, rxHeadHex);
-            ApplySpi2CaptureStateForCommand(tx, logLength, requestSpi2Capture);
-            (void)memset(tx, 0, sizeof(tx));
-            havePage0 = 0;
-            Sleep(20);
-            continue;
-        }
-        if (havePage0 == 0) {
-            if ((page[0] == 0xEBU) && (page[1] == 0x90U)) {
-                (void)memcpy(page0, page, SPI1_PAGE_LEN);
-                havePage0 = 1;
-            }
-            continue;
-        }
-        (void)memcpy(rx, page0, SPI1_PAGE_LEN);
-        (void)memcpy(&rx[SPI1_PAGE_LEN], page, TM_LEN - SPI1_PAGE_LEN);
-        havePage0 = 0;
-        if (ValidateTelemetry(rx) != 0) {
-            if ((page[0] == 0xEBU) && (page[1] == 0x90U)) {
-                (void)memcpy(page0, page, SPI1_PAGE_LEN);
-                havePage0 = 1;
-            }
-            continue;
-        }
-        frameCount++;
-        if ((frameCount == 1U) || ((TickMs() - lastLogMs) >= 1000U)) {
-            FormatTelemetry(rx, formatted, sizeof(formatted));
-            PostLog(WM_APP_LOG_SPI1, "TM frame=%lu\r\n%s", (unsigned long)frameCount, formatted);
-            lastLogMs = TickMs();
-        }
-        Sleep(50);
-    }
-    (void)g_DevClose(dev);
-    InterlockedExchange(&g_app.spi1Run, 0);
-    PostLog(WM_APP_LOG_SPI1, "CAN telemetry monitor stopped");
-    RequestSpiToggleRefresh();
-    return 0;
-}
-
-static DWORD WINAPI Spi2MonitorThread(LPVOID param)
-{
-    int deviceIndex = (int)(intptr_t)param;
-    SPICK_TYPE mode = FIXED_SPI2_MODE;
-    uint8_t frame[DT_FRAME_LEN];
-    ByteBuffer payload = {0};
-    RecordStream records = {0};
-    uint32_t frameCount = 0U;
-    uint32_t byteCount = 0U;
-    uint32_t offset = 0U;
-    char error[160];
-    void* dev;
-
-    (void)memset(frame, 0, sizeof(frame));
-    dev = OpenSpiDevice(deviceIndex, WM_APP_LOG_SPI2);
-    if (dev == NULL) {
-        ClearSpi2MonitorState();
-        RequestSpiToggleRefresh();
-        return 1;
-    }
-    PostLog(WM_APP_LOG_SPI2, "RS422 monitor armed selection=%d %s mode=%d transferMode=%s delayMs=%d",
-            deviceIndex,
-            ((deviceIndex >= 0) && (deviceIndex < g_app.deviceCount)) ? g_app.devices[deviceIndex].label : "",
-            (int)mode, "byte-paced slave-test", FIXED_SPI2_DELAY_MS);
-    while (InterlockedCompareExchange(&g_app.spi2Run, 1, 1) != 0) {
-        uint32_t idleStart;
-        uint32_t captureBytes = 0U;
-        uint32_t framesThisCapture = 0U;
-        int continuousCapture;
-        uint8_t firstBytes[32];
-        uint32_t firstByteCount = 0U;
-        int sawValidFrame = 0;
-
-        if (InterlockedExchange(&g_app.spi2CaptureRequest, 0) == 0) {
-            Sleep((DWORD)SPI2_IDLE_DELAY_MS);
-            continue;
-        }
-        continuousCapture =
-            (InterlockedCompareExchange(&g_app.spi2ContinuousCapture, 1, 1) != 0) ? 1 : 0;
-        Sleep((DWORD)SPI2_CAPTURE_ARM_DELAY_MS);
-        idleStart = TickMs();
-        offset = 0U;
-        (void)memset(firstBytes, 0, sizeof(firstBytes));
-        (void)memset(frame, 0, sizeof(frame));
-        PostLog(WM_APP_LOG_SPI2, "RS422 capture started armDelayMs=%lu idleTimeoutMs=%lu maxFrames=%lu",
-                (unsigned long)SPI2_CAPTURE_ARM_DELAY_MS,
-                (unsigned long)SPI2_CAPTURE_IDLE_TIMEOUT_MS,
-                (unsigned long)SPI2_CAPTURE_MAX_FRAMES);
-        payload.length = 0U;
-        ResetRecordStream(&records);
-        while ((InterlockedCompareExchange(&g_app.spi2Run, 1, 1) != 0) &&
-               (Spi2CaptureShouldContinue(framesThisCapture, TickMs() - idleStart,
-                                          continuousCapture) != 0)) {
-            int frameDone = 0;
-            continuousCapture =
-                (InterlockedCompareExchange(&g_app.spi2ContinuousCapture, 1, 1) != 0) ? 1 : 0;
-        {
-            uint8_t txByte = 0U;
-            uint8_t rxByte = 0U;
-            if (SpiWriteReadLocked(dev, mode, ENDIAN_MSB, 1U, &txByte, &rxByte) != ErrNone) {
-                PostLog(WM_APP_LOG_SPI2, "ERROR RS422 byte read failed byte=%lu", (unsigned long)byteCount);
-                Sleep(100);
-                continue;
-            }
-            Sleep((DWORD)Spi2ReadDelayMs(offset));
-            byteCount++;
-            captureBytes++;
-            if (firstByteCount < (uint32_t)sizeof(firstBytes)) {
-                firstBytes[firstByteCount++] = rxByte;
-            }
-            if (Spi2CaptureAcceptByte(frame, &offset, rxByte) == 0) {
-                continue;
-            }
-            offset = 0U;
-            if (AppendFramePayload(&payload, frame, error, sizeof(error)) == 0) {
-                uint32_t seq = 0U;
-                uint16_t frameLength = 0U;
-                char firstHex[96];
-
-                (void)ValidateDtFrame(frame, &seq, &frameLength, error, sizeof(error));
-                frameCount++;
-                framesThisCapture++;
-                sawValidFrame = 1;
-                idleStart = TickMs();
-                FormatHex(firstHex, sizeof(firstHex), &frame[DT_FRAME_PAYLOAD_OFFSET],
-                          (frameLength < 16U) ? frameLength : 16U);
-                PostLog(WM_APP_LOG_SPI2,
-                        "DT frame=%lu captureFrame=%lu seq=%lu wire=%u data=%u bytes=%lu first=%s",
-                        (unsigned long)frameCount,
-                        (unsigned long)framesThisCapture,
-                        (unsigned long)seq, DT_FRAME_LEN, frameLength,
-                        (unsigned long)byteCount, firstHex);
-                {
-                    char rawLine[(DT_FRAME_LEN * 3U) + 96U];
-                    FormatRawDtFrameLog(rawLine, sizeof(rawLine), framesThisCapture, seq, frame);
-                    PostLog(WM_APP_LOG_SPI2, "%s", rawLine);
-                }
-                (void)DecodeRecordStream(&records, payload.data, payload.length,
-                                         WM_APP_LOG_SPI2, framesThisCapture);
-                payload.length = 0U;
-                if ((continuousCapture == 0) && (frameLength < DT_FRAME_DATA_LEN)) {
-                    frameDone = 1;
-                }
-            } else {
-                PostLog(WM_APP_LOG_SPI2, "%s", error);
-                if (sawValidFrame != 0) {
-                    frameDone = 1;
-                }
-            }
-        }
-            if (frameDone != 0) {
-                break;
-            }
-        }
-        if (sawValidFrame == 0) {
-            char firstHex[128];
-            FormatHex(firstHex, sizeof(firstHex), firstBytes, firstByteCount);
-            PostLog(WM_APP_LOG_SPI2,
-                    "RS422 capture timeout offset=%lu captureBytes=%lu totalBytes=%lu first=%s",
-                    (unsigned long)offset,
-                    (unsigned long)captureBytes,
-                    (unsigned long)byteCount,
-                    firstHex);
-        } else {
-            PostLog(WM_APP_LOG_SPI2,
-                    "RS422 capture finished frames=%lu captureBytes=%lu totalBytes=%lu pendingPartial=%lu",
-                    (unsigned long)framesThisCapture,
-                    (unsigned long)captureBytes,
-                    (unsigned long)byteCount,
-                    (unsigned long)records.pending.length);
-        }
-        offset = 0U;
-        if (continuousCapture == 0) {
-            InterlockedExchange(&g_app.spi1SuspendForSpi2, 0);
-        }
-    }
-    (void)g_DevClose(dev);
-    free(payload.data);
-    free(records.pending.data);
-    free(records.pendingFrames.data);
-    ClearSpi2MonitorState();
-    PostLog(WM_APP_LOG_SPI2, "RS422 monitor stopped");
-    RequestSpiToggleRefresh();
-    return 0;
 }
 
 static void FillCombo(HWND combo, const char* const* items, int count, int selected)
@@ -5660,8 +5325,7 @@ static int ProbeAtConsolePort(const char* portName, uint32_t baud)
             response[used] = '\0';
             if ((strstr(response, "SAT>") != NULL) ||
                 (strstr(response, "APP_VERSION") != NULL) ||
-                (strstr(response, "FPGA protocol") != NULL) ||
-                (strstr(response, "FPGA_PROTOCOL") != NULL)) {
+                (strstr(response, "VER=") != NULL)) {
                 CloseHandle(serial);
                 return 1;
             }
@@ -5839,17 +5503,15 @@ static void PopulateDevices(void)
     DeviceAssignment assignment;
     DeviceEntry devices[MAX_SPI_DEVICES];
     char* scanText;
-    char* allScanText = NULL;
-    int allCount = 0;
     int oldSpi1 = SelectedComboIndex(g_app.spi1Device);
     char signature[sizeof(g_app.deviceSignature)];
     size_t used = 0U;
 
-    if (LoadJtoolApi() != 0) {
+    if (LoadJtoolCanApi() != 0) {
         SetWindowTextA(g_app.status, "CAN adapter load failed");
         return;
     }
-    scanText = g_DevicesScan(dev_spi, &count);
+    scanText = g_DevicesScan(dev_can, &count);
     if (count > MAX_SPI_DEVICES) {
         count = MAX_SPI_DEVICES;
     }
@@ -5859,18 +5521,6 @@ static void PopulateDevices(void)
     }
     (void)memset(devices, 0, sizeof(devices));
     parsedCount = ParseScannedDeviceEntries(scanText, count, devices, listCount);
-    if (parsedCount < 2) {
-        DeviceEntry allDevices[MAX_SPI_DEVICES];
-        int allParsed;
-
-        allScanText = g_DevicesScan(dev_all, &allCount);
-        (void)memset(allDevices, 0, sizeof(allDevices));
-        allParsed = ParseScannedDeviceEntries(allScanText, 0, allDevices, listCount);
-        if (allParsed > parsedCount) {
-            (void)memcpy(devices, allDevices, sizeof(devices));
-            parsedCount = allParsed;
-        }
-    }
     for (i = parsedCount; i < listCount; i++) {
         (void)memset(&devices[i], 0, sizeof(devices[i]));
         devices[i].type = DEVICE_ENTRY_MANUAL;
@@ -5915,29 +5565,12 @@ static void PopulateDevices(void)
     if ((scanText != NULL) && (scanText[0] != '\0')) {
         PostLog(WM_APP_LOG_SPI1, "Raw DevicesScan: %s", scanText);
     }
-    if ((allScanText != NULL) && (allScanText[0] != '\0')) {
-        PostLog(WM_APP_LOG_SPI1, "Raw DevicesScan(all): %s", allScanText);
-    }
 }
 
 static int SelectedComboIndex(HWND combo)
 {
     LRESULT value = SendMessageA(combo, CB_GETCURSEL, 0, 0);
     return (value == CB_ERR) ? -1 : (int)value;
-}
-
-static void PauseSpi1TelemetryRxForCommand(uint8_t selectedCommand,
-                                           uint8_t requestSpi2Capture)
-{
-    if ((selectedCommand != 0x09U) || (requestSpi2Capture == 0U) ||
-        (InterlockedCompareExchange(&g_app.spi1TelemetryEnabled, 1, 1) == 0)) {
-        return;
-    }
-
-    InterlockedExchange(&g_app.spi1TelemetryEnabled, 0);
-    UpdateSpiToggleButtons();
-    PostLog(WM_APP_LOG_SPI1, "auto-paused CAN telemetry RX before CMD_09 send");
-    Sleep((DWORD)SPI1_CMD_AFTER_TM_PAUSE_MS);
 }
 
 static void SendCanCommand(void)
@@ -5985,114 +5618,6 @@ static void SendCanCommand(void)
                     hex);
         }
     }
-}
-
-#ifdef __GNUC__
-static void SendSpi1Command(void) __attribute__((unused));
-#endif
-static void SendSpi1Command(void)
-{
-    int deviceIndex = SelectedComboIndex(g_app.spi1Device);
-    int commandIndex = SelectedComboIndex(g_app.cmdSelect);
-    char paramsText[768];
-    uint8_t tx[TM_LEN];
-    uint8_t rx[SPI1_PAGE_LEN];
-    char hex[(SPI1_PAGE_LEN * 3U) + 1U];
-    char commandLabel[32];
-    char error[160];
-    uint8_t selectedCommand;
-    uint8_t isManualCommand;
-    uint8_t requestSpi2Capture;
-    uint32_t txLength;
-    uint32_t logLength;
-    uint8_t repeat;
-    uint8_t repeatIndex;
-    void* dev;
-
-    if (deviceIndex < 0) {
-        PostLog(WM_APP_LOG_SPI1, "ERROR select CAN adapter first");
-        return;
-    }
-    if (commandIndex < 0) {
-        PostLog(WM_APP_LOG_SPI1, "ERROR select command first");
-        return;
-    }
-    GetWindowTextA(g_app.cmdParams, paramsText, sizeof(paramsText));
-    selectedCommand = CommandFromComboIndex(commandIndex);
-    isManualCommand = (selectedCommand == GUI_COMMAND_MANUAL_RAW) ? 1U : 0U;
-    if (BuildGuiCommandFromText(selectedCommand, paramsText, tx, &txLength,
-                                &requestSpi2Capture, error, sizeof(error)) != 0) {
-        PostLog(WM_APP_LOG_SPI1, "ERROR params: %s", error);
-        return;
-    }
-    logLength = (isManualCommand != 0U) ? txLength : RC_LEN;
-    FormatHex(hex, sizeof(hex), tx, logLength);
-    FormatCommandLogLabel(selectedCommand, tx, commandLabel, sizeof(commandLabel));
-    repeat = CommandRepeatCount((isManualCommand == 0U) ? tx[2] : 0U);
-    PauseSpi1TelemetryRxForCommand(selectedCommand, requestSpi2Capture);
-    if (InterlockedCompareExchange(&g_app.spi1Run, 1, 1) != 0) {
-        EnterCriticalSection(&g_app.spi1QueueLock);
-        (void)QueueSpi1Command(&g_app.spi1Queue, tx, txLength,
-                               isManualCommand, requestSpi2Capture);
-        LeaveCriticalSection(&g_app.spi1QueueLock);
-        if (isManualCommand != 0U) {
-            PostLog(WM_APP_LOG_SPI1, "queued %s len=%lu for CAN monitor repeat=%u: %s",
-                    commandLabel, (unsigned long)txLength, repeat, hex);
-        } else {
-            PostLog(WM_APP_LOG_SPI1, "queued %s for CAN monitor repeat=%u: %s",
-                    commandLabel, repeat, hex);
-        }
-        return;
-    }
-    dev = OpenSpiDevice(deviceIndex, WM_APP_LOG_SPI1);
-    if (dev == NULL) {
-        return;
-    }
-    for (repeatIndex = 0U; repeatIndex < repeat; repeatIndex++) {
-        if (isManualCommand != 0U) {
-            PostLog(WM_APP_LOG_SPI1, "TX %s len=%lu repeat=%u/%u: %s",
-                    commandLabel, (unsigned long)txLength, repeatIndex + 1U, repeat, hex);
-        } else {
-            PostLog(WM_APP_LOG_SPI1, "TX %s repeat=%u/%u: %s",
-                    commandLabel, repeatIndex + 1U, repeat, hex);
-        }
-        if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, txLength, tx, rx) != ErrNone) {
-            PostLog(WM_APP_LOG_SPI1, "ERROR CAN command transfer failed repeat=%u/%u",
-                    repeatIndex + 1U, repeat);
-        } else {
-            char rxHeadHex[(16U * 3U) + 1U];
-            FormatHex(rxHeadHex, sizeof(rxHeadHex), rx, 16U);
-            PostLog(WM_APP_LOG_SPI1, "command sent repeat=%u/%u", repeatIndex + 1U, repeat);
-            PostLog(WM_APP_LOG_SPI1,
-                    "CAN direct command diagnostic txLen=%lu requestRs422=%u rxHead=%s",
-                    (unsigned long)txLength, requestSpi2Capture, rxHeadHex);
-        }
-        Sleep(20);
-    }
-    (void)g_DevClose(dev);
-    ApplySpi2CaptureStateForCommand(tx, logLength, requestSpi2Capture);
-}
-
-#ifdef __GNUC__
-static void StartSpi1Monitor(void) __attribute__((unused));
-#endif
-static void StartSpi1Monitor(void)
-{
-    int deviceIndex = SelectedComboIndex(g_app.spi1Device);
-
-    if (deviceIndex < 0) {
-        PostLog(WM_APP_LOG_SPI1, "ERROR select CAN adapter first");
-        return;
-    }
-    if (InterlockedCompareExchange(&g_app.spi1Run, 1, 0) != 0) {
-        return;
-    }
-    g_app.spi1Thread = CreateThread(NULL, 0, Spi1MonitorThread, (LPVOID)(intptr_t)deviceIndex, 0, NULL);
-    if (g_app.spi1Thread == NULL) {
-        InterlockedExchange(&g_app.spi1Run, 0);
-        PostLog(WM_APP_LOG_SPI1, "ERROR create CAN monitor thread failed");
-    }
-    UpdateSpiToggleButtons();
 }
 
 static DWORD WINAPI Rs422SerialRxThread(LPVOID param)
@@ -6307,28 +5832,6 @@ static DWORD WINAPI CanRxThread(LPVOID param)
     PostLog(WM_APP_LOG_SPI1, "CAN RX stopped");
     RequestSpiToggleRefresh();
     return 0;
-}
-
-#ifdef __GNUC__
-static void StartSpi2Monitor(void) __attribute__((unused));
-#endif
-static void StartSpi2Monitor(void)
-{
-    int deviceIndex = SelectedComboIndex(g_app.spi2Device);
-
-    if (deviceIndex < 0) {
-        PostLog(WM_APP_LOG_SPI2, "ERROR select RS422 interface first");
-        return;
-    }
-    if (InterlockedCompareExchange(&g_app.spi2Run, 1, 0) != 0) {
-        return;
-    }
-    g_app.spi2Thread = CreateThread(NULL, 0, Spi2MonitorThread, (LPVOID)(intptr_t)deviceIndex, 0, NULL);
-    if (g_app.spi2Thread == NULL) {
-        InterlockedExchange(&g_app.spi2Run, 0);
-        PostLog(WM_APP_LOG_SPI2, "ERROR create RS422 monitor thread failed");
-    }
-    UpdateSpiToggleButtons();
 }
 
 static void ToggleSpi1Monitor(void)
@@ -6647,15 +6150,6 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
     switch (msg) {
         case WM_CREATE:
             g_app.hwnd = hwnd;
-            InterlockedExchange(&g_app.spi1TelemetryEnabled, 1);
-            if (g_app.spi1QueueLockReady == 0) {
-                InitializeCriticalSection(&g_app.spi1QueueLock);
-                g_app.spi1QueueLockReady = 1;
-            }
-            if (g_app.spiIoLockReady == 0) {
-                InitializeCriticalSection(&g_app.spiIoLock);
-                g_app.spiIoLockReady = 1;
-            }
             CreateMainControls(hwnd);
             PopulateDevices();
             PopulateRs422Ports();
@@ -6811,14 +6305,6 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 (void)WaitForSingleObject(g_app.upgradeThread, INFINITE);
                 CloseHandle(g_app.upgradeThread);
                 g_app.upgradeThread = NULL;
-            }
-            if (g_app.spi1QueueLockReady != 0) {
-                DeleteCriticalSection(&g_app.spi1QueueLock);
-                g_app.spi1QueueLockReady = 0;
-            }
-            if (g_app.spiIoLockReady != 0) {
-                DeleteCriticalSection(&g_app.spiIoLock);
-                g_app.spiIoLockReady = 0;
             }
             if (InterlockedCompareExchange(&g_sharedCanAdapterLockReady, 1, 1) != 0) {
                 DeleteCriticalSection(&g_sharedCanAdapterLock);
@@ -8035,6 +7521,7 @@ static int RunCanSmoke(void)
 }
 
 static int ValidateLive8710Telemetry(const uint8_t* telemetry,
+                                     uint32_t expectedFrequencyHz,
                                      char* error,
                                      size_t errorSize)
 {
@@ -8045,7 +7532,7 @@ static int ValidateLive8710Telemetry(const uint8_t* telemetry,
 
     if ((telemetry[20] != 0xFFU) || (telemetry[21] != 0U) ||
         (telemetry[22] != 1U) || (telemetry[23] != 46U) ||
-        (ReadBe32(&telemetry[24]) != 506500000UL) ||
+        (ReadBe32(&telemetry[24]) != expectedFrequencyHz) ||
         (telemetry[28] != 0xFFU) ||
         (telemetry[29] != 1U) || (telemetry[30] != 0U) ||
         (telemetry[31] != 1U)) {
@@ -8091,7 +7578,7 @@ static int TelemetryStableFieldsMatch(const uint8_t* expected, const uint8_t* ac
     return 1;
 }
 
-static int RunTmSmoke(void)
+static int RunTmSmoke(uint32_t expectedFrequencyHz)
 {
     const uint32_t requiredRounds = 10U;
     MiaoyueGuiCanAdapter adapter;
@@ -8144,7 +7631,8 @@ static int RunTmSmoke(void)
                     MiaoyueGuiCanAdapterClose(&adapter);
                     return 1;
                 }
-                if (ValidateLive8710Telemetry(telemetry, error, sizeof(error)) != 0) {
+                if (ValidateLive8710Telemetry(telemetry, expectedFrequencyHz,
+                                              error, sizeof(error)) != 0) {
                     printf("TM_SMOKE_TM04_FAIL round=%lu %s\n",
                            (unsigned long)(rounds + 1U), error);
                     MiaoyueGuiCanAdapterClose(&adapter);
@@ -8897,8 +8385,8 @@ static int DtSmokeExpectAtText(HANDLE appSerial, const char* expected,
                                char* detail, size_t detailSize)
 {
     SerialDrain(appSerial);
-    if (SerialSendLine(appSerial, "AT+FPGATM") != 0) {
-        (void)snprintf(detail, detailSize, "AT+FPGATM send failed");
+    if (SerialSendLine(appSerial, "AT+MIAOYUETM") != 0) {
+        (void)snprintf(detail, detailSize, "AT+MIAOYUETM send failed");
         return -1;
     }
     return ReportReadUartUntilContains(appSerial, expected, detail, detailSize);
@@ -9594,7 +9082,13 @@ int main(int argc, char** argv)
         return RunCanSmoke();
     }
     if ((argc >= 2) && (strcmp(argv[1], "tm-smoke") == 0)) {
-        return RunTmSmoke();
+        uint32_t expectedFrequencyHz = 506500000UL;
+        if ((argc >= 3) &&
+            (ParseU32Token(argv[2], &expectedFrequencyHz) != 0)) {
+            printf("TM_SMOKE_BAD_FREQUENCY\n");
+            return 1;
+        }
+        return RunTmSmoke(expectedFrequencyHz);
     }
     if ((argc >= 2) && (strcmp(argv[1], "tm-interleave-smoke") == 0)) {
         return RunTmInterleaveSmoke();

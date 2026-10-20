@@ -7,6 +7,10 @@ param(
     [ValidateRange(1200, 4000000)]
     [int]$Baud = 921600,
 
+    [switch]$PrepareViaCan,
+
+    [string]$ControlPort = 'COM47',
+
     [ValidateRange(0, 600000)]
     [int]$PortOpenDelayMs = 100,
 
@@ -212,6 +216,7 @@ $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $outFile = Join-Path $projectRoot (Join-Path (Join-Path 'Debug' $Product) 'tms570ls3137_halcogen_base_570RAM.out')
 if (-not (Test-Path -LiteralPath $outFile)) { throw "Missing app output: $outFile" }
 $hexFile = Join-Path $env:TEMP ("opencode\{0}_rs422_upload.hex" -f $Product)
+New-Item -ItemType Directory -Path (Split-Path -Parent $hexFile) -Force | Out-Null
 
 Write-Host ("RS422 preparing product={0} port={1} baud={2}" -f $Product, $Port, $Baud)
 & $objcopy -O ihex $outFile $hexFile
@@ -258,6 +263,28 @@ try {
         Start-Sleep -Milliseconds $PortOpenDelayMs
     }
     Write-Host ("RS422 port opened settleMs={0}" -f $PortOpenDelayMs)
+    if ($PrepareViaCan.IsPresent) {
+        $tester = Join-Path $projectRoot 'tools\gui_tester\gui_tester.exe'
+        if (-not (Test-Path -LiteralPath $tester)) { throw "Missing CAN tester: $tester" }
+        $control = New-Object System.IO.Ports.SerialPort $ControlPort, $Baud, ([System.IO.Ports.Parity]::None), 8, ([System.IO.Ports.StopBits]::One)
+        try {
+            $control.Open()
+            $control.DiscardInBuffer()
+            & $tester can-command 08 prepare
+            if ($LASTEXITCODE -ne 0) { throw 'CAN upgrade prepare send failed.' }
+            $response = ''
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            while (($watch.ElapsedMilliseconds -lt 5000) -and ($response -notmatch 'RC OK CMD_08') -and ($response -notmatch 'RC ERR')) {
+                Start-Sleep -Milliseconds 50
+                $response += $control.ReadExisting()
+            }
+            if ($response -notmatch 'RC OK CMD_08') { throw "CAN upgrade prepare was not accepted: $response" }
+            Write-Host 'CAN upgrade prepare accepted by target.'
+        } finally {
+            if ($control.IsOpen) { $control.Close() }
+            $control.Dispose()
+        }
+    }
     $frameIndex = [uint32]0
     $frame = New-UploadFrame $frameIndex $metadata $metadata.Length $PaddingFillByte
     Write-Host "RS422 sending metadata"

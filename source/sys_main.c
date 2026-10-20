@@ -21,11 +21,6 @@
 #include "app_faults.h"
 #include "data_transfer.h"
 #include "external_watchdog.h"
-#if !defined(MIAOYUE_PRODUCT)
-#include "app_selftest.h"
-#include "fpga_param_store.h"
-#include "fpga_protocol.h"
-#endif
 #include "miaoyue_can_link.h"
 #include "miaoyue_boot_report_flash.h"
 #include "miaoyue_image_writer.h"
@@ -59,10 +54,6 @@
 #define SAT_MAIN_DT_FLASH_TEST_LEN DATA_TRANSFER_FLASH_PAGE_SIZE
 #define SAT_MAIN_SCI_FLUSH_GUARD 1000000U
 
-#if defined(MIAOYUE_PRODUCT)
-#define FPGA_PROTOCOL_VERSION_MAJOR 1U
-#define FPGA_PROTOCOL_VERSION_MINOR 0U
-#define FPGA_PROTOCOL_VERSION_PATCH 1U
 #define DEFAULT_RATE_COUNT 1U
 #define DEFAULT_BCN_BITS 0U
 #define DEFAULT_MD_AGC 1024U
@@ -72,7 +63,6 @@
 #define DEFAULT_TONE_GAIN 0x40U
 #define DEFAULT_ACM_CALIB_COUNT 1U
 #define DEFAULT_ACM_SNR_THRESHOLD 28U
-#endif
 
 extern const uint32_t g_appStatus[8];
 
@@ -118,15 +108,8 @@ static int SatMainParseU32(const char *text, uint32 *value);
 static int SatMainParseList(char *text, uint32 *values, uint32 count);
 static int SatMainParseHexBytes(const char *text, uint8 *data, uint32 capacity, uint16 *length);
 static int SatMainHandleCommand(char *line);
-#if !defined(MIAOYUE_PRODUCT)
-static void SatMainInitDefaultFpgaStoredParams(FpgaStoredParams *params);
-static void SatMainSaveFpgaParamsFromWorkParams(const SatPayloadWorkParams *params);
-static void SatMainSaveFpgaMode(uint8 mode);
-static void SatMainSaveRfTxDc(uint8 antenna, int16_t iDc, int16_t qDc);
-static void SatMainLogPendingBootFlagComplete(void);
-#endif
 static void SatMainPrintTelemetry(void);
-static void SatMainPrintFpgaTelemetry(void);
+static void SatMainPrintMiaoyueParams(void);
 static int SatMainPrintSweepResults(uint32 startIndex, uint32 count);
 static int SatMainSetRfTxDc(char *line);
 static int SatMainDataTransferWrite(char *line);
@@ -140,7 +123,6 @@ static int SatMainDataTransferFlashDump(void);
 static int SatMainDataTransferPrint(char *line);
 void linHighLevelInterrupt(void);
 
-#if defined(MIAOYUE_PRODUCT)
 static MiaoyueBootToApp g_miaoyueBootState;
 static MiaoyueRuntimeContext g_miaoyueRuntime;
 static MiaoyueCanLinkContext g_miaoyueCanLink;
@@ -173,7 +155,6 @@ static void MiaoyueApp_Process(void);
 static void MiaoyueApp_ServiceDuringFlash(void);
 static uint8 MiaoyueApp_LoadBootState(void);
 static void MiaoyueApp_InitCanMailbox(void);
-#endif
 
 #define SatMainHaltAt(stage) SatMainHalt((stage), (uint32)__LINE__)
 #endif
@@ -183,7 +164,6 @@ int main(void)
 {
 /* USER CODE BEGIN (3) */
 #if defined(PLATFORM_TMS570)
-#if defined(MIAOYUE_PRODUCT)
     MiaoyueApp_CopyFlashApiToRam();
     if (MiaoyueApp_Init() == 0U) {
         SatMainHaltAt(SAT_MAIN_STAGE_MIAOYUE_INIT_FAIL);
@@ -194,10 +174,6 @@ int main(void)
     SatMainLog("\r\nMiaoyue CAN/RS422 payload start\r\n");
     SatMainPrintAppVersion();
     SatMainPrintHelp();
-#if defined(FPGA_PROTOCOL_SELF_TEST)
-    SatMainRs422Test();
-    SatMainLog("FPGA protocol self-test mode: RS422 test token sent\r\n");
-#endif
     SatMainLog("SAT> ");
 
     while (1)
@@ -205,128 +181,6 @@ int main(void)
         MiaoyueApp_Process();
         SatMainProcessConsole();
     }
-#else
-    TK8710Tms570SdramDiag sdramDiag;
-    TK8710Tms570EmifDiag emifDiag;
-
-    if (TK8710Tms570Init() != 0)
-    {
-        SatMainHaltAt(SAT_MAIN_STAGE_PORT_FAIL);
-    }
-    AppFaults_Init();
-    ExternalWatchdog_Init();
-
-    SatMainLog("\r\nTK8710 TMS570 satellite payload start\r\n");
-    SatMainLog("APP version=");
-    SatMainLogU32(FPGA_PROTOCOL_VERSION_MAJOR);
-    SatMainLog(".");
-    SatMainLogU32(FPGA_PROTOCOL_VERSION_MINOR);
-    SatMainLog(".");
-    SatMainLogU32(FPGA_PROTOCOL_VERSION_PATCH);
-    SatMainLog(" build=");
-    SatMainLog(__DATE__);
-    SatMainLog(" ");
-    SatMainLog(__TIME__);
-    SatMainLog("\r\n");
-    SatMainLog("Reset cause=");
-    SatMainLogHex32(g_tk8710ResetCause);
-    SatMainLog("\r\n");
-
-    if (TK8710Tms570SdramSelfTest(TK8710_TMS570_SDRAM_TEST_BASE,
-                                  TK8710_TMS570_SDRAM_TEST_SIZE) != 0)
-    {
-        TK8710Tms570GetSdramDiag(&sdramDiag);
-        TK8710Tms570GetEmifDiag(&emifDiag);
-        SatMainLog("SDRAM self-test failed phase=");
-        SatMainLogU32(sdramDiag.phase);
-        SatMainLog(" address=");
-        SatMainLogHex32(sdramDiag.address);
-        SatMainLog(" index=");
-        SatMainLogU32(sdramDiag.index);
-        SatMainLog(" expected=");
-        SatMainLogHex32(sdramDiag.expected);
-        SatMainLog(" actual=");
-        SatMainLogHex32(sdramDiag.actual);
-        SatMainLog("\r\n");
-        SatMainLog("EMIF GPREG1=");
-        SatMainLogHex32(emifDiag.gpreg1);
-        SatMainLog(" SDCR=");
-        SatMainLogHex32(emifDiag.sdcr);
-        SatMainLog(" SDRCR=");
-        SatMainLogHex32(emifDiag.sdrcr);
-        SatMainLog("\r\nEMIF SDTIMR=");
-        SatMainLogHex32(emifDiag.sdtimr);
-        SatMainLog(" SDSRETR=");
-        SatMainLogHex32(emifDiag.sdsretr);
-        SatMainLog(" PINMMR29=");
-        SatMainLogHex32(emifDiag.pinmmr29);
-        SatMainLog("\r\nEMIF CLK2CNTL=");
-        SatMainLogHex32(emifDiag.clk2cntl);
-        SatMainLog(" VCLKACON1=");
-        SatMainLogHex32(emifDiag.vclkacon1);
-        SatMainLog("\r\nSDRAM unavailable; capture and sweep disabled\r\n");
-    }
-    else
-    {
-        SatMainLog("SDRAM self-test passed\r\n");
-    }
-
-#if !defined(FPGA_PROTOCOL_SELF_TEST)
-    if (TK8710SpiReset(TK8710_RST_SM_AND_REG) != 0)
-    {
-        SatMainLog("TK8710 SPI reset failed\r\n");
-        AppFaults_Set(APP_FAULT_TK8710_COMM);
-        SatMainHaltAt(SAT_MAIN_STAGE_SPI_RESET_FAIL);
-    }
-    TK8710DelayMs(20U);
-
-    if (TK8710SpiReadReg((uint16_t)SAT_MAIN_VERSION_REG,
-                         (uint32_t *)&g_tk8710BringupReadValue, 1U) != 0)
-    {
-        SatMainLog("TK8710 version read failed\r\n");
-        AppFaults_Set(APP_FAULT_TK8710_COMM);
-        SatMainHaltAt(SAT_MAIN_STAGE_SPI_READ_FAIL);
-    }
-    SatMainLog("TK8710 FPGA version=");
-    SatMainLogHex32(g_tk8710BringupReadValue);
-    SatMainLog("\r\n");
-    if ((g_tk8710BringupReadValue == 0U) ||
-        (g_tk8710BringupReadValue == 0xFFFFFFFFU))
-    {
-        SatMainLog("TK8710 version is invalid\r\n");
-        AppFaults_Set(APP_FAULT_TK8710_COMM);
-        SatMainHaltAt(SAT_MAIN_STAGE_SPI_READ_FAIL);
-    }
-#else
-    SatMainLog("FPGA protocol self-test mode: TK8710 SPI3 bring-up skipped\r\n");
-#endif
-
-    SatPayloadApp_Init();
-    DataTransfer_Init();
-    SatMainLogPendingBootFlagComplete();
-    FpgaProtocol_Init();
-    SatMainInitConsoleRxInterrupt();
-    g_tk8710BringupStage = SAT_MAIN_STAGE_CONTROL_READY;
-    _enable_interrupt_();
-
-    SatMainLog("Satellite payload control ready\r\n");
-    SatMainPrintHelp();
-    SatMainLog("SAT> ");
-
-    while (1)
-    {
-#if !defined(FPGA_PROTOCOL_SELF_TEST)
-        TK8710Tms570PollIrq();
-        TK8710ProcessRuntimeWatchdog();
-        SatPayloadApp_Process();
-#endif
-        SatPayloadApp_ProcessTelemetry();
-        ExternalWatchdog_Process((uint32_t)(TK8710GetTimeUs() / 1000U));
-        FpgaProtocol_Process();
-        DataTransfer_Process();
-        SatMainProcessConsole();
-    }
-#endif
 #endif
 
 #if defined(__TI_COMPILER_VERSION__)
@@ -342,7 +196,6 @@ int main(void)
 
 /* USER CODE BEGIN (4) */
 #if defined(PLATFORM_TMS570)
-#if defined(MIAOYUE_PRODUCT)
 static void MiaoyueApp_WaitCanIf1Ready(void)
 {
     while ((canREG1->IF1STAT & 0x80U) == 0x80U) {
@@ -565,7 +418,6 @@ static void MiaoyueApp_Process(void)
     DataTransfer_Process();
     ExternalWatchdog_Process(nowMs);
 }
-#endif
 
 static void SatMainLog(const char *text)
 {
@@ -603,20 +455,6 @@ static void SatMainRuntimeLog(void *user, const char *text)
 {
     (void)user;
     SatMainLog(text);
-}
-
-void FpgaProtocol_Log(const char *text)
-{
-    uint32 guard = SAT_MAIN_SCI_FLUSH_GUARD;
-
-    SatMainLog(text);
-    while (sciIsTxReady(scilinREG) == 0U)
-    {
-    }
-    while ((sciIsIdleDetected(scilinREG) == 0U) && (guard > 0U))
-    {
-        guard--;
-    }
 }
 
 static void SatMainLogU32(uint32 value)
@@ -861,7 +699,7 @@ static void SatMainPrintHelp(void)
     SatMainLog("  AT+RS422TEST\r\n");
     SatMainLog("  AT+VER\r\n");
     SatMainLog("  AT+TM\r\n");
-    SatMainLog("  AT+FPGATM\r\n");
+    SatMainLog("  AT+MIAOYUETM\r\n");
     SatMainLog("  AT+SELFTEST\r\n");
     SatMainLog("  AT+DTWRITE=S,<type>,<string>\r\n");
     SatMainLog("  AT+DTWRITE=H,<type>,<hexbytes>\r\n");
@@ -1279,9 +1117,8 @@ static void SatMainPrintTelemetry(void)
     SatMainLog("\r\n");
 }
 
-static void SatMainPrintFpgaTelemetry(void)
+static void SatMainPrintMiaoyueParams(void)
 {
-#if defined(MIAOYUE_PRODUCT)
     DataTransferSnapshot transfer;
     SatPayloadTelemetry tm;
     SatPayloadWorkParams configuredParams;
@@ -1332,128 +1169,6 @@ static void SatMainPrintFpgaTelemetry(void)
     SatMainLog(" dtErr=");
     SatMainLogU32(transfer.txSendErrors);
     SatMainLog("\r\n");
-#else
-    FpgaProtocolSnapshot snapshot;
-    DataTransferSnapshot transfer;
-    char utcText[24];
-    uint32 i;
-
-    FpgaProtocol_GetSnapshot(&snapshot);
-    DataTransfer_GetSnapshot(&transfer);
-    FpgaProtocol_FormatUtcTime(snapshot.utcSeconds, utcText, (uint32)sizeof(utcText));
-    SatMainLog("FPGA_TM rxFrames=");
-    SatMainLogU32(snapshot.rxFrameCount);
-    SatMainLog(" rxErrors=");
-    SatMainLogU32(snapshot.rxErrorCount);
-    SatMainLog(" unsupported=");
-    SatMainLogU32(snapshot.unsupportedCommandCount);
-    SatMainLog(" lastCmd=");
-    SatMainLogHex32(snapshot.lastCommandId);
-    SatMainLog(" physicalRx=");
-    SatMainLogU32(snapshot.physicalRxFrameCount);
-    SatMainLog(" lastPhysicalRx=");
-    for (i = 0U; i < FPGA_PROTOCOL_RC_FRAME_LEN; i++)
-    {
-        if (i != 0U)
-        {
-            SatMainLog(" ");
-        }
-        SatMainLogHexByte(snapshot.lastPhysicalRxFrame[i]);
-    }
-    SatMainLog("\r\nFPGA_PARAM mode=");
-    SatMainLogU32(snapshot.workMode);
-    SatMainLog(" rate=");
-    SatMainLogU32(snapshot.rateMode);
-    SatMainLog(" slotConfig=");
-    SatMainLogU32(snapshot.slotConfig);
-    SatMainLog(" txPower=");
-    SatMainLogU32(snapshot.txPower);
-    SatMainLog(" freqHz=");
-    SatMainLogU32(snapshot.centerFreqHz);
-    SatMainLog(" rfMask=");
-    SatMainLogU32(snapshot.rfMask);
-    SatMainLog(" bootFlag=");
-    SatMainLogU32(snapshot.bootFlag);
-    SatMainLog(" resetCount=");
-    SatMainLogU32(snapshot.resetCount);
-    SatMainLog(" resetType=");
-    SatMainLogU32(snapshot.resetType);
-    SatMainLog(" utcTime=");
-    SatMainLog(utcText);
-    SatMainLog("\r\nFPGA_REG device=");
-    SatMainLogHex16(snapshot.lastRegDevice);
-    SatMainLog(" addr=");
-    SatMainLogHex16(snapshot.lastRegAddress);
-    SatMainLog(" value=");
-    SatMainLogHex32(snapshot.lastRegValue);
-    SatMainLog("\r\nDT head=");
-    SatMainLogHex32(transfer.head);
-    SatMainLog(" tail=");
-    SatMainLogHex32(transfer.tail);
-    SatMainLog(" ram=");
-    SatMainLogU32(transfer.ramLength);
-    SatMainLog(" pending=");
-    SatMainLogU32(DataTransfer_GetPendingLength());
-    SatMainLog(" active=");
-    SatMainLogU32(transfer.transmitActive);
-    SatMainLog(" starts=");
-    SatMainLogU32(transfer.txStartCount);
-    SatMainLog(" built=");
-    SatMainLogU32(transfer.txFramesBuilt);
-    SatMainLog(" sent=");
-    SatMainLogU32(transfer.txFramesSent);
-    SatMainLog(" sendErr=");
-    SatMainLogU32(transfer.txSendErrors);
-    SatMainLog(" lastBuild=");
-    SatMainLogS32(transfer.lastBuildResult);
-    SatMainLog(" lastSend=");
-    SatMainLogS32(transfer.lastSendResult);
-    SatMainLog(" lastLen=");
-    SatMainLogU32(transfer.lastFrameLength);
-    SatMainLog(" lastSeq=");
-    SatMainLogU32(transfer.lastPacketSeq);
-    SatMainLog(" slaveReady=");
-    SatMainLogU32(transfer.spi2SlaveReady);
-    SatMainLog(" slaveOff=");
-    SatMainLogU32(transfer.spi2SlaveOffset);
-    SatMainLog(" sp2Proc=");
-    SatMainLogU32(transfer.spi2SlaveProcessCount);
-    SatMainLog(" sp2Rx=");
-    SatMainLogU32(transfer.spi2SlaveRxReadyCount);
-    SatMainLog(" sp2Pc2Chg=");
-    SatMainLogU32(transfer.spi2SlavePc2ChangeCount);
-    SatMainLog(" sp2FLG=");
-    SatMainLogHex32(transfer.spi2SlaveFlg);
-    SatMainLog(" sp2PC2=");
-    SatMainLogHex32(transfer.spi2SlavePc2);
-    SatMainLog(" sp2PC0=");
-    SatMainLogHex32(transfer.spi2SlavePc0);
-    SatMainLog(" sp2PC1=");
-    SatMainLogHex32(transfer.spi2SlavePc1);
-    SatMainLog(" sp2GCR1=");
-    SatMainLogHex32(transfer.spi2SlaveGcr1);
-    SatMainLog(" dmaStat=");
-    SatMainLogHex32(transfer.spi2DmaStatus);
-    SatMainLog(" dmaPend=");
-    SatMainLogHex32(transfer.spi2DmaPending);
-    SatMainLog(" dmaEn=");
-    SatMainLogHex32(transfer.spi2DmaHwEnable);
-    SatMainLog(" dmaBTC=");
-    SatMainLogHex32(transfer.spi2DmaBtcFlag);
-    SatMainLog(" dmaRxRem=");
-    SatMainLogU32(transfer.spi2DmaRxRemaining);
-    SatMainLog(" dmaTxRem=");
-    SatMainLogU32(transfer.spi2DmaTxRemaining);
-    SatMainLog(" dmaStarted=");
-    SatMainLogU32(transfer.spi2DmaStarted);
-    SatMainLog(" dmaRxFirst=");
-    SatMainLogHex32(transfer.spi2DmaLastRxFirst);
-    SatMainLog(" dmaRxLast=");
-    SatMainLogHex32(transfer.spi2DmaLastRxLast);
-    SatMainLog(" dmaRxSum=");
-    SatMainLogHex32(transfer.spi2DmaLastRxChecksum);
-    SatMainLog("\r\n");
-#endif
 }
 
 static int SatMainPrintSweepResults(uint32 startIndex, uint32 count)
@@ -1596,84 +1311,6 @@ static int SatMainHandleRegisterCommand(char *line,
     return (result >= SAT_PAYLOAD_OK) ? 0 : -1;
 }
 
-#if !defined(MIAOYUE_PRODUCT)
-static void SatMainInitDefaultFpgaStoredParams(FpgaStoredParams *params)
-{
-    (void)memset(params, 0, sizeof(*params));
-    params->workMode = DEFAULT_WORK_MODE;
-    params->rateMode = DEFAULT_RATE_MODE;
-    params->slotConfig = DEFAULT_SLOT_CONFIG;
-    params->txPower = DEFAULT_TX_POWER;
-    params->centerFreqHz = DEFAULT_FREQ;
-    params->rfMask = DEFAULT_RF_MASK;
-}
-
-static void SatMainSaveFpgaParamsFromWorkParams(const SatPayloadWorkParams *params)
-{
-    FpgaStoredParams stored;
-
-    if (FpgaParamStore_Load(&stored) != 0)
-    {
-        SatMainInitDefaultFpgaStoredParams(&stored);
-    }
-    stored.rateMode = params->rates[0].rateMode;
-    stored.centerFreqHz = params->centerFreqHz;
-    stored.rfMask = params->rfMask;
-
-    if (FpgaParamStore_Save(&stored) != 0)
-    {
-        SatMainLog("WARN FPGA param store save failed\r\n");
-    }
-}
-
-static void SatMainSaveFpgaMode(uint8 mode)
-{
-    FpgaStoredParams stored;
-
-    if (FpgaParamStore_Load(&stored) != 0)
-    {
-        SatMainInitDefaultFpgaStoredParams(&stored);
-    }
-    stored.workMode = mode;
-
-    if (FpgaParamStore_Save(&stored) != 0)
-    {
-        SatMainLog("WARN FPGA mode store save failed\r\n");
-    }
-}
-
-static void SatMainSaveRfTxDc(uint8 antenna, int16_t iDc, int16_t qDc)
-{
-    FpgaStoredParams stored;
-
-    if (FpgaParamStore_Load(&stored) != 0)
-    {
-        SatMainInitDefaultFpgaStoredParams(&stored);
-    }
-    stored.dcValidMask = (uint8_t)(stored.dcValidMask | (uint8_t)(1U << antenna));
-    stored.dcI[antenna] = iDc;
-    stored.dcQ[antenna] = qDc;
-
-    if (FpgaParamStore_Save(&stored) != 0)
-    {
-        SatMainLog("WARN RF TX DC store save failed\r\n");
-    }
-}
-
-static void SatMainLogPendingBootFlagComplete(void)
-{
-    uint8_t flag = 0xFFU;
-
-    if (FpgaParamStore_LoadBootFlag(&flag) != 0)
-    {
-        return;
-    }
-    if (flag == 1U)
-    {
-        SatMainLog("FPGA firmware upgrade complete\r\n");
-    }
-}
-#endif
 
 static int SatMainSetRfTxDc(char *line)
 {
@@ -1698,11 +1335,6 @@ static int SatMainSetRfTxDc(char *line)
     result = SatPayloadApp_HandleTelecommand(&request, &response);
     if (result == SAT_PAYLOAD_OK)
     {
-#if !defined(MIAOYUE_PRODUCT)
-        SatMainSaveRfTxDc(request.payload.rfTxDc.antenna,
-                          request.payload.rfTxDc.iDc,
-                          request.payload.rfTxDc.qDc);
-#endif
         SatMainLog("RF_TX_DC antenna=");
         SatMainLogU32(values[0U]);
         SatMainLog(" value=");
@@ -2199,9 +1831,6 @@ static int SatMainHandleCommand(char *line)
         result = SatPayloadApp_SetWorkParams(&params);
         if (result == SAT_PAYLOAD_OK)
         {
-#if !defined(MIAOYUE_PRODUCT)
-            SatMainSaveFpgaParamsFromWorkParams(&params);
-#endif
         }
         SatMainPrintResult(result);
         return (result >= SAT_PAYLOAD_OK) ? 0 : -1;
@@ -2268,9 +1897,6 @@ static int SatMainHandleCommand(char *line)
         result = SatPayloadApp_SetWorkMode((uint8_t)value);
         if (result == SAT_PAYLOAD_OK)
         {
-#if !defined(MIAOYUE_PRODUCT)
-            SatMainSaveFpgaMode((uint8)value);
-#endif
         }
         SatMainPrintResult(result);
         return (result >= SAT_PAYLOAD_OK) ? 0 : -1;
@@ -2304,18 +1930,19 @@ static int SatMainHandleCommand(char *line)
     }
     if (strcmp(line, "AT+VER") == 0)
     {
+        uint32 version = g_appStatus[3];
         SatMainLog("VER=");
-        SatMainLogU32(FPGA_PROTOCOL_VERSION_MAJOR);
+        SatMainLogU32((version >> 16U) & 0xFFU);
         SatMainLog(".");
-        SatMainLogU32(FPGA_PROTOCOL_VERSION_MINOR);
+        SatMainLogU32((version >> 8U) & 0xFFU);
         SatMainLog(".");
-        SatMainLogU32(FPGA_PROTOCOL_VERSION_PATCH);
+        SatMainLogU32(version & 0xFFU);
         SatMainLog("\r\nOK\r\n");
         return 0;
     }
-    if (strcmp(line, "AT+FPGATM") == 0)
+    if (strcmp(line, "AT+MIAOYUETM") == 0)
     {
-        SatMainPrintFpgaTelemetry();
+        SatMainPrintMiaoyueParams();
         SatMainLog("OK\r\n");
         return 0;
     }
@@ -2327,11 +1954,7 @@ static int SatMainHandleCommand(char *line)
     if (strcmp(line, "AT+SELFTEST") == 0)
     {
         SatMainLog("SELFTEST faults=");
-#if defined(MIAOYUE_PRODUCT)
         SatMainLogHex32(AppFaults_GetBitmap());
-#else
-        SatMainLogHex32(AppSelfTest_Run());
-#endif
         SatMainLog("\r\nOK\r\n");
         return 0;
     }

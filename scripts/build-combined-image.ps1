@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('LegacyFpga', 'MiaoyueAppA', 'MiaoyueAppB', 'MiaoyueDefault')]
+    [ValidateSet('MiaoyueAppA', 'MiaoyueAppB', 'MiaoyueDefault')]
     [string]$Product = 'MiaoyueAppA',
 
     [string]$CgtRoot
@@ -261,7 +261,7 @@ if ([string]::IsNullOrWhiteSpace($CgtRoot)) {
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $objcopy = if ($CgtRoot) { Join-Path $CgtRoot 'bin\armobjcopy.exe' } else { $null }
 $bootOut = Join-Path $projectRoot 'bootloader\Debug\tms570ls3137_bootloader.out'
-$appLeaf = if ($Product -eq 'LegacyFpga') { 'Debug' } else { Join-Path 'Debug' $Product }
+$appLeaf = Join-Path 'Debug' $Product
 $appOut = Join-Path $projectRoot (Join-Path $appLeaf 'tms570ls3137_halcogen_base_570RAM.out')
 $outDir = Join-Path $projectRoot 'combined'
 $bootHex = Join-Path $outDir 'boot.hex'

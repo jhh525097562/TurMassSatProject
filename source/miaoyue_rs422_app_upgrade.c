@@ -69,12 +69,12 @@ int MiaoyueRs422AppUpgrade_Process(uint32_t now_ms)
     if ((status == MIAOYUE_RS422_UPDATER_WAIT) &&
         (MiaoyueRs422Updater_CheckReceiveTimeout(
              now_ms, MIAOYUE_RS422_APP_RECEIVE_TIMEOUT_MS) != 0)) {
-        g_miaoyueRs422AppUpgradeErrors++;
-        return MIAOYUE_RS422_UPDATER_ERR;
+        status = MIAOYUE_RS422_UPDATER_ERR;
     }
     if (status == MIAOYUE_RS422_UPDATER_ERR) {
         g_miaoyueRs422AppUpgradeErrors++;
         MiaoyueRs422Updater_Reset();
+        g_appUpgrade.active = 0U;
         return status;
     }
     if (status == MIAOYUE_RS422_UPDATER_OK) {

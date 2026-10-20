@@ -9,7 +9,6 @@
 #include "hal_api.h"
 #include "tk8710_tms570.h"
 #include "tk8710_hal.h"
-#include "tk8710_sat_payload_mode_sim.h"
 #include "driver/tk8710_driver_api.h"
 #include "driver/tk8710_internal.h"
 #include "driver/tk8710_platform.h"
@@ -17,9 +16,7 @@
 #include "driver/tk8710_regs.h"
 #include "trm/trm_api.h"
 #include "trm/trm_log.h"
-#if defined(MIAOYUE_PRODUCT)
 #include "fpga_param_store.h"
-#endif
 
 #define SAT_PAYLOAD_TELEMETRY_PERIOD_MS       1000U
 #define SAT_PAYLOAD_CALIBRATION_S0_INTERVAL     10U
@@ -314,7 +311,6 @@ static SatPayloadResult SatPayloadValidateParams(const SatPayloadWorkParams* par
     return SAT_PAYLOAD_OK;
 }
 
-#if defined(MIAOYUE_PRODUCT)
 static void SatPayloadCopyWorkParamsToStored(const SatPayloadWorkParams* params,
                                              FpgaStoredParams* stored)
 {
@@ -493,9 +489,7 @@ static void SatPayloadRestoreStoredConfig(SatPayloadWorkParams* params)
         *params = candidate;
     }
 }
-#endif
 
-#if defined(MIAOYUE_PRODUCT)
 static SatPayloadResult SatPayloadApplyRfTxDcConfig(void)
 {
     uint32_t antenna;
@@ -515,7 +509,6 @@ static SatPayloadResult SatPayloadApplyRfTxDcConfig(void)
     }
     return SAT_PAYLOAD_OK;
 }
-#endif
 
 static SatPayloadResult SatPayloadBuildSlotConfig(SatPayloadWorkParams* params,
                                                   slotCfg_t* slotCfg)
@@ -1266,21 +1259,6 @@ static void SatPayloadUpdateTelemetry(void)
     (void)memset(&sweepInfo, 0, sizeof(sweepInfo));
     (void)memset(&adcValues, 0, sizeof(adcValues));
 
-#if defined(FPGA_PROTOCOL_SELF_TEST)
-    next.sequence = g_satPayload.telemetry.sequence + 1U;
-    next.uptimeMs = now - g_satPayload.startMs;
-    next.state = g_satPayload.state;
-    next.activeMode = g_satPayload.activeMode;
-    next.pendingParamsValid = g_satPayload.pendingValid;
-    next.lastResult = g_satPayload.lastResult;
-    next.configVersion = g_satPayload.configVersion;
-    next.activeParams = g_satPayload.activeParams;
-    TK8710EnterCritical();
-    next.lastRx = g_satPayload.lastRx;
-    g_satPayload.telemetry = next;
-    TK8710ExitCritical();
-    return;
-#else
     TK8710Tms570GetStats(&portStats);
     next.sequence = g_satPayload.telemetry.sequence + 1U;
     next.uptimeMs = now - g_satPayload.startMs;
@@ -1366,7 +1344,6 @@ static void SatPayloadUpdateTelemetry(void)
     next.lastRx = g_satPayload.lastRx;
     g_satPayload.telemetry = next;
     TK8710ExitCritical();
-#endif
 }
 
 void SatPayloadApp_Init(void)
@@ -1376,13 +1353,11 @@ void SatPayloadApp_Init(void)
 
     (void)memset(&g_satPayload, 0, sizeof(g_satPayload));
     SatPayloadApp_InitDefaultParams(&defaultParams);
-#if defined(MIAOYUE_PRODUCT)
     SatPayloadRestoreStoredConfig(&defaultParams);
     startupResult = SatPayloadApplyRfTxDcConfig();
     if (startupResult != SAT_PAYLOAD_OK) {
         AppFaults_Set(APP_FAULT_TK8710_DC);
     }
-#endif
     g_satPayload.pendingParams = defaultParams;
     g_satPayload.activeParams = defaultParams;
     g_satPayload.pendingValid = 1U;
@@ -1514,24 +1489,10 @@ void SatPayloadApp_ProcessTelemetry(void)
 SatPayloadResult SatPayloadApp_SetWorkParams(const SatPayloadWorkParams* params)
 {
     SatPayloadResult result = SatPayloadValidateParams(params);
-#if defined(MIAOYUE_PRODUCT)
     if ((result == SAT_PAYLOAD_OK) &&
         (SatPayloadSaveWorkParams(params) != 0)) {
         result = SAT_PAYLOAD_ERR_DRIVER;
     }
-#endif
-#if defined(FPGA_PROTOCOL_SELF_TEST)
-    if (result == SAT_PAYLOAD_OK) {
-        g_satPayload.pendingParams = *params;
-        g_satPayload.activeParams = *params;
-        g_satPayload.pendingValid = 1U;
-        g_satPayload.activeValid = 1U;
-        g_satPayload.configVersion++;
-    }
-    g_satPayload.lastResult = result;
-    SatPayloadUpdateTelemetry();
-    return result;
-#else
     if (result == SAT_PAYLOAD_OK) {
         g_satPayload.pendingParams = *params;
         g_satPayload.pendingValid = 1U;
@@ -1544,45 +1505,15 @@ SatPayloadResult SatPayloadApp_SetWorkParams(const SatPayloadWorkParams* params)
     }
     g_satPayload.lastResult = result;
     return result;
-#endif
 }
 
 SatPayloadResult SatPayloadApp_SetWorkMode(uint8_t mode)
 {
-#if defined(FPGA_PROTOCOL_SELF_TEST)
-    SatPayloadResult result;
-
-    if ((mode > SAT_PAYLOAD_MODE_RX_SENSITIVITY) || (g_satPayload.pendingValid == 0U)) {
-        result = SAT_PAYLOAD_ERR_STATE;
-    } else {
-#if defined(MIAOYUE_PRODUCT)
-        if (SatPayloadSaveWorkMode(mode) != 0) {
-            result = SAT_PAYLOAD_ERR_DRIVER;
-        } else
-#endif
-        {
-            result = SatPayloadModeSim_Start(mode,
-                                             g_satPayload.pendingValid,
-                                             &g_satPayload.state,
-                                             &g_satPayload.activeMode,
-                                             &g_satPayload.activeValid);
-            if (result == SAT_PAYLOAD_OK) {
-                g_satPayload.activeParams = g_satPayload.pendingParams;
-                g_satPayload.configVersion++;
-            }
-        }
-    }
-    g_satPayload.lastResult = result;
-    SatPayloadUpdateTelemetry();
-    return result;
-#else
     SatPayloadResult result = SatPayloadStartModeWithRollback(mode);
-#if defined(MIAOYUE_PRODUCT)
     if ((result == SAT_PAYLOAD_OK) &&
         (SatPayloadSaveWorkMode(mode) != 0)) {
         result = SAT_PAYLOAD_ERR_DRIVER;
     }
-#endif
     g_satPayload.lastResult = result;
     if (result == SAT_PAYLOAD_OK) {
         TRM_LOG_INFO("SAT APP mode started: mode=%u state=%u",
@@ -1595,21 +1526,10 @@ SatPayloadResult SatPayloadApp_SetWorkMode(uint8_t mode)
     }
     SatPayloadUpdateTelemetry();
     return result;
-#endif
 }
 
 SatPayloadResult SatPayloadApp_Stop(void)
 {
-#if defined(FPGA_PROTOCOL_SELF_TEST)
-    SatPayloadResult result = SAT_PAYLOAD_OK;
-
-    SatPayloadModeSim_Stop(&g_satPayload.state,
-                           &g_satPayload.activeMode,
-                           &g_satPayload.activeValid);
-    g_satPayload.lastResult = result;
-    SatPayloadUpdateTelemetry();
-    return result;
-#else
     SatPayloadResult result = SatPayloadStopHal();
     if (result == SAT_PAYLOAD_OK) {
         g_satPayload.state = SAT_PAYLOAD_STATE_CONTROL_READY;
@@ -1626,7 +1546,6 @@ SatPayloadResult SatPayloadApp_Stop(void)
     }
     SatPayloadUpdateTelemetry();
     return result;
-#endif
 }
 
 SatPayloadResult SatPayloadApp_ReadRegister(uint16_t address,
@@ -1680,11 +1599,9 @@ SatPayloadResult SatPayloadApp_SetRfTxDc(uint8_t antenna,
         }
 
         if (result == SAT_PAYLOAD_OK) {
-#if defined(MIAOYUE_PRODUCT)
             if (SatPayloadSaveRfTxDc(antenna, iDc, qDc) != 0) {
                 result = SAT_PAYLOAD_ERR_DRIVER;
             }
-#endif
         }
 
         if (result == SAT_PAYLOAD_OK) {

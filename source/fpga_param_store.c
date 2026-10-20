@@ -2,8 +2,6 @@
 
 #include <string.h>
 
-#include "fpga_protocol.h"
-
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 #include "reg_flash.h"
 #include "system.h"
@@ -23,6 +21,31 @@
 #define FPGA_BOOT_FLAG_STORE_SECTOR 1U
 #define FPGA_BOOT_FLAG_PROGRAM_SIZE 8U
 #define FPGA_PARAM_STORE_EMPTY_U32 0xFFFFFFFFUL
+
+#define DEFAULT_WORK_MODE 3U
+#define DEFAULT_FREQ 506500000U
+#define DEFAULT_RATE_COUNT 1U
+#define DEFAULT_SLOT0_LENGTH 0U
+#define DEFAULT_SLOT0_DAM 0U
+#define DEFAULT_SLOT1_LENGTH 0U
+#define DEFAULT_SLOT1_DAM 0U
+#define DEFAULT_SLOT2_LENGTH 52U
+#define DEFAULT_SLOT2_DAM 0U
+#define DEFAULT_SLOT3_LENGTH 52U
+#define DEFAULT_SLOT3_DAM 0U
+#define DEFAULT_RX_GAIN 126U
+#define DEFAULT_TX_GAIN 46U
+#define DEFAULT_ANTENNA_MASK 0xFFU
+#define DEFAULT_RF_MASK 0xFFU
+#define DEFAULT_BCN_BITS 0U
+#define DEFAULT_MD_AGC 1024U
+#define DEFAULT_MAX_FRAME_COUNT 1U
+#define DEFAULT_SWEEP_MODE 0U
+#define DEFAULT_TONE_FREQ 335544U
+#define DEFAULT_TONE_GAIN 0x40U
+#define DEFAULT_ACM_CALIB_COUNT 1U
+#define DEFAULT_ACM_SNR_THRESHOLD 28U
+#define DEFAULT_SLOT_CONFIG 0U
 
 typedef struct
 {
@@ -185,13 +208,8 @@ static void FpgaParamStoreInitDefaults(FpgaStoredParams *params)
 {
     (void)memset(params, 0, sizeof(*params));
     params->workMode = DEFAULT_WORK_MODE;
-#if defined(MIAOYUE_PRODUCT)
     params->rateMode = 6U;
     params->txPower = DEFAULT_TX_GAIN;
-#else
-    params->rateMode = DEFAULT_RATE_MODE;
-    params->txPower = DEFAULT_TX_POWER;
-#endif
     params->slotConfig = DEFAULT_SLOT_CONFIG;
     params->centerFreqHz = DEFAULT_FREQ;
     params->rfMask = DEFAULT_RF_MASK;
@@ -314,13 +332,6 @@ static void FpgaParamStoreAllowBlankEepromReads(void)
     flashWREG->EECTRL1 |= 0x00000020U;
     flashWREG->FSMWRENA = 0xAU;
 }
-
-#if !defined(MIAOYUE_PRODUCT)
-Fapi_StatusType Fapi_serviceWatchdogTimer(void)
-{
-    return Fapi_Status_Success;
-}
-#endif
 
 static int FpgaParamStoreFapiInit(uint32_t sector)
 {
@@ -730,13 +741,11 @@ int FpgaParamStore_SaveDataTransferEnabled(uint8_t enabled)
     {
         FpgaParamStoreInitDefaults(&params);
     }
-#if defined(MIAOYUE_PRODUCT)
     else if ((version < FPGA_PARAM_STORE_FORMAT_VERSION) &&
              (params.rateMode <= 2U))
     {
         params.rateMode = (uint8_t)(params.rateMode + 6U);
     }
-#endif
     if ((version == FPGA_PARAM_STORE_FORMAT_VERSION) &&
         (params.dataTransferEnabled == normalizedEnabled))
     {

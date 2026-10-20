@@ -127,27 +127,7 @@ extern "C"
         int32_t lastSendResult;
         uint16_t lastFrameLength;
         uint32_t lastPacketSeq;
-        uint32_t spi2SlaveProcessCount;
-        uint32_t spi2SlaveRxReadyCount;
-        uint32_t spi2SlavePc2ChangeCount;
-        uint32_t spi2SlaveFlg;
-        uint32_t spi2SlavePc0;
-        uint32_t spi2SlavePc1;
-        uint32_t spi2SlavePc2;
-        uint32_t spi2SlaveGcr1;
-        uint32_t spi2DmaStatus;
-        uint32_t spi2DmaPending;
-        uint32_t spi2DmaHwEnable;
-        uint32_t spi2DmaBtcFlag;
-        uint32_t spi2DmaLastRxChecksum;
-        uint16_t spi2DmaRxRemaining;
-        uint16_t spi2DmaTxRemaining;
-        uint8_t spi2DmaLastRxFirst;
-        uint8_t spi2DmaLastRxLast;
-        uint8_t spi2DmaStarted;
-        uint16_t spi2SlaveOffset;
         uint8_t transmitActive;
-        uint8_t spi2SlaveReady;
     } DataTransferSnapshot;
 
     void DataTransfer_Init(void);
