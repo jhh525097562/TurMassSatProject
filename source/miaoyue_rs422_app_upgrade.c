@@ -73,6 +73,7 @@ int MiaoyueRs422AppUpgrade_Process(uint32_t now_ms)
     }
     if (status == MIAOYUE_RS422_UPDATER_ERR) {
         g_miaoyueRs422AppUpgradeErrors++;
+        MiaoyueRs422AppRx_Stop();
         MiaoyueRs422Updater_Reset();
         g_appUpgrade.active = 0U;
         return status;
@@ -89,4 +90,12 @@ int MiaoyueRs422AppUpgrade_Process(uint32_t now_ms)
 uint8_t MiaoyueRs422AppUpgrade_IsActive(void)
 {
     return g_appUpgrade.active;
+}
+
+int MiaoyueRs422AppUpgrade_Cancel(void)
+{
+    MiaoyueRs422AppRx_Stop();
+    MiaoyueRs422Updater_Reset();
+    g_appUpgrade.active = 0U;
+    return 0;
 }

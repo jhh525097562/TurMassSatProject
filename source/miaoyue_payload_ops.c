@@ -334,6 +334,20 @@ static int OpsConfirmTrial(void *user)
     return context->backend->confirm_trial(context->backend_user);
 }
 
+static int OpsExitUpgrade(void *user)
+{
+    MiaoyuePayloadOpsContext *context = (MiaoyuePayloadOpsContext *)user;
+
+    if (context == 0) {
+        return -1;
+    }
+#if defined(PLATFORM_TMS570)
+    return MiaoyueRs422AppUpgrade_Cancel();
+#else
+    return 0;
+#endif
+}
+
 void MiaoyuePayloadOps_Init(MiaoyuePayloadOpsContext *context,
                             MiaoyueAdpOps *ops,
                             const MiaoyuePayloadBackend *backend,
@@ -360,6 +374,7 @@ void MiaoyuePayloadOps_Init(MiaoyuePayloadOpsContext *context,
     ops->start_data_transfer = OpsStartDataTransfer;
     ops->stop_data_transfer = OpsStopDataTransfer;
     ops->set_utc_seconds = OpsSetUtcSeconds;
+    ops->exit_upgrade = OpsExitUpgrade;
     ops->set_rf_tx_dc = OpsSetRfTxDc;
     ops->write_register = OpsWriteRegister;
     ops->read_register = OpsReadRegister;

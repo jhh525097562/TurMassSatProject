@@ -7,26 +7,33 @@
 #include "tk8710_sat_payload_app.h"
 #endif
 
-#define MIAOYUE_TM_SYNC0 0xEBU
-#define MIAOYUE_TM_SYNC1 0x90U
+#define MIAOYUE_TM_SYNC0 0x90U
+#define MIAOYUE_TM_SYNC1 0xEBU
 #define MIAOYUE_TM_VERSION_MAJOR 1U
 #define MIAOYUE_TM_VERSION_MINOR 0U
 #define MIAOYUE_TM_VERSION_PATCH 1U
 #define MIAOYUE_TK_RATE_BASE 6U
 #define MIAOYUE_PROTOCOL_RATE_MAX 2U
 
-static void WriteBe16(uint8_t *data, uint16_t value)
+static void WriteLe16(uint8_t *data, uint16_t value)
 {
-    data[0] = (uint8_t)(value >> 8U);
-    data[1] = (uint8_t)value;
+    data[0] = (uint8_t)value;
+    data[1] = (uint8_t)(value >> 8U);
 }
 
-static void WriteBe32(uint8_t *data, uint32_t value)
+static void WriteLe32(uint8_t *data, uint32_t value)
 {
-    data[0] = (uint8_t)(value >> 24U);
-    data[1] = (uint8_t)(value >> 16U);
-    data[2] = (uint8_t)(value >> 8U);
-    data[3] = (uint8_t)value;
+    data[0] = (uint8_t)value;
+    data[1] = (uint8_t)(value >> 8U);
+    data[2] = (uint8_t)(value >> 16U);
+    data[3] = (uint8_t)(value >> 24U);
+}
+
+static void WriteLe24(uint8_t *data, uint32_t value)
+{
+    data[0] = (uint8_t)value;
+    data[1] = (uint8_t)(value >> 8U);
+    data[2] = (uint8_t)(value >> 16U);
 }
 
 static uint8_t Checksum(const uint8_t *data, uint32_t start, uint32_t end)
@@ -77,42 +84,46 @@ int MiaoyueTelemetry_BuildFrame(const MiaoyueTelemetryInput *input,
     frame[0] = MIAOYUE_TM_SYNC0;
     frame[1] = MIAOYUE_TM_SYNC1;
     for (antenna = 0U; antenna < 8U; antenna++) {
-        WriteBe16(&frame[2U + (antenna * 2U)], (uint16_t)input->noise[antenna]);
+        WriteLe16(&frame[2U + (antenna * 2U)], (uint16_t)input->noise[antenna]);
     }
-    WriteBe16(&frame[18], input->sweep_generation);
+    WriteLe16(&frame[18], input->sweep_generation);
     frame[20] = input->active_mode;
     frame[21] = input->rate_mode;
     frame[22] = input->slot_config;
     frame[23] = input->tx_power;
-    WriteBe32(&frame[24], input->center_freq_hz);
+    WriteLe32(&frame[24], input->center_freq_hz);
     frame[28] = input->rf_mask;
     frame[29] = MIAOYUE_TM_VERSION_MAJOR;
     frame[30] = MIAOYUE_TM_VERSION_MINOR;
     frame[31] = MIAOYUE_TM_VERSION_PATCH;
-    WriteBe32(&frame[32], input->uptime_seconds);
-    WriteBe32(&frame[36], input->rx_count);
-    WriteBe32(&frame[40], input->tx_count);
+    WriteLe32(&frame[32], input->uptime_seconds);
+    WriteLe32(&frame[36], input->rx_count);
+    WriteLe32(&frame[40], input->tx_count);
     frame[44] = input->reset_count;
     frame[45] = input->reset_type;
     frame[46] = input->heap_percent;
-    WriteBe32(&frame[49], input->fault_bitmap);
+    WriteLe32(&frame[49], input->fault_bitmap);
     frame[53] = (uint8_t)input->rssi;
     frame[54] = input->snr;
-    WriteBe16(&frame[55], (uint16_t)input->freq_offset);
+    WriteLe16(&frame[55], (uint16_t)input->freq_offset);
     frame[57] = input->last_rx_generation;
-    WriteBe16(&frame[61], input->gpio_irq_count);
-    WriteBe16(&frame[63], input->last_reg_device);
-    WriteBe16(&frame[65], input->last_reg_address);
-    WriteBe32(&frame[67], input->last_reg_value);
+    WriteLe16(&frame[61], input->gpio_irq_count);
+    WriteLe16(&frame[63], input->last_reg_device);
+    WriteLe16(&frame[65], input->last_reg_address);
+    WriteLe32(&frame[67], input->last_reg_value);
     for (antenna = 0U; antenna < 8U; antenna++) {
-        WriteBe32(&frame[71U + (antenna * 8U)], input->acm_i[antenna]);
-        WriteBe32(&frame[75U + (antenna * 8U)], input->acm_q[antenna]);
+        WriteLe32(&frame[71U + (antenna * 8U)], input->acm_i[antenna]);
+        WriteLe32(&frame[75U + (antenna * 8U)], input->acm_q[antenna]);
     }
-    WriteBe16(&frame[135], (uint16_t)input->adc_baseband_temp_c);
-    WriteBe16(&frame[137], (uint16_t)input->adc_rf_temp_c);
-    WriteBe16(&frame[139], input->adc_rf_3v3_mv);
-    WriteBe16(&frame[141], input->adc_rf_1v2_mv);
-    frame[143] = Checksum(frame, 2U, 142U);
+    WriteLe16(&frame[135], (uint16_t)input->adc_baseband_temp_c);
+    WriteLe16(&frame[137], (uint16_t)input->adc_rf_temp_c);
+    WriteLe16(&frame[139], input->adc_rf_3v3_mv);
+    WriteLe16(&frame[141], input->adc_rf_1v2_mv);
+    WriteLe24(&frame[143], input->poll_count);
+    WriteLe24(&frame[146], input->command_count);
+    WriteLe24(&frame[149], input->error_count);
+    (void)memset(&frame[152], 0xAA, 47U);
+    frame[199] = Checksum(frame, 2U, 198U);
     return 0;
 }
 
@@ -140,6 +151,9 @@ static int16_t NoiseToTelemetry(float noise_dbm_hz)
 #endif
 
 int MiaoyueTelemetry_BuildCurrent(const MiaoyueAdpContext *context,
+                                  uint32_t poll_count,
+                                  uint32_t command_count,
+                                  uint32_t error_count,
                                   uint8_t *frame,
                                   uint32_t frame_length)
 {
@@ -176,10 +190,16 @@ int MiaoyueTelemetry_BuildCurrent(const MiaoyueAdpContext *context,
     input.adc_rf_temp_c = telemetry.adcRfTempC;
     input.adc_rf_3v3_mv = telemetry.adcRf3v3Mv;
     input.adc_rf_1v2_mv = telemetry.adcRf1v2Mv;
+    input.poll_count = poll_count;
+    input.command_count = command_count;
+    input.error_count = error_count;
     MiaoyueTelemetry_ApplyAdpContext(&input, context);
     return MiaoyueTelemetry_BuildFrame(&input, frame, frame_length);
 #else
     (void)context;
+    (void)poll_count;
+    (void)command_count;
+    (void)error_count;
     (void)frame;
     (void)frame_length;
     return -1;

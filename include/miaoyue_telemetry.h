@@ -40,6 +40,9 @@ typedef struct {
     int16_t adc_rf_temp_c;
     uint16_t adc_rf_3v3_mv;
     uint16_t adc_rf_1v2_mv;
+    uint32_t poll_count;
+    uint32_t command_count;
+    uint32_t error_count;
 } MiaoyueTelemetryInput;
 
 void MiaoyueTelemetry_InitInput(MiaoyueTelemetryInput *input);
@@ -49,6 +52,9 @@ int MiaoyueTelemetry_BuildFrame(const MiaoyueTelemetryInput *input,
                                 uint8_t *frame,
                                 uint32_t frame_length);
 int MiaoyueTelemetry_BuildCurrent(const MiaoyueAdpContext *context,
+                                  uint32_t poll_count,
+                                  uint32_t command_count,
+                                  uint32_t error_count,
                                   uint8_t *frame,
                                   uint32_t frame_length);
 

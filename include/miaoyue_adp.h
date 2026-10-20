@@ -32,7 +32,8 @@ typedef enum {
     MIAOYUE_ADP_ACTION_ROLLBACK,
     MIAOYUE_ADP_ACTION_SET_UTC,
     MIAOYUE_ADP_ACTION_SET_RF_TX_DC,
-    MIAOYUE_ADP_ACTION_CONFIRM_TRIAL
+    MIAOYUE_ADP_ACTION_CONFIRM_TRIAL,
+    MIAOYUE_ADP_ACTION_EXIT_UPGRADE
 } MiaoyueAdpActionType;
 
 typedef struct {
@@ -102,6 +103,7 @@ typedef struct {
     int (*request_reset)(void *user);
     int (*request_firmware_upgrade)(void *user);
     int (*confirm_trial)(void *user);
+    int (*exit_upgrade)(void *user);
     int (*request_rollback)(void *user);
     int (*write_register)(void *user, uint16_t address, uint32_t value);
     int (*read_register)(void *user, uint16_t device, uint16_t address,

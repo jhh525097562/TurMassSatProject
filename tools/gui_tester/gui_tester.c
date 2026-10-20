@@ -28,7 +28,7 @@
 #define DEFAULT_UART_BAUD 921600U
 #define RC_LEN 10U
 #define SPI1_PAGE_LEN 128U
-#define TM_LEN 144U
+#define TM_LEN 200U
 #define DT_FRAME_SYNC 0x1ACFFC1DUL
 #define DT_FRAME_LEN 896U
 #define DT_FRAME_DATA_LEN 883U
@@ -101,7 +101,8 @@
 #define MIAOYUE_GUI_RS422_FRAME_LEN 896U
 #define MIAOYUE_GUI_RS422_UPLOAD_PAYLOAD_LEN 884U
 #define MIAOYUE_GUI_RS422_METADATA_DELAY_MS 5000U
-#define MIAOYUE_GUI_RS422_FRAME_DELAY_MS 20U
+/* App flash programming blocks RS422 DMA servicing during each data frame. */
+#define MIAOYUE_GUI_RS422_FRAME_DELAY_MS 250U
 #define MIAOYUE_GUI_SERIAL_DRAIN_TIMEOUT_MS 5000U
 #define MIAOYUE_GUI_RS422_SYNC 0x1ACFFC1DUL
 #define MIAOYUE_GUI_RS422_METADATA_MAGIC 0x4D595550UL
@@ -489,15 +490,32 @@ static uint32_t ReadBe32(const uint8_t* data)
            data[3];
 }
 
-static int16_t ReadS16Be(const uint8_t* data)
+static uint16_t ReadLe16(const uint8_t* data)
 {
-    return (int16_t)ReadBe16(data);
+    return (uint16_t)(((uint16_t)data[1] << 8U) | data[0]);
+}
+
+static uint32_t ReadLe32(const uint8_t* data)
+{
+    return ((uint32_t)data[3] << 24U) | ((uint32_t)data[2] << 16U) |
+           ((uint32_t)data[1] << 8U) | data[0];
+}
+
+static int16_t ReadS16Le(const uint8_t* data)
+{
+    return (int16_t)ReadLe16(data);
 }
 
 static void WriteBe16(uint8_t* data, uint16_t value)
 {
     data[0] = (uint8_t)(value >> 8U);
     data[1] = (uint8_t)value;
+}
+
+static void WriteLe16(uint8_t* data, uint16_t value)
+{
+    data[0] = (uint8_t)value;
+    data[1] = (uint8_t)(value >> 8U);
 }
 
 static void WriteBe32(uint8_t* data, uint32_t value)
@@ -709,7 +727,7 @@ typedef struct
 
 typedef struct
 {
-    MiaoyueGuiCanFrame frames[24];
+    MiaoyueGuiCanFrame frames[26];
     uint32_t frameCount;
     uint32_t expectedLength;
 } CanTelemetryAssembler;
@@ -2297,6 +2315,18 @@ static int ReportReadCanTelemetryWithAdapter(MiaoyueGuiCanAdapter* adapter,
         return -1;
     }
     CanTelemetryAssemblerReset(&assembler);
+    {
+        MiaoyueGuiCanFrame poll = {0};
+        poll.id = MiaoyueGuiCanBuildId(1U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS,
+                                       MIAOYUE_GUI_CAN_BUS_A, 0U);
+        poll.dlc = 2U;
+        poll.data[0] = 0x22U;
+        poll.data[1] = 0x01U;
+        if (MiaoyueGuiCanAdapterSend(adapter, &poll) != 0) {
+            (void)snprintf(detail, detailSize, "CAN telemetry poll send failed");
+            return -1;
+        }
+    }
     start = TickMs();
     while ((TickMs() - start) < REPORT_TELEMETRY_VERIFY_TIMEOUT_MS) {
         int receiveStatus = MiaoyueGuiCanAdapterReceive(adapter, &frame);
@@ -2317,7 +2347,7 @@ static int ReportReadCanTelemetryWithAdapter(MiaoyueGuiCanAdapter* adapter,
         }
         Sleep(20U);
     }
-    (void)snprintf(detail, detailSize, "未在重试窗口内读到有效144字节CAN遥测帧");
+    (void)snprintf(detail, detailSize, "未在重试窗口内读到有效200字节CAN遥测帧");
     return -1;
 }
 
@@ -2503,7 +2533,7 @@ static int ReportSendSpi1AndVerifyTelemetryU32(void* dev, uint8_t command,
         Sleep(120);
         if (ReportReadTelemetryWithHandle(dev, tm, detail, detailSize) == 0) {
             sawTelemetry = 1;
-            actual = ReadBe32(&tm[telemetryOffset]);
+            actual = ReadLe32(&tm[telemetryOffset]);
             if (actual == expectedValue) {
                 (void)snprintf(detail, detailSize,
                                 "CAN遥控CMD_%02X参数=%s已封装发送，CAN遥测DATA%lu..DATA%lu回读=0x%08lX",
@@ -3198,7 +3228,7 @@ static void ReportAddMissingV01Rows(ReportTable* table)
     ReportTableAddIfMissing(table, "TC-13", "UTC时间", "SKIP/人工测试",
                             "需下发UTC后写入数传数据并通过RS422记录时间戳确认");
     ReportTableAddIfMissing(table, "TC-14", "直流参数配置", "SKIP/人工测试",
-                            "协议参数范围为天线1..8；当前144字节CAN遥测未定义DC回读字段，需串口/TK8710寄存器或新增遥测字段确认遍历结果");
+                            "协议参数范围为天线1..8；当前200字节CAN遥测未定义DC回读字段，需串口/TK8710寄存器确认遍历结果");
 
     ReportTableAddIfMissing(table, "DT-02", "hex格式短记录", "SKIP/人工测试",
                              "需通过AT+DTWRITE注入hex短包，并用RS422捕获解析record内容");
@@ -3348,8 +3378,8 @@ static void ReportRunTelemetryRead(ReportTable* table, void* spi1Dev, int spi1Op
         return;
     }
     if (ReportReadCanTelemetryWithAdapter((MiaoyueGuiCanAdapter*)spi1Dev, tm, detail, sizeof(detail)) == 0) {
-        (void)snprintf(detail, sizeof(detail), "CAN adapter validated 144-byte telemetry framing: mode=%u rate=%u 异常=0x%08lX",
-                       tm[20], tm[21], (unsigned long)ReadBe32(&tm[49]));
+        (void)snprintf(detail, sizeof(detail), "CAN adapter validated 200-byte telemetry framing: mode=%u rate=%u 异常=0x%08lX",
+                       tm[20], tm[21], (unsigned long)ReadLe32(&tm[49]));
         ReportTableAdd(table, "TM-01", REPORT_CAN_TELEMETRY_ITEM, "PASS", detail);
         return;
     }
@@ -4085,7 +4115,7 @@ static int MiaoyueGuiParseCanCommandParams(uint8_t command, const char* text,
                 (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
                 return -1;
             }
-            WriteBe32(params, values[0]);
+            WriteLe32(params, values[0]);
             *paramLen = 4U;
             break;
         case 0x07U:
@@ -4134,8 +4164,8 @@ static int MiaoyueGuiParseCanCommandParams(uint8_t command, const char* text,
                 (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
                 return -1;
             }
-            WriteBe16(&params[0], (uint16_t)values[0]);
-            WriteBe32(&params[2], values[1]);
+            WriteLe16(&params[0], (uint16_t)values[0]);
+            WriteLe32(&params[2], values[1]);
             *paramLen = 6U;
             break;
         case 0x0BU:
@@ -4144,8 +4174,8 @@ static int MiaoyueGuiParseCanCommandParams(uint8_t command, const char* text,
                 (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
                 return -1;
             }
-            WriteBe16(&params[0], 0U);
-            WriteBe16(&params[2], (uint16_t)values[0]);
+            WriteLe16(&params[0], 0U);
+            WriteLe16(&params[2], (uint16_t)values[0]);
             *paramLen = 4U;
             break;
         case 0x0CU:
@@ -4163,9 +4193,15 @@ static int MiaoyueGuiParseCanCommandParams(uint8_t command, const char* text,
                 return -1;
             }
             params[0] = (uint8_t)values[0];
-            WriteBe16(&params[1], (uint16_t)values[1]);
-            WriteBe16(&params[3], (uint16_t)values[2]);
+            WriteLe16(&params[1], (uint16_t)values[1]);
+            WriteLe16(&params[3], (uint16_t)values[2]);
             *paramLen = 5U;
+            break;
+        case 0x10U:
+            if ((text != NULL) && (strspn(text, " \t,;") != strlen(text))) {
+                (void)snprintf(error, errorSize, "exit upgrade takes no parameter");
+                return -1;
+            }
             break;
         default:
             (void)snprintf(error, errorSize, "unknown command");
@@ -4537,13 +4573,13 @@ static int TakeSpi1Command(Spi1CommandQueue* queue, uint8_t* tx,
 
 static int ValidateTelemetry(const uint8_t* rx)
 {
-    return ((rx[0] == 0xEBU) && (rx[1] == 0x90U) &&
-            (Checksum8(rx, 2U, 142U) == rx[143])) ? 0 : -1;
+    return ((rx[0] == 0x90U) && (rx[1] == 0xEBU) &&
+            (Checksum8(rx, 2U, 198U) == rx[199])) ? 0 : -1;
 }
 
 static void FormatTelemetry(const uint8_t* rx, char* out, size_t outSize)
 {
-    char hex[480];
+    char hex[640];
 
     FormatHex(hex, sizeof(hex), rx, TM_LEN);
     (void)snprintf(out, outSize,
@@ -4551,22 +4587,22 @@ static void FormatTelemetry(const uint8_t* rx, char* out, size_t outSize)
                    "param mode=%u rate=%u slotConfig=%u txPower=%u freqHz=%lu rfMask=%u\r\n"
                    "ver=%u.%u.%u uptime=%lu rxCount=%lu txCount=%lu resetCount=%u resetType=%u\r\n"
                    "reg device=0x%04X addr=0x%04X value=0x%08lX\r\nTM: %s",
-                   ((double)ReadS16Be(&rx[2])) / 128.0,
-                   ((double)ReadS16Be(&rx[4])) / 128.0,
-                   ((double)ReadS16Be(&rx[6])) / 128.0,
-                   ((double)ReadS16Be(&rx[8])) / 128.0,
-                   ((double)ReadS16Be(&rx[10])) / 128.0,
-                   ((double)ReadS16Be(&rx[12])) / 128.0,
-                   ((double)ReadS16Be(&rx[14])) / 128.0,
-                   ((double)ReadS16Be(&rx[16])) / 128.0,
+                   ((double)ReadS16Le(&rx[2])) / 128.0,
+                   ((double)ReadS16Le(&rx[4])) / 128.0,
+                   ((double)ReadS16Le(&rx[6])) / 128.0,
+                   ((double)ReadS16Le(&rx[8])) / 128.0,
+                   ((double)ReadS16Le(&rx[10])) / 128.0,
+                   ((double)ReadS16Le(&rx[12])) / 128.0,
+                   ((double)ReadS16Le(&rx[14])) / 128.0,
+                   ((double)ReadS16Le(&rx[16])) / 128.0,
                    rx[20], rx[21], rx[22], rx[23],
-                   (unsigned long)ReadBe32(&rx[24]), rx[28],
+                   (unsigned long)ReadLe32(&rx[24]), rx[28],
                    rx[29], rx[30], rx[31],
-                   (unsigned long)ReadBe32(&rx[32]),
-                   (unsigned long)ReadBe32(&rx[36]),
-                   (unsigned long)ReadBe32(&rx[40]),
-                   rx[44], rx[45], ReadBe16(&rx[63]), ReadBe16(&rx[65]),
-                    (unsigned long)ReadBe32(&rx[67]), hex);
+                   (unsigned long)ReadLe32(&rx[32]),
+                   (unsigned long)ReadLe32(&rx[36]),
+                   (unsigned long)ReadLe32(&rx[40]),
+                   rx[44], rx[45], ReadLe16(&rx[63]), ReadLe16(&rx[65]),
+                    (unsigned long)ReadLe32(&rx[67]), hex);
 }
 
 static uint8_t CanFrameInfo(uint16_t id)
@@ -4660,13 +4696,17 @@ static int CanTelemetryAssemblerAccept(CanTelemetryAssembler* assembler,
         return -1;
     }
     *telemetryLength = 0U;
+    if ((frame->id & 0x7F8U) !=
+        MiaoyueGuiCanBuildId(0U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U)) {
+        return 0;
+    }
     info = CanFrameInfo(frame->id);
     if (info == 1U) {
         CanTelemetryAssemblerReset(assembler);
         if (frame->dlc != 8U) {
             return -1;
         }
-        assembler->expectedLength = ((uint32_t)frame->data[0] << 8U) | frame->data[1];
+        assembler->expectedLength = ((uint32_t)frame->data[1] << 8U) | frame->data[0];
         if ((assembler->expectedLength == 0U) || (assembler->expectedLength > telemetryCapacity)) {
             CanTelemetryAssemblerReset(assembler);
             return -1;
@@ -5796,7 +5836,7 @@ static DWORD WINAPI CanRxThread(LPVOID param)
                 waitFirstFrameLogCount++;
                 if ((waitFirstFrameLogCount == 1U) || ((waitFirstFrameLogCount % 20U) == 0U)) {
                     PostLog(WM_APP_LOG_SPI1,
-                            "waiting for TM first frame 0x3A9 before full 144-byte telemetry can be decoded");
+                            "waiting for TM first frame 0x3A9 before full 200-byte telemetry can be decoded");
                 }
             }
             telemetryResult = CanTelemetryAssemblerAccept(&telemetryAssembler,
@@ -6368,11 +6408,12 @@ static int RunSelftest(void)
         {0x06U, "0xFF", {0x76U, 0x06U, 0xFFU, 0xAAU, 0xAAU, 0xAAU, 0xAAU, 0xAAU}},
         {0x07U, "", {0x76U, 0x07U, 0xAAU, 0xAAU, 0xAAU, 0xAAU, 0xAAU, 0xAAU}},
         {0x09U, "1", {0x76U, 0x09U, 0x01U, 0xAAU, 0xAAU, 0xAAU, 0xAAU, 0xAAU}},
-        {0x0AU, "0x1234 0xAABBCCDD", {0x76U, 0x0AU, 0x12U, 0x34U, 0xAAU, 0xBBU, 0xCCU, 0xDDU}},
-        {0x0BU, "0x1234", {0x76U, 0x0BU, 0x00U, 0x00U, 0x12U, 0x34U, 0xAAU, 0xAAU}},
+        {0x0AU, "0x1234 0xAABBCCDD", {0x76U, 0x0AU, 0x34U, 0x12U, 0xDDU, 0xCCU, 0xBBU, 0xAAU}},
+        {0x0BU, "0x1234", {0x76U, 0x0BU, 0x00U, 0x00U, 0x34U, 0x12U, 0xAAU, 0xAAU}},
         {0x0CU, "01 02 03 04 05 06", {0x76U, 0x0CU, 0x01U, 0x02U, 0x03U, 0x04U, 0x05U, 0x06U}},
-        {0x0DU, "0x01020304", {0x76U, 0x0DU, 0x01U, 0x02U, 0x03U, 0x04U, 0xAAU, 0xAAU}},
-        {0x0EU, "1 0x0010 0xFFF0", {0x76U, 0x0EU, 0x01U, 0x00U, 0x10U, 0xFFU, 0xF0U, 0xAAU}}
+        {0x0DU, "0x01020304", {0x76U, 0x0DU, 0x04U, 0x03U, 0x02U, 0x01U, 0xAAU, 0xAAU}},
+        {0x0EU, "1 0x0010 0xFFF0", {0x76U, 0x0EU, 0x01U, 0x10U, 0x00U, 0xF0U, 0xFFU, 0xAAU}},
+        {0x10U, "", {0x76U, 0x10U, 0xAAU, 0xAAU, 0xAAU, 0xAAU, 0xAAU, 0xAAU}}
     };
     static const uint8_t expectedPrepare[8] = {
         0x76U, 0x08U, 0x01U, 0xAAU, 0xAAU, 0xAAU, 0xAAU, 0xAAU};
@@ -7421,11 +7462,11 @@ static int RunSelftest(void)
         return 1;
     }
     (void)memset(tm, 0, sizeof(tm));
-    tm[0] = 0xEBU;
-    tm[1] = 0x90U;
+    tm[0] = 0x90U;
+    tm[1] = 0xEBU;
     tm[20] = 3U;
     tm[21] = 2U;
-    tm[143] = Checksum8(tm, 2U, 142U);
+    tm[199] = Checksum8(tm, 2U, 198U);
     if (ValidateTelemetry(tm) != 0) {
         printf("SELFTEST FAIL telemetry checksum\n");
         return 1;
@@ -7468,16 +7509,14 @@ static int RunCanSmoke(void)
         return 1;
     }
 
-    if (MiaoyueGuiBuildCanCommandFrame(0x0DU,
-                                       "0",
-                                       MIAOYUE_GUI_CAN_BUS_A,
-                                       frames,
-                                       &frameCount,
-                                       error,
-                                       sizeof(error)) != 0) {
-        printf("CAN_SMOKE_BUILD_FAIL %s\n", error);
-        return 1;
-    }
+    (void)error;
+    (void)memset(frames, 0, sizeof(frames));
+    frames[0].id = MiaoyueGuiCanBuildId(1U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS,
+                                        MIAOYUE_GUI_CAN_BUS_A, 0U);
+    frames[0].dlc = 2U;
+    frames[0].data[0] = 0x22U;
+    frames[0].data[1] = 0x01U;
+    frameCount = 1U;
     if (MiaoyueGuiCanAdapterOpen(&adapter) != 0) {
         printf("CAN_SMOKE_OPEN_FAIL\n");
         return 1;
@@ -7507,7 +7546,7 @@ static int RunCanSmoke(void)
                        rx.id,
                        tm[20],
                        tm[21],
-                       (unsigned long)ReadBe32(&tm[24]));
+                       (unsigned long)ReadLe32(&tm[24]));
                 printf("%s\n", formatted);
                 MiaoyueGuiCanAdapterClose(&adapter);
                 return 0;
@@ -7520,30 +7559,246 @@ static int RunCanSmoke(void)
     return 1;
 }
 
+static int RunCanV04Smoke(void)
+{
+    MiaoyueGuiCanAdapter adapter;
+    MiaoyueGuiCanFrame frame = {0};
+    CanTelemetryAssembler assembler;
+    uint8_t telemetry[TM_LEN];
+    uint32_t telemetryLength = 0U;
+    uint32_t frameCount;
+    uint32_t started;
+    uint32_t pollA = 0U;
+    uint8_t bus;
+    int result = 1;
+    const char* stage = "open";
+
+    if ((MiaoyueGuiCanAdapterOpen(&adapter) != 0) ||
+        (adapter.state != MIAOYUE_GUI_CAN_ADAPTER_READY)) {
+        puts("CAN_V04_FAIL stage=open");
+        return 1;
+    }
+    started = TickMs();
+    stage = "unsolicited telemetry";
+    while ((TickMs() - started) < 1200U) {
+        if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) == 0) {
+            if ((frame.id & 0x7F8U) ==
+                MiaoyueGuiCanBuildId(0U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U)) {
+                goto done;
+            }
+        } else {
+            Sleep(5U);
+        }
+    }
+
+    stage = "remote confirmation";
+    (void)memset(&frame, 0, sizeof(frame));
+    frame.id = MiaoyueGuiCanBuildId(1U, 0U, MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U);
+    frame.dlc = 8U;
+    (void)memset(frame.data, 0xAA, sizeof(frame.data));
+    frame.data[0] = 0x76U;
+    frame.data[1] = 0x10U;
+    if (MiaoyueGuiCanAdapterSend(&adapter, &frame) != 0) {
+        goto done;
+    }
+    started = TickMs();
+    while ((TickMs() - started) < 2000U) {
+        if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) == 0) {
+            if ((frame.id == MiaoyueGuiCanBuildId(0U, 0U,
+                    MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U)) &&
+                (frame.dlc == 8U) && (frame.data[0] == 0x76U) &&
+                (frame.data[1] == 0x0FU) && (frame.data[2] == 0x10U) &&
+                (frame.data[3] == 0xAAU) && (frame.data[7] == 0xAAU)) {
+                break;
+            }
+        } else {
+            Sleep(1U);
+        }
+    }
+    if ((TickMs() - started) >= 2000U) {
+        goto done;
+    }
+    puts("CAN_V04_ACK_PASS bus=A command=0x10");
+
+    for (bus = 0U; bus < 2U; bus++) {
+        stage = (bus == 0U) ? "telemetry A" : "telemetry B";
+        (void)memset(&frame, 0, sizeof(frame));
+        frame.id = MiaoyueGuiCanBuildId(1U, 3U,
+                                        MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U);
+        frame.dlc = 2U;
+        frame.data[0] = 0x22U;
+        frame.data[1] = 0x01U;
+        CanTelemetryAssemblerReset(&assembler);
+        frameCount = 0U;
+        if (MiaoyueGuiCanAdapterSend(&adapter, &frame) != 0) {
+            goto done;
+        }
+        started = TickMs();
+        while ((TickMs() - started) < 3000U) {
+            int status;
+            if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) != 0) {
+                Sleep(1U);
+                continue;
+            }
+            if ((frame.id & 0x7FCU) != MiaoyueGuiCanBuildId(
+                    0U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U)) {
+                continue;
+            }
+            if ((frameCount == 0U) && ((frame.id & 3U) == 1U) &&
+                ((frame.dlc != 8U) || (frame.data[0] != 0xC8U) ||
+                 (frame.data[1] != 0U))) {
+                goto done;
+            }
+            frameCount++;
+            status = CanTelemetryAssemblerAccept(&assembler, &frame,
+                                                 telemetry, sizeof(telemetry),
+                                                 &telemetryLength);
+            if (status < 0) {
+                goto done;
+            }
+            if (status == 1) {
+                uint32_t pollCount = (uint32_t)telemetry[143] |
+                    ((uint32_t)telemetry[144] << 8U) |
+                    ((uint32_t)telemetry[145] << 16U);
+                if ((frameCount != 26U) || (frame.dlc != 3U) ||
+                    (telemetryLength != TM_LEN) ||
+                    (ValidateTelemetry(telemetry) != 0) ||
+                    ((bus == 1U) && (pollCount != pollA + 1U))) {
+                    goto done;
+                }
+                if (bus == 0U) {
+                    pollA = pollCount;
+                }
+                printf("CAN_V04_TM_PASS bus=%c frames=%lu bytes=%lu polls=%lu\n",
+                       (bus == 0U) ? 'A' : 'B', (unsigned long)frameCount,
+                       (unsigned long)telemetryLength, (unsigned long)pollCount);
+                break;
+            }
+        }
+        if ((TickMs() - started) >= 3000U) {
+            goto done;
+        }
+    }
+
+    stage = "bus recovery";
+    (void)memset(&frame, 0, sizeof(frame));
+    frame.id = MiaoyueGuiCanBuildId(1U, 2U, MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U);
+    frame.dlc = 1U;
+    frame.data[0] = 0x55U;
+    if (MiaoyueGuiCanAdapterSend(&adapter, &frame) != 0) {
+        goto done;
+    }
+    started = TickMs();
+    while ((TickMs() - started) < 2000U) {
+        if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) == 0) {
+            if ((frame.id == MiaoyueGuiCanBuildId(0U, 2U,
+                     MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U)) &&
+                (frame.dlc == 1U) && (frame.data[0] == 0x66U)) {
+                result = 0;
+                break;
+            }
+        } else {
+            Sleep(1U);
+        }
+    }
+done:
+    MiaoyueGuiCanAdapterClose(&adapter);
+    if (result != 0) {
+        printf("CAN_V04_FAIL stage=%s\n", stage);
+    } else {
+        puts("CAN_V04_PASS recovery=0x66");
+    }
+    return result;
+}
+
+static int RunRs422Upload(int argc, char** argv)
+{
+    MiaoyueGuiUpgradeMeta meta;
+    MiaoyueGuiUpgradeSink sink = {0};
+    uint8_t* image = NULL;
+    uint32_t length = 0U;
+    uint32_t baud;
+    uint32_t crc;
+    char error[256];
+    int result = 1;
+
+    if ((argc != 5) || (ParseU32Token(argv[3], &baud) != 0) ||
+        (MiaoyueGuiLoadUpgradeMeta(argv[4], &meta, error, sizeof(error)) != 0) ||
+        (MiaoyueGuiLoadFile(argv[4], &image, &length, error, sizeof(error)) != 0)) {
+        printf("RS422_UPLOAD_FAIL input=%s\n", (argc == 5) ? error : "usage: rs422-upload COM41 921600 app.bin");
+        return 1;
+    }
+    if ((length != meta.imageSize) ||
+        !(((meta.entryAddress >= 0x00020020U) &&
+           (meta.entryAddress < 0x00100000U)) ||
+          ((meta.entryAddress >= 0x00100020U) &&
+           (meta.entryAddress < 0x001E0000U)))) {
+        printf("RS422_UPLOAD_FAIL size=%lu meta=%lu\n",
+               (unsigned long)length, (unsigned long)meta.imageSize);
+        goto done;
+    }
+    crc = MiaoyueGuiCrc32(image, length);
+    if (MiaoyueGuiVerifyUpgradeFrameStream(image, length, crc,
+                                           meta.entryAddress,
+                                           meta.appVersion) != 0) {
+        puts("RS422_UPLOAD_FAIL frame verification");
+        goto done;
+    }
+    if (strcmp(argv[1], "rs422-upload-verify") == 0) {
+        printf("RS422_UPLOAD_VERIFY_PASS frames=%lu bytes=%lu crc=0x%08lX entry=0x%08lX\n",
+               (unsigned long)MiaoyueGuiEstimateUploadFrameCount(length),
+               (unsigned long)length, (unsigned long)crc,
+               (unsigned long)meta.entryAddress);
+        result = 0;
+        goto done;
+    }
+    sink.serial = SerialOpen(argv[2], baud);
+    if (sink.serial == INVALID_HANDLE_VALUE) {
+        puts("RS422_UPLOAD_FAIL open");
+        goto done;
+    }
+    sink.frameTotal = MiaoyueGuiEstimateUploadFrameCount(length);
+    if (MiaoyueGuiStreamUpgradeFrames(image, length,
+                                      crc,
+                                      meta.entryAddress, meta.appVersion,
+                                      MiaoyueGuiSerialFrameSink, &sink) == 0) {
+        printf("RS422_UPLOAD_PASS frames=%lu bytes=%lu version=0x%08lX\n",
+               (unsigned long)sink.frameCount, (unsigned long)length,
+               (unsigned long)meta.appVersion);
+        result = 0;
+    } else {
+        puts("RS422_UPLOAD_FAIL send");
+    }
+    CloseHandle(sink.serial);
+done:
+    free(image);
+    return result;
+}
+
 static int ValidateLive8710Telemetry(const uint8_t* telemetry,
                                      uint32_t expectedFrequencyHz,
                                      char* error,
                                      size_t errorSize)
 {
-    int16_t basebandTemp = ReadS16Be(&telemetry[135]);
-    int16_t rfTemp = ReadS16Be(&telemetry[137]);
-    uint16_t rf3v3Mv = ReadBe16(&telemetry[139]);
-    uint16_t rf1v2Mv = ReadBe16(&telemetry[141]);
+    int16_t basebandTemp = ReadS16Le(&telemetry[135]);
+    int16_t rfTemp = ReadS16Le(&telemetry[137]);
+    uint16_t rf3v3Mv = ReadLe16(&telemetry[139]);
+    uint16_t rf1v2Mv = ReadLe16(&telemetry[141]);
 
     if ((telemetry[20] != 0xFFU) || (telemetry[21] != 0U) ||
         (telemetry[22] != 1U) || (telemetry[23] != 46U) ||
-        (ReadBe32(&telemetry[24]) != expectedFrequencyHz) ||
+        (ReadLe32(&telemetry[24]) != expectedFrequencyHz) ||
         (telemetry[28] != 0xFFU) ||
         (telemetry[29] != 1U) || (telemetry[30] != 0U) ||
         (telemetry[31] != 1U)) {
         (void)snprintf(error, errorSize,
                        "live fixed fields mismatch mode=%u rate=%u slot=%u power=%u freq=%lu mask=%u ver=%u.%u.%u",
                        telemetry[20], telemetry[21], telemetry[22], telemetry[23],
-                       (unsigned long)ReadBe32(&telemetry[24]), telemetry[28],
+                       (unsigned long)ReadLe32(&telemetry[24]), telemetry[28],
                        telemetry[29], telemetry[30], telemetry[31]);
         return -1;
     }
-    if (ReadBe32(&telemetry[32]) == 0U) {
+    if (ReadLe32(&telemetry[32]) == 0U) {
         (void)snprintf(error, errorSize, "uptime is zero");
         return -1;
     }
@@ -7565,7 +7820,7 @@ static int TelemetryStableFieldsMatch(const uint8_t* expected, const uint8_t* ac
 
     for (index = 0U; index < TM_LEN; index++) {
         if (((index >= 32U) && (index <= 35U)) ||
-            ((index >= 135U) && (index <= 143U))) {
+            ((index >= 135U) && (index <= 199U))) {
             continue;
         }
         if (expected[index] != actual[index]) {
@@ -7590,6 +7845,7 @@ static int RunTmSmoke(uint32_t expectedFrequencyHz)
     uint32_t rounds = 0U;
     uint32_t previousUptime = 0U;
     uint32_t start;
+    uint8_t pollPending = 0U;
     int apiStatus;
 
     apiStatus = LoadJtoolCanApi();
@@ -7611,6 +7867,19 @@ static int RunTmSmoke(uint32_t expectedFrequencyHz)
     CanTelemetryAssemblerReset(&assembler);
     start = TickMs();
     while ((rounds < requiredRounds) && ((TickMs() - start) < 30000U)) {
+        if (pollPending == 0U) {
+            MiaoyueGuiCanFrame poll = {0};
+            poll.id = MiaoyueGuiCanBuildId(1U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS,
+                                           MIAOYUE_GUI_CAN_BUS_A, 0U);
+            poll.dlc = 2U;
+            poll.data[0] = 0x22U;
+            poll.data[1] = 0x01U;
+            if (MiaoyueGuiCanAdapterSend(&adapter, &poll) != 0) {
+                MiaoyueGuiCanAdapterClose(&adapter);
+                return 1;
+            }
+            pollPending = 1U;
+        }
         if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) == 0) {
             int status = CanTelemetryAssemblerAccept(&assembler, &frame,
                                                       telemetry, sizeof(telemetry),
@@ -7638,7 +7907,7 @@ static int RunTmSmoke(uint32_t expectedFrequencyHz)
                     MiaoyueGuiCanAdapterClose(&adapter);
                     return 1;
                 }
-                uptime = ReadBe32(&telemetry[32]);
+                uptime = ReadLe32(&telemetry[32]);
                 if ((rounds != 0U) && (uptime <= previousUptime)) {
                     printf("TM_SMOKE_UPTIME_FAIL round=%lu previous=%lu actual=%lu\n",
                            (unsigned long)(rounds + 1U),
@@ -7664,6 +7933,8 @@ static int RunTmSmoke(uint32_t expectedFrequencyHz)
                 rounds++;
                 printf("TM_SMOKE_ROUND_PASS round=%lu uptime=%lu checksum=OK\n",
                        (unsigned long)rounds, (unsigned long)uptime);
+                pollPending = 0U;
+                Sleep(1000U);
             }
         } else {
             Sleep(20U);
@@ -7723,6 +7994,18 @@ static int RunTmInterleaveSmoke(void)
     }
 
     CanTelemetryAssemblerReset(&assembler);
+    {
+        MiaoyueGuiCanFrame poll = {0};
+        poll.id = MiaoyueGuiCanBuildId(1U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS,
+                                       MIAOYUE_GUI_CAN_BUS_A, 0U);
+        poll.dlc = 2U;
+        poll.data[0] = 0x22U;
+        poll.data[1] = 0x01U;
+        if (MiaoyueGuiCanAdapterSend(&adapter, &poll) != 0) {
+            MiaoyueGuiCanAdapterClose(&adapter);
+            return 1;
+        }
+    }
     start = TickMs();
     while ((TickMs() - start) < 15000U) {
         uint8_t frameInfo;
@@ -7764,7 +8047,7 @@ static int RunTmInterleaveSmoke(void)
         if (tmStatus != 1) {
             continue;
         }
-        if ((telemetryLength != TM_LEN) || (windowFrameCount != 19U) ||
+        if ((telemetryLength != TM_LEN) || (windowFrameCount != 26U) ||
             (ValidateTelemetry(telemetry) != 0)) {
             printf("TM_INTERLEAVE_SNAPSHOT_FAIL length=%lu frames=%lu\n",
                    (unsigned long)telemetryLength, (unsigned long)windowFrameCount);
@@ -7773,18 +8056,30 @@ static int RunTmInterleaveSmoke(void)
         }
         if (interleavedSnapshotComplete == 0) {
             interleavedSnapshotComplete = 1;
-            interleavedUptime = ReadBe32(&telemetry[32]);
-            printf("TM_INTERLEAVE_SNAPSHOT_PASS frames=19 uptime=%lu checksum=OK\n",
+            interleavedUptime = ReadLe32(&telemetry[32]);
+            printf("TM_INTERLEAVE_SNAPSHOT_PASS frames=26 uptime=%lu checksum=OK\n",
                    (unsigned long)interleavedUptime);
+            {
+                MiaoyueGuiCanFrame poll = {0};
+                poll.id = MiaoyueGuiCanBuildId(1U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS,
+                                               MIAOYUE_GUI_CAN_BUS_A, 0U);
+                poll.dlc = 2U;
+                poll.data[0] = 0x22U;
+                poll.data[1] = 0x01U;
+                if (MiaoyueGuiCanAdapterSend(&adapter, &poll) != 0) {
+                    MiaoyueGuiCanAdapterClose(&adapter);
+                    return 1;
+                }
+            }
             continue;
         }
-        if ((ReadBe16(&telemetry[63]) == 0U) &&
-            (ReadBe16(&telemetry[65]) == 0xC020U)) {
-            printf("TM_INTERLEAVE_PASS first_frames=19 next_frames=19 first_uptime=%lu next_uptime=%lu reg_addr=0x%04X reg_value=0x%08lX\n",
+        if ((ReadLe16(&telemetry[63]) == 0U) &&
+            (ReadLe16(&telemetry[65]) == 0xC020U)) {
+            printf("TM_INTERLEAVE_PASS first_frames=26 next_frames=26 first_uptime=%lu next_uptime=%lu reg_addr=0x%04X reg_value=0x%08lX\n",
                    (unsigned long)interleavedUptime,
-                   (unsigned long)ReadBe32(&telemetry[32]),
-                   ReadBe16(&telemetry[65]),
-                   (unsigned long)ReadBe32(&telemetry[67]));
+                   (unsigned long)ReadLe32(&telemetry[32]),
+                   ReadLe16(&telemetry[65]),
+                   (unsigned long)ReadLe32(&telemetry[67]));
             MiaoyueGuiCanAdapterClose(&adapter);
             return 0;
         }
@@ -7792,7 +8087,7 @@ static int RunTmInterleaveSmoke(void)
 
     printf("TM_INTERLEAVE_TIMEOUT command_sent=%d snapshot_complete=%d last_addr=0x%04X\n",
            commandSent, interleavedSnapshotComplete,
-           (telemetryLength == TM_LEN) ? ReadBe16(&telemetry[65]) : 0U);
+           (telemetryLength == TM_LEN) ? ReadLe16(&telemetry[65]) : 0U);
     MiaoyueGuiCanAdapterClose(&adapter);
     return 1;
 }
@@ -7916,7 +8211,7 @@ static int RunRcSmoke(void)
         MiaoyueGuiCanAdapterClose(&adapter);
         return 1;
     }
-    initialFrequency = ReadBe32(&initialTm[24]);
+    initialFrequency = ReadLe32(&initialTm[24]);
     printf("RC_SMOKE_INITIAL rate=%u slot=%u power=%u frequency=%lu rfMask=0x%02X\n",
            initialTm[21], initialTm[22], initialTm[23],
            (unsigned long)initialFrequency, initialTm[28]);
@@ -9080,6 +9375,15 @@ int main(int argc, char** argv)
     }
     if ((argc >= 2) && (strcmp(argv[1], "can-smoke") == 0)) {
         return RunCanSmoke();
+    }
+    if ((argc >= 2) && (strcmp(argv[1], "can-v04-smoke") == 0)) {
+        return RunCanV04Smoke();
+    }
+    if ((argc >= 2) && (strcmp(argv[1], "rs422-upload") == 0)) {
+        return RunRs422Upload(argc, argv);
+    }
+    if ((argc >= 2) && (strcmp(argv[1], "rs422-upload-verify") == 0)) {
+        return RunRs422Upload(argc, argv);
     }
     if ((argc >= 2) && (strcmp(argv[1], "tm-smoke") == 0)) {
         uint32_t expectedFrequencyHz = 506500000UL;

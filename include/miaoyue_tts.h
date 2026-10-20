@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 #define MIAOYUE_TTS_CAN_COMMAND_SIZE 8U
-#define MIAOYUE_TTS_TELEMETRY_SIZE 144U
+#define MIAOYUE_TTS_TELEMETRY_SIZE 200U
 
 typedef enum {
     MIAOYUE_TTS_RX_COMMAND = 1,

@@ -114,6 +114,21 @@ void MiaoyueRs422AppRx_Init(void)
     _enable_interrupt_();
 }
 
+void MiaoyueRs422AppRx_Stop(void)
+{
+    vimDisableInterrupt(40U);
+    vimDisableInterrupt(64U);
+    sciDisableNotification(sciREG,
+                           SCI_OE_INT | SCI_FE_INT | SCI_PE_INT | SCI_BREAK_INT);
+    sciREG->CLEARINT = MIAOYUE_SCI_RX_DMA_ENABLE;
+    dmaDisableInterrupt(MIAOYUE_RS422_DMA_CHANNEL, BTC);
+    dmaREG->HWCHENAR = MIAOYUE_RS422_DMA_CHANNEL_MASK;
+    dmaREG->BTCFLAG = MIAOYUE_RS422_DMA_CHANNEL_MASK;
+    g_rs422DmaRx.dma_paused = 1U;
+    (void)DrainSciRx();
+    sciREG->FLR = (uint32)(SCI_FE_INT | SCI_OE_INT | SCI_PE_INT | SCI_BREAK_INT);
+}
+
 int MiaoyueRs422AppRx_ReadByte(void *user, uint8_t *byte_value)
 {
     uint32_t ready;

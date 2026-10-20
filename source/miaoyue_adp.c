@@ -2,17 +2,9 @@
 
 #include <string.h>
 
-static uint16_t ReadBe16(const uint8_t *data)
+static uint16_t ReadLe16(const uint8_t *data)
 {
-    return (uint16_t)(((uint16_t)data[0] << 8U) | data[1]);
-}
-
-static uint32_t ReadBe32(const uint8_t *data)
-{
-    return ((uint32_t)data[0] << 24U) |
-           ((uint32_t)data[1] << 16U) |
-           ((uint32_t)data[2] << 8U) |
-           data[3];
+    return (uint16_t)(((uint16_t)data[1] << 8U) | data[0]);
 }
 
 static uint32_t ReadLe32(const uint8_t *data)
@@ -148,14 +140,14 @@ int MiaoyueAdp_TranslateCommand(const MiaoyueTtsCommand *command,
 
         case 0x0AU:
             action->type = MIAOYUE_ADP_ACTION_WRITE_REG;
-            action->value.write_reg.address = ReadBe16(p);
-            action->value.write_reg.value = ReadBe32(&p[2]);
+            action->value.write_reg.address = ReadLe16(p);
+            action->value.write_reg.value = ReadLe32(&p[2]);
             return MIAOYUE_ADP_OK;
 
         case 0x0BU:
             action->type = MIAOYUE_ADP_ACTION_READ_REG;
-            action->value.read_reg.device = ReadBe16(p);
-            action->value.read_reg.address = ReadBe16(&p[2]);
+            action->value.read_reg.device = ReadLe16(p);
+            action->value.read_reg.address = ReadLe16(&p[2]);
             return MIAOYUE_ADP_OK;
 
         case 0x0CU:
@@ -164,7 +156,7 @@ int MiaoyueAdp_TranslateCommand(const MiaoyueTtsCommand *command,
 
         case 0x0DU:
             action->type = MIAOYUE_ADP_ACTION_SET_UTC;
-            action->value.utc_seconds = ReadBe32(p);
+            action->value.utc_seconds = ReadLe32(p);
             return MIAOYUE_ADP_OK;
 
         case 0x0EU:
@@ -173,8 +165,12 @@ int MiaoyueAdp_TranslateCommand(const MiaoyueTtsCommand *command,
             }
             action->type = MIAOYUE_ADP_ACTION_SET_RF_TX_DC;
             action->value.rf_tx_dc.antenna = (uint8_t)(p[0] - 1U);
-            action->value.rf_tx_dc.i_dc = (int16_t)ReadBe16(&p[1]);
-            action->value.rf_tx_dc.q_dc = (int16_t)ReadBe16(&p[3]);
+            action->value.rf_tx_dc.i_dc = (int16_t)ReadLe16(&p[1]);
+            action->value.rf_tx_dc.q_dc = (int16_t)ReadLe16(&p[3]);
+            return MIAOYUE_ADP_OK;
+
+        case 0x10U:
+            action->type = MIAOYUE_ADP_ACTION_EXIT_UPGRADE;
             return MIAOYUE_ADP_OK;
 
         default:
@@ -268,6 +264,9 @@ int MiaoyueAdp_ExecuteAction(MiaoyueAdpContext *context,
 
         case MIAOYUE_ADP_ACTION_CONFIRM_TRIAL:
             return CallVoidResult(ops->confirm_trial, ops->user);
+
+        case MIAOYUE_ADP_ACTION_EXIT_UPGRADE:
+            return CallVoidResult(ops->exit_upgrade, ops->user);
 
         case MIAOYUE_ADP_ACTION_ROLLBACK:
             return CallVoidResult(ops->request_rollback, ops->user);

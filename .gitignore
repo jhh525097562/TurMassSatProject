@@ -31,3 +31,5 @@ logs/
 
 # Nested repository metadata
 rk3506_8710/.git/
+
+reports/

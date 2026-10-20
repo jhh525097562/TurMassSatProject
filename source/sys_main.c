@@ -128,12 +128,12 @@ static MiaoyueRuntimeContext g_miaoyueRuntime;
 static MiaoyueCanLinkContext g_miaoyueCanLink;
 static MiaoyuePayloadOpsContext g_miaoyuePayloadOpsContext;
 static MiaoyueAdpOps g_miaoyueAdpOps;
-static uint32 g_miaoyueLastTelemetryMs;
+static uint32 g_miaoyueLastMasterMs;
 static uint8 g_miaoyueInitFailed;
 
 #define MIAOYUE_CAN_TX_MESSAGE_BOX canMESSAGE_BOX1
-#define MIAOYUE_CAN_RX_BOX_A_SINGLE canMESSAGE_BOX2
-#define MIAOYUE_CAN_RX_BOX_B_SINGLE canMESSAGE_BOX3
+#define MIAOYUE_CAN_RX_FIRST_BOX canMESSAGE_BOX2
+#define MIAOYUE_CAN_RX_LAST_BOX canMESSAGE_BOX15
 
 #define MIAOYUE_CAN_IFCMD_WRNRD 0x80U
 #define MIAOYUE_CAN_IFCMD_MASK 0x40U
@@ -236,19 +236,39 @@ static void MiaoyueApp_InitCanRxMailbox(uint32 box, uint16_t id)
 
 static void MiaoyueApp_InitCanMailbox(void)
 {
+    uint32 box = MIAOYUE_CAN_RX_FIRST_BOX;
+    uint8_t bus;
+    uint8_t info;
+
     MiaoyueApp_InitCanTxMailbox(MIAOYUE_CAN_TX_MESSAGE_BOX);
-    MiaoyueApp_InitCanRxMailbox(MIAOYUE_CAN_RX_BOX_A_SINGLE,
-                                 MiaoyueCan_BuildId(MIAOYUE_CAN_OWNER_MASTER,
-                                                    MIAOYUE_CAN_TYPE_CONTROL,
-                                                    MIAOYUE_CAN_NODE_ANTENNA,
-                                                    MIAOYUE_CAN_BUS_A,
-                                                    MIAOYUE_CAN_FRAME_SINGLE));
-    MiaoyueApp_InitCanRxMailbox(MIAOYUE_CAN_RX_BOX_B_SINGLE,
-                                 MiaoyueCan_BuildId(MIAOYUE_CAN_OWNER_MASTER,
-                                                    MIAOYUE_CAN_TYPE_CONTROL,
-                                                    MIAOYUE_CAN_NODE_ANTENNA,
-                                                    MIAOYUE_CAN_BUS_B,
-                                                    MIAOYUE_CAN_FRAME_SINGLE));
+    for (bus = MIAOYUE_CAN_BUS_A; bus <= MIAOYUE_CAN_BUS_B; bus++) {
+        MiaoyueApp_InitCanRxMailbox(box++, MiaoyueCan_BuildId(1U, 0U, 0x15U, bus, 0U));
+        MiaoyueApp_InitCanRxMailbox(box++, MiaoyueCan_BuildId(1U, 3U, 0x15U, bus, 0U));
+        MiaoyueApp_InitCanRxMailbox(box++, MiaoyueCan_BuildId(1U, 2U, 0x15U, bus, 0U));
+        for (info = MIAOYUE_CAN_FRAME_SINGLE;
+             info <= MIAOYUE_CAN_FRAME_LAST; info++) {
+            MiaoyueApp_InitCanRxMailbox(box++, MiaoyueCan_BuildId(1U, 1U, 0U, bus, info));
+        }
+    }
+}
+
+static int MiaoyueApp_ReinitCan(void *user)
+{
+    (void)user;
+    canInit();
+    MiaoyueApp_InitCanMailbox();
+    return 0;
+}
+
+static int MiaoyueApp_BuildTelemetry(void *user, uint8_t *frame, uint32_t length)
+{
+    MiaoyueCanLinkContext *link = (MiaoyueCanLinkContext *)user;
+
+    return MiaoyueTelemetry_BuildCurrent(&g_miaoyueRuntime.adp,
+                                         link->poll_count,
+                                         g_miaoyueRuntime.command_count,
+                                         g_miaoyueRuntime.error_count + link->error_count,
+                                         frame, length);
 }
 
 static uint8 MiaoyueApp_LoadBootState(void)
@@ -323,7 +343,11 @@ static uint8 MiaoyueApp_Init(void)
     MiaoyueRuntime_SetLog(&g_miaoyueRuntime, SatMainRuntimeLog, NULL);
     MiaoyueCanLink_Init(&g_miaoyueCanLink, &g_miaoyueRuntime, &g_miaoyueAdpOps);
     MiaoyueCanLink_SetHalTransmit(&g_miaoyueCanLink, (void *)canREG1, MIAOYUE_CAN_TX_MESSAGE_BOX);
+    MiaoyueCanLink_SetTelemetryBuilder(&g_miaoyueCanLink,
+                                       MiaoyueApp_BuildTelemetry, &g_miaoyueCanLink);
+    MiaoyueCanLink_SetRecovery(&g_miaoyueCanLink, MiaoyueApp_ReinitCan, NULL);
     MiaoyueCanLink_SetActiveContext(&g_miaoyueCanLink);
+    g_miaoyueLastMasterMs = (uint32)(TK8710GetTimeUs() / 1000U);
     g_miaoyueInitFailed = 0U;
     return 1U;
 }
@@ -359,35 +383,32 @@ static void MiaoyueApp_PollCanRxBox(uint32 box)
         return;
     }
     dlc = canREG1->IF2MCTL & 0xFU;
-    (void)MiaoyueCanLink_AcceptFrame(&g_miaoyueCanLink, id, (uint8_t)dlc, data);
+    if (MiaoyueCanLink_AcceptFrame(&g_miaoyueCanLink, id,
+                                   (uint8_t)dlc, data) == MIAOYUE_CAN_LINK_EXECUTED) {
+        g_miaoyueLastMasterMs = (uint32)(TK8710GetTimeUs() / 1000U);
+    }
 }
 
 static void MiaoyueApp_PollCanRx(void)
 {
-    MiaoyueApp_PollCanRxBox(MIAOYUE_CAN_RX_BOX_A_SINGLE);
-    MiaoyueApp_PollCanRxBox(MIAOYUE_CAN_RX_BOX_B_SINGLE);
+    uint32 box;
+
+    for (box = MIAOYUE_CAN_RX_FIRST_BOX;
+         box <= MIAOYUE_CAN_RX_LAST_BOX; box++) {
+        MiaoyueApp_PollCanRxBox(box);
+    }
 }
 
 static void MiaoyueApp_ProcessCan(uint32 nowMs)
 {
-    uint8_t frame[MIAOYUE_TTS_TELEMETRY_SIZE];
-    uint8_t bus;
-
     MiaoyueApp_PollCanRx();
     (void)MiaoyueCanLink_ProcessQueued(&g_miaoyueCanLink);
-
-    if ((nowMs - g_miaoyueLastTelemetryMs) < 1000U) {
-        return;
+    if (((canREG1->ES & 0x80U) != 0U) ||
+        ((nowMs - g_miaoyueLastMasterMs) >= 60000U)) {
+        (void)MiaoyueApp_ReinitCan(NULL);
+        g_miaoyueCanLink.recovery_count++;
+        g_miaoyueLastMasterMs = nowMs;
     }
-    g_miaoyueLastTelemetryMs = nowMs;
-    if (MiaoyueTelemetry_BuildCurrent(&g_miaoyueRuntime.adp,
-                                      frame,
-                                      sizeof(frame)) != 0) {
-        return;
-    }
-    bus = (g_miaoyueRuntime.command_count == 0U) ?
-          MIAOYUE_CAN_BUS_A : g_miaoyueRuntime.last_command_bus;
-    (void)MiaoyueCanLink_SendTelemetry(&g_miaoyueCanLink, bus, frame, sizeof(frame));
 }
 
 static void MiaoyueApp_ServiceDuringFlash(void)

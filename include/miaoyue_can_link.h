@@ -22,6 +22,10 @@ typedef struct {
     const MiaoyueAdpOps *ops;
     int (*transmit)(void *user, const MiaoyueCanFrame *frame);
     void *transmit_user;
+    int (*build_telemetry)(void *user, uint8_t *data, uint32_t length);
+    void *telemetry_user;
+    int (*recover_bus)(void *user);
+    void *recover_user;
     void *hal_tx_node;
     uint32_t hal_tx_message_box;
     MiaoyueCanFrame queue[MIAOYUE_CAN_LINK_QUEUE_CAPACITY];
@@ -33,6 +37,16 @@ typedef struct {
     uint32_t error_count;
     uint32_t tx_error_count;
     uint32_t queue_overflow_count;
+    uint32_t poll_count;
+    uint32_t recovery_count;
+    uint32_t broadcast_count;
+    uint8_t last_valid_bus;
+    uint8_t broadcast_frame_count[2];
+    MiaoyueCanFrame broadcast_frames[2][6];
+    uint8_t orbit[34];
+    uint8_t attitude[38];
+    uint8_t orbit_valid;
+    uint8_t attitude_valid;
     uint16_t last_id;
     uint8_t last_dlc;
     int32_t last_result;
@@ -54,6 +68,11 @@ void MiaoyueCanLink_SetTransmit(MiaoyueCanLinkContext *context,
                                 int (*transmit)(void *user,
                                                 const MiaoyueCanFrame *frame),
                                 void *user);
+void MiaoyueCanLink_SetTelemetryBuilder(MiaoyueCanLinkContext *context,
+                                        int (*build)(void *, uint8_t *, uint32_t),
+                                        void *user);
+void MiaoyueCanLink_SetRecovery(MiaoyueCanLinkContext *context,
+                                int (*recover)(void *), void *user);
 void MiaoyueCanLink_SetHalTransmit(MiaoyueCanLinkContext *context,
                                    void *node,
                                    uint32_t message_box);

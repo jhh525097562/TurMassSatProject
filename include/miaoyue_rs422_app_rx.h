@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 void MiaoyueRs422AppRx_Init(void);
+void MiaoyueRs422AppRx_Stop(void);
 int MiaoyueRs422AppRx_ReadByte(void *user, uint8_t *byte_value);
 uint32_t MiaoyueRs422AppRx_GetErrorEpoch(void *user);
 const MiaoyueRs422RxRing *MiaoyueRs422AppRx_GetDiagnostics(void);

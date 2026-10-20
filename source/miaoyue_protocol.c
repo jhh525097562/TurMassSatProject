@@ -89,8 +89,8 @@ int MiaoyueCan_PackApplicationData(uint8_t owner, uint8_t type, uint8_t node_add
         return -1;
     }
 
-    first[0] = (uint8_t)(data_length >> 8U);
-    first[1] = (uint8_t)data_length;
+    first[0] = (uint8_t)data_length;
+    first[1] = (uint8_t)(data_length >> 8U);
     memcpy(&first[2], data, 6U);
     if (BuildFrame(&frames[index], owner, type, node_addr, bus,
                    MIAOYUE_CAN_FRAME_FIRST, first, 8U) != 0) {
@@ -152,7 +152,7 @@ int MiaoyueCan_UnpackApplicationData(const MiaoyueCanFrame *frames,
         return -1;
     }
     if (fields.frame_info == MIAOYUE_CAN_FRAME_SINGLE) {
-        if (frames[0].dlc > data_capacity) {
+        if ((frame_count != 1U) || (frames[0].dlc > data_capacity)) {
             return -1;
         }
         memcpy(data, frames[0].data, frames[0].dlc);
@@ -162,7 +162,7 @@ int MiaoyueCan_UnpackApplicationData(const MiaoyueCanFrame *frames,
     if ((fields.frame_info != MIAOYUE_CAN_FRAME_FIRST) || (frames[0].dlc != 8U)) {
         return -1;
     }
-    expected = ((uint32_t)frames[0].data[0] << 8U) | frames[0].data[1];
+    expected = ((uint32_t)frames[0].data[1] << 8U) | frames[0].data[0];
     if ((expected > data_capacity) || (expected > MIAOYUE_CAN_MAX_DATA_LEN)) {
         return -1;
     }
@@ -172,16 +172,24 @@ int MiaoyueCan_UnpackApplicationData(const MiaoyueCanFrame *frames,
     copied += payload_len;
 
     for (i = 1U; i < frame_count; i++) {
-        if (MiaoyueCan_ParseId(frames[i].id, &fields) != 0) {
+        MiaoyueCanIdFields next;
+
+        if ((MiaoyueCan_ParseId(frames[i].id, &next) != 0) ||
+            (next.owner != fields.owner) || (next.type != fields.type) ||
+            (next.node_addr != fields.node_addr) ||
+            (next.bus != fields.bus)) {
             return -1;
         }
-        if (fields.frame_info == MIAOYUE_CAN_FRAME_MIDDLE) {
+        if (next.frame_info == MIAOYUE_CAN_FRAME_MIDDLE) {
             if ((frames[i].dlc != 8U) || ((copied + 8U) > expected)) {
                 return -1;
             }
             memcpy(&data[copied], frames[i].data, 8U);
             copied += 8U;
-        } else if (fields.frame_info == MIAOYUE_CAN_FRAME_LAST) {
+        } else if (next.frame_info == MIAOYUE_CAN_FRAME_LAST) {
+            if (i != (frame_count - 1U)) {
+                return -1;
+            }
             if ((frames[i].dlc == 0U) || ((copied + (uint32_t)frames[i].dlc - 1U) != expected)) {
                 return -1;
             }

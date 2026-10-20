@@ -7,6 +7,7 @@
 
 #if defined(PLATFORM_TMS570)
 #include "can.h"
+#include "tk8710_hal.h"
 
 #define MIAOYUE_CAN_IFCMD_WRNRD 0x80U
 #define MIAOYUE_CAN_IFCMD_ARB 0x20U
@@ -67,6 +68,14 @@ int MiaoyueCanLink_AcceptFrame(MiaoyueCanLinkContext *context,
                                const uint8_t *data)
 {
     MiaoyueCanFrame frame;
+    MiaoyueCanIdFields fields;
+    MiaoyueTtsCommand command;
+    MiaoyueCanFrame reply;
+    uint8_t telemetry[MIAOYUE_TTS_TELEMETRY_SIZE];
+    uint8_t broadcast[38];
+    uint32_t broadcast_length = 0U;
+    uint8_t *pending_count;
+    uint32_t i;
     int result;
 
     if ((context == 0) || (context->runtime == 0) || (context->ops == 0) ||
@@ -87,14 +96,160 @@ int MiaoyueCanLink_AcceptFrame(MiaoyueCanLinkContext *context,
     context->last_id = id;
     context->last_dlc = dlc;
 
+    if ((MiaoyueCan_ParseId(id, &fields) != 0) ||
+        (fields.owner != MIAOYUE_CAN_OWNER_MASTER)) {
+        goto invalid;
+    }
+    if ((fields.type == MIAOYUE_CAN_TYPE_POLL) &&
+        (fields.node_addr == MIAOYUE_CAN_NODE_ANTENNA) &&
+        (fields.frame_info == MIAOYUE_CAN_FRAME_SINGLE)) {
+        if ((dlc != 2U) || (data[0] != 0x22U) || (data[1] != 0x01U) ||
+            (context->build_telemetry == 0)) {
+            goto invalid;
+        }
+        context->poll_count++;
+        context->last_valid_bus = fields.bus;
+        context->runtime->command_count++;
+        if ((context->build_telemetry(context->telemetry_user, telemetry,
+                                      sizeof(telemetry)) != 0) ||
+            (MiaoyueCanLink_SendTelemetry(context, fields.bus, telemetry,
+                                          sizeof(telemetry)) != MIAOYUE_CAN_LINK_EXECUTED)) {
+            goto invalid;
+        }
+        context->last_result = MIAOYUE_CAN_LINK_EXECUTED;
+        return MIAOYUE_CAN_LINK_EXECUTED;
+    }
+    if ((fields.type == MIAOYUE_CAN_TYPE_BUS) &&
+        (fields.node_addr == MIAOYUE_CAN_NODE_ANTENNA) &&
+        (fields.frame_info == MIAOYUE_CAN_FRAME_SINGLE)) {
+        if ((dlc != 1U) || (data[0] != 0x55U) ||
+            (context->recover_bus == 0) ||
+            (context->recover_bus(context->recover_user) != 0)) {
+            goto invalid;
+        }
+        (void)memset(&reply, 0, sizeof(reply));
+        reply.id = MiaoyueCan_BuildId(MIAOYUE_CAN_OWNER_SLAVE,
+                                      MIAOYUE_CAN_TYPE_BUS,
+                                      MIAOYUE_CAN_NODE_ANTENNA,
+                                      fields.bus, MIAOYUE_CAN_FRAME_SINGLE);
+        reply.dlc = 1U;
+        reply.data[0] = 0x66U;
+        if ((context->transmit == 0) ||
+            (context->transmit(context->transmit_user, &reply) != 0)) {
+            goto invalid;
+        }
+        context->tx_count++;
+        context->recovery_count++;
+        context->last_valid_bus = fields.bus;
+        context->last_result = MIAOYUE_CAN_LINK_EXECUTED;
+        return MIAOYUE_CAN_LINK_EXECUTED;
+    }
+    if ((fields.type == MIAOYUE_CAN_TYPE_BROADCAST) &&
+        (fields.node_addr == 0U)) {
+        pending_count = &context->broadcast_frame_count[fields.bus];
+        if (fields.frame_info == MIAOYUE_CAN_FRAME_SINGLE) {
+            *pending_count = 0U;
+            if ((dlc != 8U) || (data[0] != 0xAAU) ||
+                (context->ops->set_utc_seconds == 0)) {
+                goto invalid;
+            }
+            context->ops->set_utc_seconds(context->ops->user,
+                (uint32_t)data[2] | ((uint32_t)data[3] << 8U) |
+                ((uint32_t)data[4] << 16U) | ((uint32_t)data[5] << 24U));
+        } else {
+            if (fields.frame_info == MIAOYUE_CAN_FRAME_FIRST) {
+                *pending_count = 0U;
+                if ((dlc != 8U) ||
+                    (((uint32_t)data[1] << 8U) | data[0]) > sizeof(broadcast)) {
+                    goto invalid;
+                }
+            } else if ((*pending_count == 0U) || (*pending_count >= 6U)) {
+                goto invalid;
+            }
+            context->broadcast_frames[fields.bus][*pending_count] = frame;
+            (*pending_count)++;
+            if (fields.frame_info == MIAOYUE_CAN_FRAME_LAST) {
+                if (MiaoyueCan_UnpackApplicationData(
+                    context->broadcast_frames[fields.bus], *pending_count,
+                    broadcast, sizeof(broadcast), &broadcast_length) != 0) {
+                    *pending_count = 0U;
+                    goto invalid;
+                }
+                *pending_count = 0U;
+                if ((broadcast_length == sizeof(context->orbit)) &&
+                    (broadcast[0] == 0xBBU)) {
+                    (void)memcpy(context->orbit, broadcast, broadcast_length);
+                    context->orbit_valid = 1U;
+                } else if ((broadcast_length == sizeof(context->attitude)) &&
+                           (broadcast[0] == 0xCCU)) {
+                    (void)memcpy(context->attitude, broadcast, broadcast_length);
+                    context->attitude_valid = 1U;
+                } else {
+                    goto invalid;
+                }
+            }
+        }
+        context->broadcast_count++;
+        context->last_valid_bus = fields.bus;
+        context->last_result = MIAOYUE_CAN_LINK_EXECUTED;
+        return MIAOYUE_CAN_LINK_EXECUTED;
+    }
+    if ((fields.type != MIAOYUE_CAN_TYPE_CONTROL) ||
+        (fields.node_addr != MIAOYUE_CAN_NODE_ANTENNA) ||
+        (MiaoyueTts_CanRxAccept(&context->runtime->can_rx, &frame,
+                                &command) != MIAOYUE_TTS_RX_COMMAND) ||
+        (command.command == 0x0FU)) {
+        goto invalid;
+    }
+    (void)memset(&reply, 0, sizeof(reply));
+    reply.id = MiaoyueCan_BuildId(MIAOYUE_CAN_OWNER_SLAVE,
+                                  MIAOYUE_CAN_TYPE_CONTROL,
+                                  MIAOYUE_CAN_NODE_ANTENNA,
+                                  fields.bus, MIAOYUE_CAN_FRAME_SINGLE);
+    reply.dlc = 8U;
+    reply.data[0] = 0x76U;
+    reply.data[1] = 0x0FU;
+    reply.data[2] = command.command;
+    for (i = 3U; i < 8U; i++) {
+        reply.data[i] = 0xAAU;
+    }
+    if ((context->transmit == 0) ||
+        (context->transmit(context->transmit_user, &reply) != 0)) {
+        goto invalid;
+    }
+    context->tx_count++;
+    context->last_valid_bus = fields.bus;
+
     result = MiaoyueRuntime_ProcessCanFrame(context->runtime, context->ops, &frame);
     if (result == MIAOYUE_RUNTIME_EXECUTED) {
         context->last_result = MIAOYUE_CAN_LINK_EXECUTED;
         return MIAOYUE_CAN_LINK_EXECUTED;
     }
+    context->last_result = MIAOYUE_CAN_LINK_ERROR;
+    return MIAOYUE_CAN_LINK_ERROR;
+invalid:
     context->error_count++;
     context->last_result = MIAOYUE_CAN_LINK_ERROR;
     return MIAOYUE_CAN_LINK_ERROR;
+}
+
+void MiaoyueCanLink_SetTelemetryBuilder(MiaoyueCanLinkContext *context,
+                                        int (*build)(void *, uint8_t *, uint32_t),
+                                        void *user)
+{
+    if (context != 0) {
+        context->build_telemetry = build;
+        context->telemetry_user = user;
+    }
+}
+
+void MiaoyueCanLink_SetRecovery(MiaoyueCanLinkContext *context,
+                                int (*recover)(void *), void *user)
+{
+    if (context != 0) {
+        context->recover_bus = recover;
+        context->recover_user = user;
+    }
 }
 
 int MiaoyueCanLink_QueueFrame(MiaoyueCanLinkContext *context,
@@ -225,7 +380,11 @@ static int HalTransmit(void *user, const MiaoyueCanFrame *frame)
                      (uint32_t)(frame->dlc & 0xFU);
     WriteHalDataBytes(node, frame);
     node->IF1NO = (uint8)context->hal_tx_message_box;
-    return 0;
+    if (MiaoyueCanLink_WaitCanIf1Ready(node) != 0) {
+        return -1;
+    }
+    return MiaoyueCanLink_WaitTxMailboxReady(node,
+                                             context->hal_tx_message_box);
 }
 #endif
 
@@ -251,7 +410,7 @@ int MiaoyueCanLink_SendTelemetry(MiaoyueCanLinkContext *context,
                                  const uint8_t *telemetry,
                                  uint32_t telemetry_length)
 {
-    MiaoyueCanFrame frames[24];
+    MiaoyueCanFrame frames[26];
     uint32_t frame_count = 0U;
     uint32_t i;
 
@@ -275,6 +434,11 @@ int MiaoyueCanLink_SendTelemetry(MiaoyueCanLinkContext *context,
             return MIAOYUE_CAN_LINK_ERROR;
         }
         context->tx_count++;
+#if defined(PLATFORM_TMS570)
+        if ((i + 1U) < frame_count) {
+            TK8710DelayUs(120U);
+        }
+#endif
     }
 
     context->last_result = MIAOYUE_CAN_LINK_EXECUTED;
