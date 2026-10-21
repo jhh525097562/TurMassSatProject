@@ -69,6 +69,18 @@ int main(void)
     uint32_t count = 0U;
     uint32_t length = 0U;
 
+    assert(MiaoyueCanLink_FrameMatchesBus(
+        MiaoyueCan_BuildId(1U, 0U, 0x15U, MIAOYUE_CAN_BUS_A, 0U),
+        MIAOYUE_CAN_BUS_A) == 1);
+    assert(MiaoyueCanLink_FrameMatchesBus(
+        MiaoyueCan_BuildId(1U, 0U, 0x15U, MIAOYUE_CAN_BUS_B, 0U),
+        MIAOYUE_CAN_BUS_A) == 0);
+    assert(MiaoyueCanLink_FrameMatchesBus(
+        MiaoyueCan_BuildId(1U, 1U, 0U, MIAOYUE_CAN_BUS_B, 0U),
+        MIAOYUE_CAN_BUS_B) == 1);
+    assert(MiaoyueCanLink_FrameMatchesBus(0x800U, MIAOYUE_CAN_BUS_A) == 0);
+    assert(MiaoyueCanLink_FrameMatchesBus(0U, 2U) == 0);
+
     assert(BuildTelemetry(&state, telemetry, sizeof(telemetry)) == 0);
     assert(telemetry[0] == 0x90U && telemetry[1] == 0xEBU);
     assert(telemetry[24] == 0x78U && telemetry[27] == 0x12U);

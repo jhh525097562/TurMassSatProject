@@ -7559,7 +7559,7 @@ static int RunCanSmoke(void)
     return 1;
 }
 
-static int RunCanV04Smoke(void)
+static int RunCanV04Smoke(uint8_t bus)
 {
     MiaoyueGuiCanAdapter adapter;
     MiaoyueGuiCanFrame frame = {0};
@@ -7568,8 +7568,6 @@ static int RunCanV04Smoke(void)
     uint32_t telemetryLength = 0U;
     uint32_t frameCount;
     uint32_t started;
-    uint32_t pollA = 0U;
-    uint8_t bus;
     int result = 1;
     const char* stage = "open";
 
@@ -7582,8 +7580,8 @@ static int RunCanV04Smoke(void)
     stage = "unsolicited telemetry";
     while ((TickMs() - started) < 1200U) {
         if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) == 0) {
-            if ((frame.id & 0x7F8U) ==
-                MiaoyueGuiCanBuildId(0U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U)) {
+            if ((frame.id & 0x7FCU) ==
+                MiaoyueGuiCanBuildId(0U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U)) {
                 goto done;
             }
         } else {
@@ -7593,7 +7591,7 @@ static int RunCanV04Smoke(void)
 
     stage = "remote confirmation";
     (void)memset(&frame, 0, sizeof(frame));
-    frame.id = MiaoyueGuiCanBuildId(1U, 0U, MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U);
+    frame.id = MiaoyueGuiCanBuildId(1U, 0U, MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U);
     frame.dlc = 8U;
     (void)memset(frame.data, 0xAA, sizeof(frame.data));
     frame.data[0] = 0x76U;
@@ -7605,7 +7603,7 @@ static int RunCanV04Smoke(void)
     while ((TickMs() - started) < 2000U) {
         if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) == 0) {
             if ((frame.id == MiaoyueGuiCanBuildId(0U, 0U,
-                    MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U)) &&
+                    MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U)) &&
                 (frame.dlc == 8U) && (frame.data[0] == 0x76U) &&
                 (frame.data[1] == 0x0FU) && (frame.data[2] == 0x10U) &&
                 (frame.data[3] == 0xAAU) && (frame.data[7] == 0xAAU)) {
@@ -7618,71 +7616,64 @@ static int RunCanV04Smoke(void)
     if ((TickMs() - started) >= 2000U) {
         goto done;
     }
-    puts("CAN_V04_ACK_PASS bus=A command=0x10");
+    printf("CAN_V04_ACK_PASS bus=%c command=0x10\n", bus == 0U ? 'A' : 'B');
 
-    for (bus = 0U; bus < 2U; bus++) {
-        stage = (bus == 0U) ? "telemetry A" : "telemetry B";
-        (void)memset(&frame, 0, sizeof(frame));
-        frame.id = MiaoyueGuiCanBuildId(1U, 3U,
-                                        MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U);
-        frame.dlc = 2U;
-        frame.data[0] = 0x22U;
-        frame.data[1] = 0x01U;
-        CanTelemetryAssemblerReset(&assembler);
-        frameCount = 0U;
-        if (MiaoyueGuiCanAdapterSend(&adapter, &frame) != 0) {
+    stage = (bus == 0U) ? "telemetry A" : "telemetry B";
+    (void)memset(&frame, 0, sizeof(frame));
+    frame.id = MiaoyueGuiCanBuildId(1U, 3U,
+                                    MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U);
+    frame.dlc = 2U;
+    frame.data[0] = 0x22U;
+    frame.data[1] = 0x01U;
+    CanTelemetryAssemblerReset(&assembler);
+    frameCount = 0U;
+    if (MiaoyueGuiCanAdapterSend(&adapter, &frame) != 0) {
+        goto done;
+    }
+    started = TickMs();
+    while ((TickMs() - started) < 3000U) {
+        int status;
+        if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) != 0) {
+            Sleep(1U);
+            continue;
+        }
+        if ((frame.id & 0x7FCU) != MiaoyueGuiCanBuildId(
+                0U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U)) {
+            continue;
+        }
+        if ((frameCount == 0U) && ((frame.id & 3U) == 1U) &&
+            ((frame.dlc != 8U) || (frame.data[0] != 0xC8U) ||
+             (frame.data[1] != 0U))) {
             goto done;
         }
-        started = TickMs();
-        while ((TickMs() - started) < 3000U) {
-            int status;
-            if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) != 0) {
-                Sleep(1U);
-                continue;
-            }
-            if ((frame.id & 0x7FCU) != MiaoyueGuiCanBuildId(
-                    0U, 3U, MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U)) {
-                continue;
-            }
-            if ((frameCount == 0U) && ((frame.id & 3U) == 1U) &&
-                ((frame.dlc != 8U) || (frame.data[0] != 0xC8U) ||
-                 (frame.data[1] != 0U))) {
-                goto done;
-            }
-            frameCount++;
-            status = CanTelemetryAssemblerAccept(&assembler, &frame,
-                                                 telemetry, sizeof(telemetry),
-                                                 &telemetryLength);
-            if (status < 0) {
-                goto done;
-            }
-            if (status == 1) {
-                uint32_t pollCount = (uint32_t)telemetry[143] |
-                    ((uint32_t)telemetry[144] << 8U) |
-                    ((uint32_t)telemetry[145] << 16U);
-                if ((frameCount != 26U) || (frame.dlc != 3U) ||
-                    (telemetryLength != TM_LEN) ||
-                    (ValidateTelemetry(telemetry) != 0) ||
-                    ((bus == 1U) && (pollCount != pollA + 1U))) {
-                    goto done;
-                }
-                if (bus == 0U) {
-                    pollA = pollCount;
-                }
-                printf("CAN_V04_TM_PASS bus=%c frames=%lu bytes=%lu polls=%lu\n",
-                       (bus == 0U) ? 'A' : 'B', (unsigned long)frameCount,
-                       (unsigned long)telemetryLength, (unsigned long)pollCount);
-                break;
-            }
-        }
-        if ((TickMs() - started) >= 3000U) {
+        frameCount++;
+        status = CanTelemetryAssemblerAccept(&assembler, &frame,
+                                             telemetry, sizeof(telemetry),
+                                             &telemetryLength);
+        if (status < 0) {
             goto done;
+        }
+        if (status == 1) {
+            uint32_t pollCount = (uint32_t)telemetry[143] |
+                ((uint32_t)telemetry[144] << 8U) |
+                ((uint32_t)telemetry[145] << 16U);
+            if ((frameCount != 26U) || (frame.dlc != 3U) ||
+                (telemetryLength != TM_LEN) ||
+                (ValidateTelemetry(telemetry) != 0)) {
+                goto done;
+            }
+            printf("CAN_V04_TM_PASS bus=%c frames=%lu bytes=%lu polls=%lu\n",
+                   (bus == 0U) ? 'A' : 'B', (unsigned long)frameCount,
+                   (unsigned long)telemetryLength, (unsigned long)pollCount);
+            break;
         }
     }
-
+    if ((TickMs() - started) >= 3000U) {
+        goto done;
+    }
     stage = "bus recovery";
     (void)memset(&frame, 0, sizeof(frame));
-    frame.id = MiaoyueGuiCanBuildId(1U, 2U, MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U);
+    frame.id = MiaoyueGuiCanBuildId(1U, 2U, MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U);
     frame.dlc = 1U;
     frame.data[0] = 0x55U;
     if (MiaoyueGuiCanAdapterSend(&adapter, &frame) != 0) {
@@ -7692,7 +7683,7 @@ static int RunCanV04Smoke(void)
     while ((TickMs() - started) < 2000U) {
         if (MiaoyueGuiCanAdapterReceive(&adapter, &frame) == 0) {
             if ((frame.id == MiaoyueGuiCanBuildId(0U, 2U,
-                     MIAOYUE_GUI_CAN_NODE_ADDRESS, 0U, 0U)) &&
+                     MIAOYUE_GUI_CAN_NODE_ADDRESS, bus, 0U)) &&
                 (frame.dlc == 1U) && (frame.data[0] == 0x66U)) {
                 result = 0;
                 break;
@@ -9377,7 +9368,13 @@ int main(int argc, char** argv)
         return RunCanSmoke();
     }
     if ((argc >= 2) && (strcmp(argv[1], "can-v04-smoke") == 0)) {
-        return RunCanV04Smoke();
+        if ((argc > 3) || ((argc == 3) &&
+            (strcmp(argv[2], "A") != 0) && (strcmp(argv[2], "B") != 0))) {
+            puts("CAN_V04_USAGE can-v04-smoke [A|B]");
+            return 1;
+        }
+        return RunCanV04Smoke((argc == 3) && (strcmp(argv[2], "B") == 0) ?
+                             MIAOYUE_GUI_CAN_BUS_B : MIAOYUE_GUI_CAN_BUS_A);
     }
     if ((argc >= 2) && (strcmp(argv[1], "rs422-upload") == 0)) {
         return RunRs422Upload(argc, argv);

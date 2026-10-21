@@ -26,7 +26,7 @@ typedef struct {
     void *telemetry_user;
     int (*recover_bus)(void *user);
     void *recover_user;
-    void *hal_tx_node;
+    void *hal_tx_nodes[2];
     uint32_t hal_tx_message_box;
     MiaoyueCanFrame queue[MIAOYUE_CAN_LINK_QUEUE_CAPACITY];
     uint8_t queue_head;
@@ -74,8 +74,9 @@ void MiaoyueCanLink_SetTelemetryBuilder(MiaoyueCanLinkContext *context,
 void MiaoyueCanLink_SetRecovery(MiaoyueCanLinkContext *context,
                                 int (*recover)(void *), void *user);
 void MiaoyueCanLink_SetHalTransmit(MiaoyueCanLinkContext *context,
-                                   void *node,
+                                   void *node_a, void *node_b,
                                    uint32_t message_box);
+int MiaoyueCanLink_FrameMatchesBus(uint16_t id, uint8_t physical_bus);
 int MiaoyueCanLink_SendTelemetry(MiaoyueCanLinkContext *context,
                                  uint8_t bus,
                                  const uint8_t *telemetry,

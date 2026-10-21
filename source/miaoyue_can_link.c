@@ -46,6 +46,15 @@ int MiaoyueCanLink_NormalizeReceivedArbitration(uint32_t arbitration_id,
     return 0;
 }
 
+int MiaoyueCanLink_FrameMatchesBus(uint16_t id, uint8_t physical_bus)
+{
+    MiaoyueCanIdFields fields;
+
+    return ((physical_bus <= MIAOYUE_CAN_BUS_B) &&
+            (MiaoyueCan_ParseId(id, &fields) == 0) &&
+            (fields.bus == physical_bus)) ? 1 : 0;
+}
+
 void MiaoyueCanLink_SetActiveContext(MiaoyueCanLinkContext *context)
 {
     g_activeContext = context;
@@ -352,13 +361,16 @@ static void WriteHalDataBytes(canBASE_t *node, const MiaoyueCanFrame *frame)
 static int HalTransmit(void *user, const MiaoyueCanFrame *frame)
 {
     MiaoyueCanLinkContext *context = (MiaoyueCanLinkContext *)user;
+    MiaoyueCanIdFields fields;
     canBASE_t *node;
 
-    if ((context == 0) || (context->hal_tx_node == 0) || (frame == 0)) {
+    if ((context == 0) || (frame == 0) ||
+        (MiaoyueCan_ParseId(frame->id, &fields) != 0) ||
+        (context->hal_tx_nodes[fields.bus] == 0)) {
         return -1;
     }
 
-    node = (canBASE_t *)context->hal_tx_node;
+    node = (canBASE_t *)context->hal_tx_nodes[fields.bus];
     if (MiaoyueCanLink_WaitCanIf1Ready(node) != 0) {
         return -1;
     }
@@ -389,18 +401,20 @@ static int HalTransmit(void *user, const MiaoyueCanFrame *frame)
 #endif
 
 void MiaoyueCanLink_SetHalTransmit(MiaoyueCanLinkContext *context,
-                                   void *node,
+                                   void *node_a, void *node_b,
                                    uint32_t message_box)
 {
     if (context == 0) {
         return;
     }
-    context->hal_tx_node = node;
+    context->hal_tx_nodes[MIAOYUE_CAN_BUS_A] = node_a;
+    context->hal_tx_nodes[MIAOYUE_CAN_BUS_B] = node_b;
     context->hal_tx_message_box = message_box;
 #if defined(PLATFORM_TMS570)
     MiaoyueCanLink_SetTransmit(context, HalTransmit, context);
 #else
-    (void)node;
+    (void)node_a;
+    (void)node_b;
     (void)message_box;
 #endif
 }
@@ -458,10 +472,13 @@ void canMessageNotification(canBASE_t *node, uint32 messageBox)
     uint32_t raw_id;
     uint16_t id;
     uint8_t dlc;
+    uint8_t physical_bus;
 
-    if ((g_activeContext == 0) || (node == 0)) {
+    if ((g_activeContext == 0) ||
+        ((node != canREG1) && (node != canREG2))) {
         return;
     }
+    physical_bus = (node == canREG1) ? MIAOYUE_CAN_BUS_A : MIAOYUE_CAN_BUS_B;
 
     if (canGetData(node, messageBox, data) == 0U) {
         return;
@@ -469,7 +486,8 @@ void canMessageNotification(canBASE_t *node, uint32 messageBox)
 
     dlc = ReadLastDlcFromIf2(node);
     raw_id = node->IF2ARB;
-    if (MiaoyueCanLink_NormalizeReceivedArbitration(raw_id, &id) != 0) {
+    if ((MiaoyueCanLink_NormalizeReceivedArbitration(raw_id, &id) != 0) ||
+        (MiaoyueCanLink_FrameMatchesBus(id, physical_bus) == 0)) {
         return;
     }
     (void)MiaoyueCanLink_QueueFrame(g_activeContext,
