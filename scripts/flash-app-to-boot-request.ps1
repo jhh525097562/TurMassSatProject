@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('UpgradeAppBFromAppA', 'RollbackAppAFromAppB', 'TrialUnconfirmedAppB')]
+    [ValidateSet('UpgradeAppBFromAppA', 'RollbackAppAFromAppB', 'TrialUnconfirmedAppB', 'ConfirmedAppB')]
     [string]$Scenario = 'UpgradeAppBFromAppA',
 
     [string]$UniFlashRoot,
@@ -11,7 +11,13 @@ param(
 
     [uint32]$Sequence = 1,
 
-    [switch]$AppendOnly
+    [switch]$AppendOnly,
+
+    [string]$AppVersion = '0.0.0',
+
+    [uint32]$ImageSize = 0x00033FE8,
+
+    [uint32]$ImageCrc = 0x4F892E47
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,7 +47,7 @@ if (-not (Test-Path -LiteralPath $stagedConfigDir)) { New-Item -ItemType Directo
 $stagedConfig = Join-Path $stagedConfigDir 'TMS570LS3137.ccxml'
 Copy-Item -LiteralPath $configPath -Destination $stagedConfig -Force
 
-& (Join-Path $PSScriptRoot 'build-app-to-boot-request-hex.ps1') -Scenario $Scenario -RecordIndex $RecordIndex -Sequence $Sequence
+& (Join-Path $PSScriptRoot 'build-app-to-boot-request-hex.ps1') -Scenario $Scenario -RecordIndex $RecordIndex -Sequence $Sequence -AppVersion $AppVersion -ImageSize $ImageSize -ImageCrc $ImageCrc
 if (-not $?) { throw 'Request HEX build failed.' }
 
 $hex = Join-Path $projectRoot 'combined\app_to_boot_request.hex'

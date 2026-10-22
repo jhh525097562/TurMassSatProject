@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('UpgradeAppBFromAppA', 'RollbackAppAFromAppB', 'TrialUnconfirmedAppB')]
+    [ValidateSet('UpgradeAppBFromAppA', 'RollbackAppAFromAppB', 'TrialUnconfirmedAppB', 'ConfirmedAppB')]
     [string]$Scenario = 'UpgradeAppBFromAppA',
 
     [string]$Output = 'combined\app_to_boot_request.hex',
@@ -9,7 +9,11 @@ param(
 
     [uint32]$Sequence = 1,
 
-    [string]$AppVersion = '0.0.0'
+    [string]$AppVersion = '0.0.0',
+
+    [uint32]$ImageSize = 0x00033FE8,
+
+    [uint32]$ImageCrc = 0x4F892E47
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,7 +96,7 @@ if ($Scenario -eq 'UpgradeAppBFromAppA') {
     $record[$payload + 5] = 1
     $record[$payload + 6] = 1
     $record[$payload + 7] = 2  # MIAOYUE_APP_REQUEST_ROLLBACK
-} else {
+} elseif ($Scenario -eq 'TrialUnconfirmedAppB') {
     $record[$payload + 0] = 3  # MIAOYUE_UPGRADE_TRIAL
     $record[$payload + 1] = 2  # current AppB trial
     $record[$payload + 2] = 1  # confirmed AppA
@@ -101,11 +105,20 @@ if ($Scenario -eq 'UpgradeAppBFromAppA') {
     $record[$payload + 5] = 0  # trial not confirmed
     $record[$payload + 6] = 0
     $record[$payload + 7] = 1  # original upgrade request
+} else {
+    $record[$payload + 0] = 4  # MIAOYUE_UPGRADE_CONFIRMED
+    $record[$payload + 1] = 2  # current AppB
+    $record[$payload + 2] = 2  # confirmed AppB
+    $record[$payload + 3] = 0  # no pending slot
+    $record[$payload + 4] = 1  # previous AppA
+    $record[$payload + 5] = 1
+    $record[$payload + 6] = 1
+    $record[$payload + 7] = 0  # no pending request
 }
 Write-Be32 $record ($payload + 8) $appVersionValue
-Write-Be32 $record ($payload + 12) 0x00033FE8
-Write-Be32 $record ($payload + 16) 0x4F892E47
-Write-Be32 $record ($payload + 20) 0x4F892E47
+Write-Be32 $record ($payload + 12) $ImageSize
+Write-Be32 $record ($payload + 16) $ImageCrc
+Write-Be32 $record ($payload + 20) $ImageCrc
 Write-Be32 $record ($payload + 24) 0
 Write-Be32 $record ($payload + 28) 0
 $crc = Get-Crc32 $record 44

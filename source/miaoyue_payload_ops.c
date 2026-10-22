@@ -242,6 +242,10 @@ static int OpsRequestUpgrade(void *user)
     MiaoyuePayloadOpsContext *context = (MiaoyuePayloadOpsContext *)user;
 #if defined(PLATFORM_TMS570)
     MiaoyueBootRequestFlashOps flash_ops;
+
+    if (MiaoyueRs422AppUpgrade_IsActive() != 0U) {
+        return -1;
+    }
 #else
     MiaoyueAppToBoot candidate;
     uint32_t committed_sequence;

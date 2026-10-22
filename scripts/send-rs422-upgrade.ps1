@@ -2,6 +2,11 @@ param(
     [ValidateSet('MiaoyueAppA', 'MiaoyueAppB', 'MiaoyueDefault')]
     [string]$Product = 'MiaoyueAppA',
 
+    [ValidateSet('Debug', 'Release')]
+    [string]$Configuration = 'Debug',
+
+    [string]$ExpectedVersion,
+
     [string]$Port = 'COM47',
 
     [ValidateRange(1200, 4000000)]
@@ -46,6 +51,11 @@ param(
 
     [ValidateRange(0, 16777214)]
     [int]$DataFrameIndexOffset = 0,
+
+    [switch]$CorruptMetadataImageCrc,
+
+    [ValidateRange(-1, 16777215)]
+    [int]$CorruptChecksumFrameIndex = -1,
 
     [ValidateRange(0, 1000000)]
     [int]$MaxDataFrames = 0,
@@ -213,7 +223,7 @@ $objcopy = Join-Path $CgtRoot 'bin\armobjcopy.exe'
 if (-not (Test-Path -LiteralPath $objcopy)) { throw "Missing armobjcopy: $objcopy" }
 
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$outFile = Join-Path $projectRoot (Join-Path (Join-Path 'Debug' $Product) 'tms570ls3137_halcogen_base_570RAM.out')
+$outFile = Join-Path $projectRoot (Join-Path (Join-Path $Configuration $Product) 'tms570ls3137_halcogen_base_570RAM.out')
 if (-not (Test-Path -LiteralPath $outFile)) { throw "Missing app output: $outFile" }
 $hexFile = Join-Path $env:TEMP ("opencode\{0}_rs422_upload.hex" -f $Product)
 New-Item -ItemType Directory -Path (Split-Path -Parent $hexFile) -Force | Out-Null
@@ -243,14 +253,28 @@ foreach ($key in $bytesByAddress.Keys) {
 
 $entry = Read-Be32 $status 4
 $version = Read-Be32 $status 12
+if (-not [string]::IsNullOrWhiteSpace($ExpectedVersion)) {
+    if ($ExpectedVersion -notmatch '^(\d+)\.(\d+)\.(\d+)$') {
+        throw "ExpectedVersion must use Major.Minor.Patch format: $ExpectedVersion"
+    }
+    $expectedParts = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+    if (@($expectedParts | Where-Object { $_ -gt 255 }).Count -ne 0) {
+        throw "ExpectedVersion components must be in range 0..255: $ExpectedVersion"
+    }
+    $expectedWord = [uint32](($expectedParts[0] -shl 16) -bor ($expectedParts[1] -shl 8) -bor $expectedParts[2])
+    if ($version -ne $expectedWord) {
+        throw ('Image version mismatch: expected 0x{0:X8}, actual 0x{1:X8}, file={2}' -f $expectedWord, $version, $outFile)
+    }
+}
 $crc = Get-Crc32 $image
+$metadataCrc = if ($CorruptMetadataImageCrc.IsPresent) { [uint32]($crc -bxor 1) } else { $crc }
 $metadata = New-Object byte[] 20
 Write-Be32 $metadata 0 0x4D595550
 Write-Be32 $metadata 4 ([uint32]$image.Length)
-Write-Be32 $metadata 8 $crc
+Write-Be32 $metadata 8 $metadataCrc
 Write-Be32 $metadata 12 $entry
 Write-Be32 $metadata 16 $version
-Write-Host ("RS422 image ready size=0x{0:X} crc=0x{1:X8} entry=0x{2:X8} version=0x{3:X8}" -f $image.Length, $crc, $entry, $version)
+Write-Host ("RS422 image ready size=0x{0:X} crc=0x{1:X8} metadataCrc=0x{2:X8} entry=0x{3:X8} version=0x{4:X8}" -f $image.Length, $crc, $metadataCrc, $entry, $version)
 
 $portObject = New-Object System.IO.Ports.SerialPort $Port, $Baud, ([System.IO.Ports.Parity]::None), 8, ([System.IO.Ports.StopBits]::One)
 $portObject.WriteTimeout = 5000
@@ -287,6 +311,7 @@ try {
     }
     $frameIndex = [uint32]0
     $frame = New-UploadFrame $frameIndex $metadata $metadata.Length $PaddingFillByte
+    if ($CorruptChecksumFrameIndex -eq 0) { $frame[$Rs422ChecksumOffset] = $frame[$Rs422ChecksumOffset] -bxor 1 }
     Write-Host "RS422 sending metadata"
     Send-FrameRepeated $portObject $frame $FrameRepeat $RepeatDelayMs $WriteChunkSize $WriteChunkDelayMs $PulseRtsForWrite.IsPresent
     if ($MetadataOnly.IsPresent) {
@@ -307,6 +332,7 @@ try {
         [Array]::Copy($image, $offset, $payload, 0, $chunk)
         $wireFrameIndex = [uint32]($frameIndex + $DataFrameIndexOffset)
         $frame = New-UploadFrame $wireFrameIndex $payload $chunk $PaddingFillByte
+        if ($CorruptChecksumFrameIndex -eq $wireFrameIndex) { $frame[$Rs422ChecksumOffset] = $frame[$Rs422ChecksumOffset] -bxor 1 }
         $repeatCount = if ($wireFrameIndex -eq $DuplicateDataFrameIndex) { 2 } else { $FrameRepeat }
         Send-FrameRepeated $portObject $frame $repeatCount $RepeatDelayMs $WriteChunkSize $WriteChunkDelayMs ($PulseRtsForWrite.IsPresent -or $PulseRtsForDataWrite.IsPresent)
         if (($frameIndex % 32) -eq 0) {

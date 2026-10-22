@@ -6,6 +6,7 @@
 
 /* USER CODE BEGIN (1) */
 #if defined(PLATFORM_TMS570)
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,14 +56,6 @@
 #define SAT_MAIN_SCI_FLUSH_GUARD 1000000U
 
 #define DEFAULT_RATE_COUNT 1U
-#define DEFAULT_BCN_BITS 0U
-#define DEFAULT_MD_AGC 1024U
-#define DEFAULT_MAX_FRAME_COUNT 1U
-#define DEFAULT_SWEEP_MODE 0U
-#define DEFAULT_TONE_FREQ 335544U
-#define DEFAULT_TONE_GAIN 0x40U
-#define DEFAULT_ACM_CALIB_COUNT 1U
-#define DEFAULT_ACM_SNR_THRESHOLD 28U
 
 extern const uint32_t g_appStatus[8];
 
@@ -823,6 +816,7 @@ static int SatMainReadLine(char *line, uint32 capacity)
 
 static int SatMainParseU32(const char *text, uint32 *value)
 {
+    const char *cursor = text;
     char *end;
     unsigned long parsed;
 
@@ -830,7 +824,21 @@ static int SatMainParseU32(const char *text, uint32 *value)
     {
         return -1;
     }
-    parsed = strtoul(text, &end, 0);
+    while ((*cursor == ' ') || (*cursor == '\t'))
+    {
+        cursor++;
+    }
+    if ((*cursor == '-') || (*cursor == '\0'))
+    {
+        return -1;
+    }
+    errno = 0;
+    parsed = strtoul(cursor, &end, 0);
+    if ((end == cursor) || (errno == ERANGE) ||
+        (parsed > 0xFFFFFFFFUL))
+    {
+        return -1;
+    }
     while ((*end == ' ') || (*end == '\t'))
     {
         end++;
@@ -1829,7 +1837,16 @@ static int SatMainHandleCommand(char *line)
             SatMainLog("ERROR SETPARAM needs 14 values\r\n");
             return -1;
         }
-        (void)memset(&params, 0, sizeof(params));
+        if ((values[0] > 255U) || (values[1] > 1023U) ||
+            (values[3] > 1023U) || (values[5] > 1023U) ||
+            (values[7] > 1023U) || (values[10] > 255U) ||
+            (values[11] > 255U) || (values[12] > 255U) ||
+            (values[13] > 255U))
+        {
+            SatMainLog("ERROR SETPARAM value out of range\r\n");
+            return -1;
+        }
+        SatPayloadApp_GetConfiguredParams(&params);
         params.rateCount = DEFAULT_RATE_COUNT;
         params.rates[0].rateMode = (uint8_t)values[0];
         params.rates[0].slots[0].byteLen = (uint16_t)values[1];
@@ -1845,17 +1862,7 @@ static int SatMainHandleCommand(char *line)
         params.txGain = (uint8_t)values[11];
         params.antennaMask = (uint8_t)values[12];
         params.rfMask = (uint8_t)values[13];
-        params.bcnBits = DEFAULT_BCN_BITS;
         params.txBcnAntennaMask = params.antennaMask;
-        params.mdAgc = DEFAULT_MD_AGC;
-        params.maxFrameCount = DEFAULT_MAX_FRAME_COUNT;
-        params.sweepStartFreqHz = params.centerFreqHz;
-        params.sweepEndFreqHz = params.centerFreqHz;
-        params.sweepMode = DEFAULT_SWEEP_MODE;
-        params.toneFreq = DEFAULT_TONE_FREQ;
-        params.toneGain = DEFAULT_TONE_GAIN;
-        params.acmCalibCount = DEFAULT_ACM_CALIB_COUNT;
-        params.acmSnrThreshold = DEFAULT_ACM_SNR_THRESHOLD;
         result = SatPayloadApp_SetWorkParams(&params);
         if (result == SAT_PAYLOAD_OK)
         {

@@ -20,6 +20,7 @@ static uint32_t g_observedErrorEpoch;
 static uint32_t g_timeoutReceived;
 static uint32_t g_timeoutLastProgressMs;
 static uint8_t g_timeoutArmed;
+static uint8_t g_timeoutUpgradeActive;
 
 void MiaoyueRs422Updater_Reset(void)
 {
@@ -30,6 +31,7 @@ void MiaoyueRs422Updater_Reset(void)
     g_timeoutReceived = 0U;
     g_timeoutLastProgressMs = 0U;
     g_timeoutArmed = 0U;
+    g_timeoutUpgradeActive = 0U;
     g_miaoyueRs422UpdaterReceivingImage = 0U;
     g_miaoyueRs422UpdaterReceivedBytes = 0U;
 }
@@ -37,12 +39,14 @@ void MiaoyueRs422Updater_Reset(void)
 int MiaoyueRs422Updater_CheckReceiveTimeout(uint32_t now_ms,
                                             uint32_t timeout_ms)
 {
-    if ((g_upgradeActive == 0U) || (timeout_ms == 0U)) {
+    if (timeout_ms == 0U) {
         g_timeoutArmed = 0U;
         return 0;
     }
     if ((g_timeoutArmed == 0U) ||
+        (g_upgradeActive != g_timeoutUpgradeActive) ||
         (g_upgrade.received != g_timeoutReceived)) {
+        g_timeoutUpgradeActive = g_upgradeActive;
         g_timeoutReceived = g_upgrade.received;
         g_timeoutLastProgressMs = now_ms;
         g_timeoutArmed = 1U;

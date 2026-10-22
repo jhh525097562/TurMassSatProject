@@ -47,11 +47,15 @@ static int SetU8Action(MiaoyueAdpAction *action, MiaoyueAdpActionType type,
 static int CallSetWorkParams(MiaoyueAdpContext *context,
                              const MiaoyueAdpOps *ops)
 {
+    int result;
+
     if (ops->set_work_params == 0) {
+        memset(&context->pending_params, 0, sizeof(context->pending_params));
         return MIAOYUE_ADP_ERR_UNSUPPORTED;
     }
-    return (ops->set_work_params(ops->user, &context->pending_params) == 0) ?
-           MIAOYUE_ADP_OK : MIAOYUE_ADP_ERR_BACKEND;
+    result = ops->set_work_params(ops->user, &context->pending_params);
+    memset(&context->pending_params, 0, sizeof(context->pending_params));
+    return (result == 0) ? MIAOYUE_ADP_OK : MIAOYUE_ADP_ERR_BACKEND;
 }
 
 static int CallVoidResult(int (*callback)(void *user), void *user)
@@ -139,10 +143,7 @@ int MiaoyueAdp_TranslateCommand(const MiaoyueTtsCommand *command,
             return SetU8Action(action, MIAOYUE_ADP_ACTION_DATA_TRANSFER, p[0]);
 
         case 0x0AU:
-            action->type = MIAOYUE_ADP_ACTION_WRITE_REG;
-            action->value.write_reg.address = ReadLe16(p);
-            action->value.write_reg.value = ReadLe32(&p[2]);
-            return MIAOYUE_ADP_OK;
+            return MIAOYUE_ADP_ERR_UNSUPPORTED;
 
         case 0x0BU:
             action->type = MIAOYUE_ADP_ACTION_READ_REG;
@@ -151,13 +152,10 @@ int MiaoyueAdp_TranslateCommand(const MiaoyueTtsCommand *command,
             return MIAOYUE_ADP_OK;
 
         case 0x0CU:
-            action->type = MIAOYUE_ADP_ACTION_ROLLBACK;
-            return MIAOYUE_ADP_OK;
+            return MIAOYUE_ADP_ERR_UNSUPPORTED;
 
         case 0x0DU:
-            action->type = MIAOYUE_ADP_ACTION_SET_UTC;
-            action->value.utc_seconds = ReadLe32(p);
-            return MIAOYUE_ADP_OK;
+            return MIAOYUE_ADP_ERR_UNSUPPORTED;
 
         case 0x0EU:
             if ((p[0] == 0U) || (p[0] > 8U)) {
