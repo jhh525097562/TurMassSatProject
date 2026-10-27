@@ -102,7 +102,7 @@ void _c_int00(void);
 void _c_int00(void)
 {    
 /* USER CODE BEGIN (5) */
-    uint32 tk8710ResetCauseAtEntry = SYS_EXCEPTION;
+    uint32 tk8710ResetCauseAtEntry;
 /* USER CODE END */
 
     /* Initialize Core Registers to avoid CCM Error */
@@ -115,6 +115,8 @@ void _c_int00(void)
     _coreInitStackPointer_();
 
 /* USER CODE BEGIN (7) */
+    /* Core initialization clears registers, so capture this value afterward. */
+    tk8710ResetCauseAtEntry = SYS_EXCEPTION;
 /* USER CODE END */
 
     /* Work Around for Errata DEVICE#140: ( Only on Rev A silicon) 
