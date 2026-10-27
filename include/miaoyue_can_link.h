@@ -50,11 +50,15 @@ typedef struct {
     uint16_t last_id;
     uint8_t last_dlc;
     int32_t last_result;
+    uint8_t defer_control;
+    uint8_t queue_acknowledged[MIAOYUE_CAN_LINK_QUEUE_CAPACITY];
 } MiaoyueCanLinkContext;
 
 void MiaoyueCanLink_Init(MiaoyueCanLinkContext *context,
                          MiaoyueRuntimeContext *runtime,
                          const MiaoyueAdpOps *ops);
+/* Main-loop cooperative service: acknowledge/queue control without reentry. */
+void MiaoyueCanLink_DeferControl(MiaoyueCanLinkContext *context, uint8_t defer);
 int MiaoyueCanLink_AcceptFrame(MiaoyueCanLinkContext *context,
                                uint16_t id,
                                uint8_t dlc,

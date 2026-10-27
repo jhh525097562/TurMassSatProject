@@ -71,8 +71,10 @@ static int OpsSetWorkParams(void *user, const MiaoyueAdpRuntimeParams *params)
 
     candidate = context->params;
     if (context->backend->get_work_params != 0) {
-        (void)context->backend->get_work_params(context->backend_user,
-                                                &candidate);
+        if (context->backend->get_work_params(context->backend_user,
+                                              &candidate) != 0) {
+            return -1;
+        }
     }
 
     if (params->rate_valid != 0U) {
@@ -92,6 +94,12 @@ static int OpsSetWorkParams(void *user, const MiaoyueAdpRuntimeParams *params)
     }
 
     if (context->backend->set_work_params(context->backend_user, &candidate) != 0) {
+        /* A failed read may partially fill its output; only publish success. */
+        if ((context->backend->get_work_params != 0) &&
+            (context->backend->get_work_params(context->backend_user,
+                                               &candidate) == 0)) {
+            context->params = candidate;
+        }
         return -1;
     }
     context->params = candidate;
@@ -108,13 +116,14 @@ static int OpsStartDataTransfer(void *user)
     return context->backend->start_data_transfer(context->backend_user);
 }
 
-static void OpsStopDataTransfer(void *user)
+static int OpsStopDataTransfer(void *user)
 {
     MiaoyuePayloadOpsContext *context = (MiaoyuePayloadOpsContext *)user;
     if ((context != 0) && (context->backend != 0) &&
         (context->backend->stop_data_transfer != 0)) {
-        context->backend->stop_data_transfer(context->backend_user);
+        return context->backend->stop_data_transfer(context->backend_user);
     }
+    return -1;
 }
 
 static void OpsSetUtcSeconds(void *user, uint32_t utc_seconds)
@@ -662,10 +671,10 @@ static int TargetStartDataTransfer(void *user)
     return DataTransfer_StartTransmit();
 }
 
-static void TargetStopDataTransfer(void *user)
+static int TargetStopDataTransfer(void *user)
 {
     (void)user;
-    DataTransfer_StopTransmit();
+    return DataTransfer_StopTransmit();
 }
 
 static void TargetSetUtcSeconds(void *user, uint32_t utc_seconds)
@@ -715,7 +724,7 @@ static int TargetRequestUpgrade(void *user)
     if ((context == 0) || (context->boot_report_valid == 0U)) {
         return -1;
     }
-    DataTransfer_StopTransmit();
+    if (DataTransfer_StopTransmit() != 0) return -1;
     return MiaoyueRs422AppUpgrade_Start(
         (MiaoyueSlotId)context->boot_report.boot_target,
         &context->boot_request_sequence);

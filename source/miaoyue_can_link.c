@@ -26,6 +26,11 @@ static const uint32_t s_miaoyueCanByteOrder[8U] = {3U, 2U, 1U, 0U, 7U, 6U, 5U, 4
 
 static MiaoyueCanLinkContext *g_activeContext;
 
+void MiaoyueCanLink_DeferControl(MiaoyueCanLinkContext *context, uint8_t defer)
+{
+    if (context != 0) context->defer_control = defer;
+}
+
 uint16_t MiaoyueCanLink_NormalizeStandardId(uint32_t arbitration_id)
 {
     if ((arbitration_id & 0x1FFC0000UL) != 0UL) {
@@ -210,6 +215,11 @@ int MiaoyueCanLink_AcceptFrame(MiaoyueCanLinkContext *context,
         (command.command == 0x0FU)) {
         goto invalid;
     }
+    if (context->defer_control != 0U &&
+        context->queue_count >= MIAOYUE_CAN_LINK_QUEUE_CAPACITY) {
+        context->queue_overflow_count++;
+        goto invalid;
+    }
     (void)memset(&reply, 0, sizeof(reply));
     reply.id = MiaoyueCan_BuildId(MIAOYUE_CAN_OWNER_SLAVE,
                                   MIAOYUE_CAN_TYPE_CONTROL,
@@ -228,6 +238,15 @@ int MiaoyueCanLink_AcceptFrame(MiaoyueCanLinkContext *context,
     }
     context->tx_count++;
     context->last_valid_bus = fields.bus;
+
+    if (context->defer_control != 0U) {
+        uint8_t queued_at = context->queue_tail;
+        result = MiaoyueCanLink_QueueFrame(context, id, dlc, data);
+        if (result == MIAOYUE_CAN_LINK_PENDING) {
+            context->queue_acknowledged[queued_at] = 1U;
+        }
+        return result;
+    }
 
     result = MiaoyueRuntime_ProcessCanFrame(context->runtime, context->ops, &frame);
     if (result == MIAOYUE_RUNTIME_EXECUTED) {
@@ -282,6 +301,7 @@ int MiaoyueCanLink_QueueFrame(MiaoyueCanLinkContext *context,
     }
 
     frame = &context->queue[context->queue_tail];
+    context->queue_acknowledged[context->queue_tail] = 0U;
     (void)memset(frame, 0, sizeof(*frame));
     frame->id = id;
     frame->dlc = dlc;
@@ -295,17 +315,27 @@ int MiaoyueCanLink_QueueFrame(MiaoyueCanLinkContext *context,
 int MiaoyueCanLink_ProcessQueued(MiaoyueCanLinkContext *context)
 {
     MiaoyueCanFrame frame;
+    uint8_t acknowledged;
+    uint32_t processed = 0U;
     int result = MIAOYUE_CAN_LINK_PENDING;
 
     if (context == 0) {
         return MIAOYUE_CAN_LINK_ERROR;
     }
+    if (context->defer_control != 0U) return MIAOYUE_CAN_LINK_PENDING;
 
-    while (context->queue_count != 0U) {
+    while (context->queue_count != 0U && processed++ < MIAOYUE_CAN_LINK_QUEUE_CAPACITY) {
         frame = context->queue[context->queue_head];
+        acknowledged = context->queue_acknowledged[context->queue_head];
+        context->queue_acknowledged[context->queue_head] = 0U;
         context->queue_head = (uint8_t)((context->queue_head + 1U) % MIAOYUE_CAN_LINK_QUEUE_CAPACITY);
         context->queue_count--;
-        result = MiaoyueCanLink_AcceptFrame(context, frame.id, frame.dlc, frame.data);
+        if (acknowledged != 0U) {
+            result = MiaoyueRuntime_ProcessCanFrame(context->runtime, context->ops, &frame);
+            context->last_result = result;
+        } else {
+            result = MiaoyueCanLink_AcceptFrame(context, frame.id, frame.dlc, frame.data);
+        }
     }
     return result;
 }

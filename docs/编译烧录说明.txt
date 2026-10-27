@@ -1,22 +1,48 @@
-以下命令在工程根目录执行。每次构建组合镜像后立即烧录；下一次构建会覆盖 combined\tms570_boot_app_flash.hex。
-默认使用 Necessary，仅擦除本次镜像涉及的区域，保留其他应用槽位。版本号仅为示例，按实际发布版本修改。
+以下命令在载荷Y工程根目录执行。当前控制接口为CAN A/B和RS422。
+本次版本示例为1.0.20，参数格式V4。Bootloader和OTA要求应用至少1.0.14。
+首次部署先备份代码Flash和Bank7，先写三个兼容应用，最后更新Bootloader。
 
-powershell -ExecutionPolicy Bypass -File "scripts\build-bootloader.ps1"
-powershell -ExecutionPolicy Bypass -File "scripts\build-tms570.ps1" -Product MiaoyueAppA -AppVersion 1.0.1
-powershell -ExecutionPolicy Bypass -File "scripts\build-combined-image.ps1" -Product MiaoyueAppA
-powershell -ExecutionPolicy Bypass -File "scripts\flash-tms570.ps1" -Image Combined -Erase Necessary
+1. 构建
+powershell -ExecutionPolicy Bypass -File scripts/build-bootloader.ps1
+powershell -ExecutionPolicy Bypass -File scripts/build-tms570.ps1 -Configuration Release -Product MiaoyueAppA -AppVersion 1.0.20
+powershell -ExecutionPolicy Bypass -File scripts/build-tms570.ps1 -Configuration Release -Product MiaoyueAppB -AppVersion 1.0.20
+powershell -ExecutionPolicy Bypass -File scripts/build-tms570.ps1 -Configuration Release -Product MiaoyueDefault -AppVersion 1.0.20
 
-powershell -ExecutionPolicy Bypass -File "scripts\build-tms570.ps1" -Product MiaoyueAppB -AppVersion 1.0.2
-powershell -ExecutionPolicy Bypass -File "scripts\build-combined-image.ps1" -Product MiaoyueAppB
-powershell -ExecutionPolicy Bypass -File "scripts\flash-tms570.ps1" -Image Combined -Erase Necessary
+2. 首次部署存储功能（已备份后执行）
+powershell -ExecutionPolicy Bypass -File scripts/flash-tms570.ps1 -Image App -Product MiaoyueAppA -Configuration Release -Erase Necessary
+powershell -ExecutionPolicy Bypass -File scripts/flash-tms570.ps1 -Image App -Product MiaoyueAppB -Configuration Release -Erase Necessary
+powershell -ExecutionPolicy Bypass -File scripts/flash-tms570.ps1 -Image App -Product MiaoyueDefault -Configuration Release -Erase Necessary
+powershell -ExecutionPolicy Bypass -File scripts/flash-tms570.ps1 -Image Boot -Erase Necessary
 
-powershell -ExecutionPolicy Bypass -File "scripts\build-tms570.ps1" -Product MiaoyueDefault -AppVersion 1.0.0
-powershell -ExecutionPolicy Bypass -File "scripts\build-combined-image.ps1" -Product MiaoyueDefault
-powershell -ExecutionPolicy Bypass -File "scripts\flash-tms570.ps1" -Image Combined -Erase Necessary
+复位运行，检查AT+VER、AT+STATE、AT+PARAMSTORE和接口通信。
+空参数区启动不写默认值。V1/V2/V3首次显式保存时迁移V4；已迁移板卡不可回刷不兼容旧应用。
 
-只有在确认需要清空整片 Flash 且已备份原有程序和 Bank7 数据时，才将第一次烧录改为 -Erase Entire；后两次仍须使用 -Erase Necessary，否则会擦掉先前烧录的应用槽位。
+3. 日常只更新AppB
+powershell -ExecutionPolicy Bypass -File scripts/build-tms570.ps1 -Configuration Release -Product MiaoyueAppB -AppVersion 1.0.20
+powershell -ExecutionPolicy Bypass -File scripts/flash-tms570.ps1 -Image App -Product MiaoyueAppB -Configuration Release -Erase Necessary
 
-名字	         含义	             Flash 槽位
-MiaoyueAppA	     AppA 主应用槽	     0x00020000 起
-MiaoyueAppB	     AppB 备份/升级槽	 0x00100000 起
-MiaoyueDefault	 默认/兜底应用槽	 0x001E0000 起
+-Image App默认Release/MiaoyueAppB；明确Configuration/Product可避免选错文件。
+App文件：Release/<Product>/tms570ls3137_halcogen_base_570RAM.hex。
+Boot文件：bootloader/Debug/tms570ls3137_bootloader.out。
+Combined由build-combined-image.ps1生成，含Boot及指定产品，会被下一次生成覆盖。
+不要把旧combined目录产物当作本次验证镜像。
+Entire会清除其他镜像及Bank7，不能用于保留参数更新；App脚本已拒绝该选项。
+
+4. 主机测试
+powershell -ExecutionPolicy Bypass -File tools/run_param_store_tests.ps1
+powershell -ExecutionPolicy Bypass -File tools/run_phase1_host_tests.ps1
+
+5. 台架工具
+CAN两只JTool同时连接时，先固定CAN A设备：
+$env:MIAOYUE_CAN_SERIAL='206B358B3543'
+序列号以现场设备为准；未设置时沿用界面选择或首个枚举设备。
+当前AT=COM47，RS422=COM43，均921600；CAN=500kbps。
+tools/test_param_store_board.ps1修改测试参数并恢复基线，只在已备份测试板执行。
+
+产品             Flash槽位
+MiaoyueAppA       0x00020000起
+MiaoyueAppB       0x00100000起
+MiaoyueDefault    0x001E0000起
+
+参数A：Bank7 Sector2 0xF0208000；参数B：Sector3 0xF020C000，各16KB。
+App主栈8KB，异常栈共0x500；三套链接脚本与source/sys_core.asm同步维护。

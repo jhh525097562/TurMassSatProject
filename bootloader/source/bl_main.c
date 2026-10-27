@@ -226,6 +226,10 @@ void main(void)
                                                               (const uint32_t *)MIAOYUE_DEFAULT_APP_BASE,
                                                               8U,
                                                               (const uint8_t *)MIAOYUE_DEFAULT_APP_BASE);
+    /* Never boot a V3-only image after introducing the V4 parameter layout. */
+    appABootable = appABootable && (((const uint32_t *)MIAOYUE_APP_A_BASE)[3] >= MIAOYUE_PARAM_MIN_APP_VERSION);
+    appBBootable = appBBootable && (((const uint32_t *)MIAOYUE_APP_B_BASE)[3] >= MIAOYUE_PARAM_MIN_APP_VERSION);
+    defaultBootable = defaultBootable && (((const uint32_t *)MIAOYUE_DEFAULT_APP_BASE)[3] >= MIAOYUE_PARAM_MIN_APP_VERSION);
     (void)MiaoyueBootDecision_SelectWithAvailability(&appToBoot,
                                                      appToBootValid,
                                                      appABootable,

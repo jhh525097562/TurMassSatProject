@@ -1,3 +1,4 @@
+#include "flash_txn.h"
 /*****************************************************************************
  *
  * bl_flash.c     : The file holds the main control loop of the boot loader.
@@ -139,133 +140,35 @@ BLInternalFlashStartAddrCheck(uint32_t ulAddr, uint32_t ulImgSize)
 }
 
 /* Initialize the flash bank and activate the sectors */
-uint32_t Fapi_Init(uint32_t ucStartBank, uint32_t ucEndBank)
+uint32_t Fapi_Init(uint32_t first,uint32_t last)
+{ (void)first; (void)last; return FlashTxn_Init() ? 1U : 0U; }
+
+uint32_t Fapi_BlockErase(uint32_t address,uint32_t size)
 {
-    uint32_t i;
-
-    /*SYS_CLK_FREQ is defined in bl_config.h */
-    if ((Fapi_initializeFlashBanks((uint32_t)SYS_CLK_FREQ)) == Fapi_Status_Success){
-        for (i = ucStartBank; i < ( ucEndBank + 1); i++){
-            (void)Fapi_setActiveFlashBank((Fapi_FlashBankType)i);
-            (void)Fapi_enableMainBankSectors(0xFFFF);                    /* used for API 2.01*/
-            while( FAPI_CHECK_FSM_READY_BUSY != Fapi_Status_FsmReady );
-            while( FAPI_GET_FSM_STATUS != Fapi_Status_Success ); /* don't have to include this one*/
-        }
-        g_ulBankInitialized = 1;
-
-    }else {
-         return (1);
+    FlashTicket ticket; uint32_t done; int result=0;
+    if(!size || (size&0x1FFFFU) || (address&0x1FFFFU) ||
+       FlashTxn_Begin(FLASH_OWNER_IMAGE,&ticket)) return 1U;
+    for(done=0;done<size;done+=0x20000) {
+        if(FlashTxn_Erase(&ticket,address+done)) { result=-1; break; }
     }
-    return (0); //success
+    if(FlashTxn_End(&ticket)) result=-1;
+    return result ? 1U : 0U;
 }
-
-/* ulAddr must be starting address of one flash sector*/
-uint32_t Fapi_BlockErase(uint32_t ulAddr, uint32_t Size)
+uint32_t Fapi_BlockProgram(uint32_t address,uint32_t data,uint32_t size)
 {
-	uint8_t  i=0, ucStartSector, ucEndSector;
-    uint32_t EndAddr, status;
-
-	EndAddr = ulAddr + Size;
-	for (i = 0; i < NUMBEROFSECTORS; i++){
-		if (ulAddr < (uint32_t)(flash_sector[i].start))
-		{
-			g_ucStartBank     = flash_sector[i-1].bankNumber;
-		    ucStartSector   = i-1;
-		    break;
-		}
-	}
-
-	for (i = ucStartSector; i < NUMBEROFSECTORS; i++){
-		if (EndAddr <= (((uint32_t)flash_sector[i].start) + flash_sector[i].length))
-		{
-			g_ucEndBank   = flash_sector[i].bankNumber;
-			ucEndSector = i;
-		    break;
-		}
-	}
-
-    status = Fapi_Init(g_ucStartBank, g_ucEndBank);
-
-    for (i=ucStartSector; i<(ucEndSector+1); i++){
-		Fapi_issueAsyncCommandWithAddress(Fapi_EraseSector, flash_sector[i].start);
-    	while( FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy );
-    	while(FAPI_GET_FSM_STATUS != Fapi_Status_Success);
+    FlashTicket ticket; uint32_t done=0,n; int result=0;
+    if(!size || (size&7U) || (address&7U) ||
+       FlashTxn_Begin(FLASH_OWNER_IMAGE,&ticket)) return 1U;
+    while(done<size) {
+        n=16U-((address+done)&15U); if(n>size-done) n=size-done;
+        if(FlashTxn_Program(&ticket,address+done,(const uint8_t *)(data+done),n)) { result=-1; break; }
+        done+=n;
     }
-
-#if defined (RM57) || defined (TMS570LC43)
-    status =  0;
-#else
-    status =  Flash_Erase_Check((uint32_t)ulAddr, Size);
-#endif
-
-	return (status);
+    if(FlashTxn_End(&ticket)) result=-1;
+    return result ? 1U : 0U;
 }
-
-//Bank here is not used. We calculate the bank in the function based on the Flash-Start-addr
-uint32_t Fapi_BlockProgram(uint32_t Flash_Address, uint32_t Data_Address, uint32_t SizeInBytes)
-{
-	register uint32_t src = Data_Address;
-	register uint32_t dst = Flash_Address;
-	uint32_t bytes;
-
-	if (SizeInBytes < 16)
-		bytes = SizeInBytes;
-	else
-		bytes = 16;
-
-    /* The flash bank has been initialized in flash erase function */
-    if (g_ulBankInitialized |= 1 ){
-        Fapi_Init(g_ucStartBank, g_ucEndBank);
-    }
-
-    while( SizeInBytes > 0)
-	{
-		Fapi_issueProgrammingCommand((uint32_t *)dst,
-									 (uint8_t *)src,
-									 (uint32_t) bytes,
-									 0,
-									 0,
-									 Fapi_AutoEccGeneration);
-
- 		while( FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy );
-        while(FAPI_GET_FSM_STATUS != Fapi_Status_Success);
-
-		src += bytes;
-		dst += bytes;
-		SizeInBytes -= bytes;
-        if ( SizeInBytes < 32){
-           bytes = SizeInBytes;
-        }
-    }
-	return (0);
-}
-
-
-uint32_t Fapi_UpdateStatusProgram(uint32_t Flash_Start_Address, uint32_t Data_Start_Address, uint32_t Size_In_Bytes)
-{
-	register uint32_t src = Data_Start_Address;
-	register uint32_t dst = Flash_Start_Address;
-	unsigned int bytes;
-
-	if (Size_In_Bytes < 16)
-		bytes = Size_In_Bytes;
-	else
-		bytes = 16;
-
-	Fapi_issueProgrammingCommand((uint32_t *)dst,
-									 (uint8_t *)src,
-									 (uint32_t) bytes,
-									 0,
-									 0,
-									 Fapi_AutoEccGeneration);
-
- 	while( Fapi_checkFsmForReady() == Fapi_Status_FsmBusy );
-    while(FAPI_GET_FSM_STATUS != Fapi_Status_Success);
-
-	return (0);
-}
-
-
+uint32_t Fapi_UpdateStatusProgram(uint32_t address,uint32_t data,uint32_t size)
+{ return Fapi_BlockProgram(address,data,size); }
 
 uint32_t Flash_Program_Check(uint32_t Program_Start_Address, uint32_t Source_Start_Address, uint32_t No_Of_Bytes)
 {

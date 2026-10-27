@@ -96,7 +96,7 @@ typedef struct {
     int (*set_work_params)(void *user,
                            const MiaoyueAdpRuntimeParams *params);
     int (*start_data_transfer)(void *user);
-    void (*stop_data_transfer)(void *user);
+    int (*stop_data_transfer)(void *user);
     void (*set_utc_seconds)(void *user, uint32_t utc_seconds);
     int (*set_rf_tx_dc)(void *user, uint8_t antenna,
                         int16_t i_dc, int16_t q_dc);

@@ -7,6 +7,12 @@ param(
 
     [switch]$VerifyOnly,
 
+    [ValidateSet('Debug','Release')]
+    [string]$Configuration = 'Release',
+
+    [ValidateSet('MiaoyueAppA','MiaoyueAppB','MiaoyueDefault')]
+    [string]$Product = 'MiaoyueAppB',
+
     [string]$UniFlashRoot,
 
     [string]$Config
@@ -67,7 +73,7 @@ if ($Config -match '[()]') {
 $imagePath = switch ($Image) {
     'Combined' { Join-Path $projectRoot 'combined\tms570_boot_app_flash.hex' }
     'Boot' { Join-Path $projectRoot 'bootloader\Debug\tms570ls3137_bootloader.out' }
-    'App' { Join-Path $projectRoot 'Debug\tms570ls3137_halcogen_base_570RAM.out' }
+    'App' { Join-Path $projectRoot "$Configuration\$Product\tms570ls3137_halcogen_base_570RAM.hex" }
 }
 
 Write-Host "Project: $projectRoot"
@@ -91,7 +97,7 @@ if (-not (Test-Path -LiteralPath $imagePath)) {
 }
 
 if ($Image -eq 'App') {
-    Write-Host 'Warning: app-only flashing can erase bootloader if flash erase settings are wrong. Combined flashing is recommended.'
+    if ($Erase -ne 'Necessary') { throw 'App updates require -Erase Necessary to preserve other slots and Bank7 parameters.' }
 }
 
 Write-Host "Image: $imagePath"

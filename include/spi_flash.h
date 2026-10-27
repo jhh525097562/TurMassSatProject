@@ -9,6 +9,8 @@ extern "C"
 #endif
 
     int SpiFlash_Init(void);
+    /* Callback must not access SPI Flash or execute queued control commands. */
+    void SpiFlash_SetServiceCallback(void (*callback)(void));
     int SpiFlash_ReadJedecId(uint8_t id[3]);
     int SpiFlash_ReadStatusRegisters(uint8_t *sr1, uint8_t *sr2);
     int SpiFlash_Read(uint32_t address, uint8_t *data, uint32_t length);

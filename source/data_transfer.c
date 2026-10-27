@@ -919,8 +919,7 @@ int DataTransfer_AppendAlphabetPattern64K(uint8_t type)
 int DataTransfer_ClearPending(void)
 {
     DataTransferEnsureInitialized();
-    if ((g_dataTransfer.transmitActive != 0U) &&
-        (FpgaParamStore_SaveDataTransferEnabled(0U) != 0))
+    if (DataTransfer_StopTransmit() != 0)
     {
         g_dataTransfer.flashLastError = DATA_TRANSFER_STATE_STORE_ERROR;
         return -1;
@@ -1095,37 +1094,28 @@ int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk)
 
 int DataTransfer_StartTransmit(void)
 {
-    uint8_t wasActive;
-
+    int result;
     DataTransferEnsureInitialized();
-    wasActive = g_dataTransfer.transmitActive;
-    g_dataTransfer.transmitActive = 1U;
-    if ((wasActive == 0U) &&
-        (FpgaParamStore_SaveDataTransferEnabled(1U) != 0))
-    {
-        g_dataTransfer.transmitActive = 0U;
-        g_dataTransfer.flashLastError = DATA_TRANSFER_STATE_STORE_ERROR;
-        return -1;
+    result=FpgaParamStore_SaveDataTransferEnabled(1U);
+    if(FpgaParamStore_ResultHasSnapshot(result)) {
+        g_dataTransfer.transmitActive=1U;
+        DataTransferLoadTransmitWindow(1U);
     }
-    DataTransferLoadTransmitWindow(1U);
-    return 0;
+    if(result) g_dataTransfer.flashLastError=DATA_TRANSFER_STATE_STORE_ERROR;
+    return result ? -1 : 0;
 }
 
-void DataTransfer_StopTransmit(void)
+int DataTransfer_StopTransmit(void)
 {
-    uint8_t wasActive;
-
+    int result;
     DataTransferEnsureInitialized();
-    wasActive = g_dataTransfer.transmitActive;
-    g_dataTransfer.transmitActive = 0U;
-    if ((wasActive != 0U) &&
-        (FpgaParamStore_SaveDataTransferEnabled(0U) != 0))
-    {
-        g_dataTransfer.transmitActive = 1U;
-        g_dataTransfer.flashLastError = DATA_TRANSFER_STATE_STORE_ERROR;
-        return;
+    result=FpgaParamStore_SaveDataTransferEnabled(0U);
+    if(FpgaParamStore_ResultHasSnapshot(result)) {
+        g_dataTransfer.transmitActive=0U;
+        g_dataTransfer.txHadError=0U;
     }
-    g_dataTransfer.txHadError = 0U;
+    if(result) g_dataTransfer.flashLastError=DATA_TRANSFER_STATE_STORE_ERROR;
+    return result ? -1 : 0;
 }
 
 void DataTransfer_SetUtcSeconds(uint32_t utcSeconds)

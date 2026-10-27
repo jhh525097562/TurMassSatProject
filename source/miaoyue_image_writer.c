@@ -8,7 +8,7 @@
 
 #if defined(PLATFORM_TMS570)
 #include "external_watchdog.h"
-#include "F021.h"
+#include "flash_txn.h"
 #include "sys_core.h"
 #include "system.h"
 #endif
@@ -24,148 +24,38 @@ volatile int32_t g_miaoyueImageWriterStatus;
 static MiaoyueImageWriterServiceCallback g_serviceCallback;
 
 #if defined(PLATFORM_TMS570)
-#pragma CODE_SECTION(F021Init, ".flashAPI")
-#pragma CODE_SECTION(F021Erase, ".flashAPI")
-#pragma CODE_SECTION(F021Program, ".flashAPI")
-
-static Fapi_FlashBankType BankForAddress(uint32_t address)
+static int F021Erase(void *user,uint32_t address,uint32_t length)
 {
-    return (address >= 0x00180000UL) ? Fapi_FlashBank1 : Fapi_FlashBank0;
-}
-
-static int F021Init(uint32_t address)
-{
-    if (Fapi_initializeFlashBanks((uint32_t)(HCLK_FREQ + 0.999999F)) != Fapi_Status_Success) {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-    }
-    if (Fapi_setActiveFlashBank(BankForAddress(address)) != Fapi_Status_Success) {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-    }
-    if (Fapi_enableMainBankSectors(0xFFFFU) != Fapi_Status_Success) {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-    }
-    return 0;
-}
-
-static int F021Erase(void *user, uint32_t address, uint32_t length)
-{
-    uint32_t erase_address = address;
-    uint32_t end_address = address + length;
-    int result = -1;
-
+    FlashTicket ticket; uint32_t done=0; int result=0;
     (void)user;
-    g_miaoyueImageWriterStage = 1U;
-    g_miaoyueImageWriterAddress = address;
-    g_miaoyueImageWriterLength = length;
-    _disable_interrupt_();
-    if (length == 0U) {
-        g_miaoyueImageWriterStatus = -1;
-        goto out;
+    if(!length || (address&0x1FFFFU) || (length&0x1FFFFU) ||
+       FlashTxn_Begin(FLASH_OWNER_IMAGE,&ticket)) return -1;
+    while(done<length) {
+        if(FlashTxn_Erase(&ticket,address+done)) { result=-1; break; }
+        done+=MIAOYUE_PROGRAM_FLASH_SECTOR_SIZE;
+        ExternalWatchdog_Process(0);
+        if(g_serviceCallback) g_serviceCallback();
     }
-
-    while (erase_address < end_address) {
-        if (F021Init(erase_address) != 0) {
-            g_miaoyueImageWriterStatus = -1;
-            goto out;
-        }
-        if (Fapi_issueAsyncCommandWithAddress(Fapi_EraseSector,
-                                               (uint32_t *)erase_address) != Fapi_Status_Success) {
-            g_miaoyueImageWriterStatus = -2;
-            goto out;
-        }
-        while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-        }
-        if (FAPI_GET_FSM_STATUS != Fapi_Status_Success) {
-            g_miaoyueImageWriterStatus = -3;
-            goto out;
-        }
-        _enable_interrupt_();
-        ExternalWatchdog_Process(0U);
-        if (g_serviceCallback != 0) {
-            g_serviceCallback();
-        }
-        _disable_interrupt_();
-        erase_address += MIAOYUE_PROGRAM_FLASH_SECTOR_SIZE;
-    }
-    g_miaoyueImageWriterStatus = 0;
-    result = 0;
-
-out:
-    _enable_interrupt_();
+    if(FlashTxn_End(&ticket)) result=-1;
     return result;
 }
-
-static int F021Program(void *user, uint32_t address, const uint8_t *data, uint32_t length)
+static int F021Program(void *user,uint32_t address,const uint8_t *data,uint32_t length)
 {
-    uint32_t written = 0U;
-    Fapi_FlashBankType active_bank;
-    uint8_t chunk;
-    int result = -1;
-
+    FlashTicket ticket; uint32_t done=0,chunk; int result=0;
     (void)user;
-    g_miaoyueImageWriterStage = 2U;
-    g_miaoyueImageWriterAddress = address;
-    g_miaoyueImageWriterLength = length;
-    _disable_interrupt_();
-    if ((data == 0) || (length == 0U)) {
-        g_miaoyueImageWriterStatus = -4;
-        goto out;
+    if(!data || !length || (address&7U) || (length&7U) ||
+       FlashTxn_Begin(FLASH_OWNER_IMAGE,&ticket)) return -1;
+    while(done<length) {
+        chunk=16U-((address+done)&15U); if(chunk>length-done) chunk=length-done;
+        if(FlashTxn_Program(&ticket,address+done,data+done,chunk)) { result=-1; break; }
+        done+=chunk;
     }
-
-    if (F021Init(address) != 0) {
-        g_miaoyueImageWriterStatus = -4;
-        goto out;
-    }
-    active_bank = BankForAddress(address);
-    while (written < length) {
-        if (BankForAddress(address + written) != active_bank) {
-            if (F021Init(address + written) != 0) {
-                g_miaoyueImageWriterStatus = -4;
-                goto out;
-            }
-            active_bank = BankForAddress(address + written);
-        }
-        chunk = (uint8_t)(((length - written) > 16U) ? 16U : (length - written));
-        if (Fapi_issueProgrammingCommand((uint32_t *)(address + written),
-                                         (uint8_t *)&data[written],
-                                         chunk,
-                                         0,
-                                          0,
-                                          Fapi_AutoEccGeneration) != Fapi_Status_Success) {
-            g_miaoyueImageWriterStatus = -5;
-            goto out;
-        }
-        while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-        }
-        if (FAPI_GET_FSM_STATUS != Fapi_Status_Success) {
-            g_miaoyueImageWriterStatus = -6;
-            goto out;
-        }
-        written += chunk;
-    }
-    g_miaoyueImageWriterStatus = 0;
-    result = 0;
-
-out:
-    _enable_interrupt_();
+    if(FlashTxn_End(&ticket)) result=-1;
     return result;
 }
+static int F021Read(void *user,uint32_t address,uint8_t *data,uint32_t length)
+{ (void)user; return FlashTxn_Read(address,data,length); }
 
-static int F021Read(void *user, uint32_t address, uint8_t *data, uint32_t length)
-{
-    (void)user;
-    if ((data == 0) || (length == 0U)) {
-        return -1;
-    }
-    memcpy(data, (const void *)address, length);
-    return 0;
-}
 #endif
 
 static void WriteBe32(uint8_t *data, uint32_t value)
@@ -310,6 +200,9 @@ int MiaoyueImageWriter_BeginWithEntryAndVersion(MiaoyueImageWriterContext *conte
         return MIAOYUE_IMAGE_WRITER_ERR;
     }
 
+#if defined(PLATFORM_TMS570)
+    if(app_version < MIAOYUE_PARAM_MIN_APP_VERSION) return MIAOYUE_IMAGE_WRITER_ERR;
+#endif
     memset(context, 0, sizeof(*context));
     context->ops = ops;
     context->slot = slot;

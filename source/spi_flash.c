@@ -25,10 +25,49 @@
 #define SPI_FLASH_STATUS_ERROR_MASK 0x60U
 #define SPI_FLASH_POLL_LIMIT 1000000UL
 #define SPI_FLASH_RECOVERY_DELAY 10000UL
-#define SPI_FLASH_BAUD_PRESCALE 159U
+#define SPI_FLASH_BAUD_PRESCALE 179U
 #define SPI_FLASH_DELAY_VALUE 0x01010101U
+/* SPNU499C table 25-2: TI PHASE=1, POLARITY=0 selects SPI mode 0. */
 #define SPI_FLASH_FMT0_VALUE (((uint32_t)1U << 24U) | \
+                              ((uint32_t)1U << 16U) | \
                               ((uint32_t)SPI_FLASH_BAUD_PRESCALE << 8U) | 8U)
+/* The 64 MB device used by both payloads; other geometries need a new driver. */
+#define SPI_FLASH_EXPECTED_JEDEC_ID 0x010220UL
+
+static void (*g_spiFlashService)(void);
+void SpiFlash_SetServiceCallback(void (*callback)(void))
+{
+    g_spiFlashService = callback;
+}
+
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+static uint8_t g_spiFlashServicing;
+static void SpiFlash_Service(void)
+{
+    if (g_spiFlashService != 0 && g_spiFlashServicing == 0U) {
+        g_spiFlashServicing = 1U;
+        g_spiFlashService();
+        g_spiFlashServicing = 0U;
+    }
+}
+#endif
+
+static int SpiFlash_ValidateIdentity(void)
+{
+    uint8_t id[3];
+    uint32_t attempt;
+
+    for (attempt = 0U; attempt < 3U; attempt++)
+    {
+        if ((SpiFlash_ReadJedecId(id) != 0) ||
+            ((((uint32_t)id[0] << 16U) | ((uint32_t)id[1] << 8U) | id[2]) !=
+             SPI_FLASH_EXPECTED_JEDEC_ID))
+        {
+            return -1;
+        }
+    }
+    return 0;
+}
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)
 static uint8_t g_spiFlash[DATA_TRANSFER_FLASH_TOTAL_SIZE];
@@ -80,7 +119,8 @@ uint32_t SpiFlash_TestGetProgramCount(void)
 int SpiFlash_Init(void)
 {
     SpiFlash_TestEnsureInitialized();
-    return g_spiFlashTestInitResult;
+    return (g_spiFlashTestInitResult != 0) ? g_spiFlashTestInitResult :
+                                            SpiFlash_ValidateIdentity();
 }
 
 int SpiFlash_ReadJedecId(uint8_t id[3])
@@ -137,9 +177,12 @@ int SpiFlash_PageProgram(uint32_t address, const uint8_t *data, uint32_t length)
 
     SpiFlash_TestEnsureInitialized();
     g_spiFlashTestProgramCount++;
-    if ((data == 0) || (length > DATA_TRANSFER_FLASH_PAGE_SIZE) ||
-        (address > DATA_TRANSFER_FLASH_TOTAL_SIZE) ||
-        (length > (DATA_TRANSFER_FLASH_TOTAL_SIZE - address)))
+    if ((data == 0) || (length == 0U) ||
+        (length > DATA_TRANSFER_FLASH_PAGE_SIZE) ||
+        (address >= DATA_TRANSFER_FLASH_TOTAL_SIZE) ||
+        (length > (DATA_TRANSFER_FLASH_TOTAL_SIZE - address)) ||
+        ((address % DATA_TRANSFER_FLASH_PAGE_SIZE) >
+         (DATA_TRANSFER_FLASH_PAGE_SIZE - length)))
     {
         return -1;
     }
@@ -164,38 +207,31 @@ static void SpiFlash_WriteBe32(uint8_t *data, uint32_t value)
 
 static uint32_t SpiFlash_Transfer(const uint8_t *tx, uint8_t *rx, uint32_t length)
 {
-    uint16_t txWords[DATA_TRANSFER_FLASH_PAGE_SIZE + 5U];
-    uint16_t rxWords[DATA_TRANSFER_FLASH_PAGE_SIZE + 5U];
-    spiDAT1_t config;
-    uint32_t i;
+    uint32_t i, wait, value;
 
-    if ((tx == 0) || (length > (DATA_TRANSFER_FLASH_PAGE_SIZE + 5U)))
+    if ((tx == 0) || !length || g_spiFlashServicing != 0U ||
+        (length > (DATA_TRANSFER_FLASH_PAGE_SIZE + 5U)))
     {
         return 1U;
     }
 
-    for (i = 0U; i < length; i++)
-    {
-        txWords[i] = tx[i];
-        rxWords[i] = 0U;
-    }
-
-    config.CS_HOLD = 1U;
-    config.WDEL = 1U;
-    config.DFSEL = SPI_FMT_0;
-    config.CSNR = SPI_CS_0;
-    if (spiTransmitAndReceiveData(spiREG5, &config, length, txWords, rxWords) != 0U)
-    {
-        return 1U;
-    }
-
-    if (rx != 0)
-    {
-        for (i = 0U; i < length; i++)
-        {
-            rx[i] = (uint8_t)rxWords[i];
+    /* Same DAT1 sequence as HALCoGen polling, with a bounded byte wait.
+     * CS stays asserted through service gaps; callbacks use CAN/GIO only. */
+    SpiFlash_Service();
+    for (i = 0U; i < length; i++) {
+        if ((spiREG5->FLG & 0xFFU) != 0U) return 1U;
+        spiREG5->DAT1 = ((uint32_t)SPI_CS_0 << 16U) | 0x04000000U |
+                       ((i + 1U < length) ? 0x10000000U : 0U) | tx[i];
+        wait = SPI_FLASH_POLL_LIMIT;
+        while ((spiREG5->FLG & 0x100U) == 0U) {
+            if (--wait == 0U) return 1U;
         }
+        value = spiREG5->BUF;
+        if (rx != 0) rx[i] = (uint8_t)value;
+        if (((i + 1U) % 32U) == 0U) SpiFlash_Service();
     }
+    SpiFlash_Service();
+    if ((spiREG5->FLG & 0xFFU) != 0U) return 1U;
     return 0U;
 }
 
@@ -358,15 +394,14 @@ int SpiFlash_Init(void)
                        ((uint32_t)1U << 11U);
     mibspiREG5->GCR1 = (mibspiREG5->GCR1 & 0xFEFFFFFFU) | 0x01000000U;
     waitResult = SpiFlash_WaitReady();
-    if (waitResult == 0)
+    if (waitResult != 0)
     {
-        return 0;
+        if ((SpiFlash_RecoverInterface() != 0) || (SpiFlash_WaitReady() != 0))
+        {
+            return -1;
+        }
     }
-    if (SpiFlash_RecoverInterface() != 0)
-    {
-        return -1;
-    }
-    return SpiFlash_WaitReady();
+    return SpiFlash_ValidateIdentity();
 }
 
 int SpiFlash_Read(uint32_t address, uint8_t *data, uint32_t length)
@@ -428,9 +463,12 @@ int SpiFlash_PageProgram(uint32_t address, const uint8_t *data, uint32_t length)
 {
     uint8_t tx[DATA_TRANSFER_FLASH_PAGE_SIZE + 5U];
 
-    if ((data == 0) || (length > DATA_TRANSFER_FLASH_PAGE_SIZE) ||
-        (address > DATA_TRANSFER_FLASH_TOTAL_SIZE) ||
-        (length > (DATA_TRANSFER_FLASH_TOTAL_SIZE - address)))
+    if ((data == 0) || (length == 0U) ||
+        (length > DATA_TRANSFER_FLASH_PAGE_SIZE) ||
+        (address >= DATA_TRANSFER_FLASH_TOTAL_SIZE) ||
+        (length > (DATA_TRANSFER_FLASH_TOTAL_SIZE - address)) ||
+        ((address % DATA_TRANSFER_FLASH_PAGE_SIZE) >
+         (DATA_TRANSFER_FLASH_PAGE_SIZE - length)))
     {
         return -1;
     }

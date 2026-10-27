@@ -3,9 +3,7 @@
 #include <string.h>
 
 #if defined(PLATFORM_TMS570)
-#include "F021.h"
-#include "reg_flash.h"
-#include "system.h"
+#include "flash_txn.h"
 #endif
 
 static uint8_t g_reportSlot[MIAOYUE_RECORD_SLOT_SIZE];
@@ -20,90 +18,24 @@ static uint32_t ReadBe32(const uint8_t *data)
 }
 
 #if defined(PLATFORM_TMS570)
-#define MIAOYUE_BOOT_TO_APP_EEPROM_SECTOR 0U
-
-static void AllowBlankEepromReads(void)
-{
-    flashWREG->FSMWRENA = 0x5U;
-    flashWREG->EECTRL1 |= 0x00000020U;
-    flashWREG->FSMWRENA = 0xAU;
-}
-
-static int DataFlashInit(void)
-{
-    if (Fapi_initializeFlashBanks((uint32_t)(HCLK_FREQ + 0.999999F)) != Fapi_Status_Success) {
-        return -1;
-    }
-    AllowBlankEepromReads();
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-    }
-    if (Fapi_setActiveFlashBank(Fapi_FlashBank7) != Fapi_Status_Success) {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-    }
-    if (Fapi_enableEepromBankSectors((uint32_t)1U << MIAOYUE_BOOT_TO_APP_EEPROM_SECTOR,
-                                     0U) != Fapi_Status_Success) {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-    }
-    return 0;
-}
-
-static int DataFlashRead(void *user, uint32_t offset, uint8_t *data, uint32_t length)
+static FlashTicket g_flashTicket;
+static int DataFlashRead(void *user,uint32_t off,uint8_t *data,uint32_t len)
 {
     (void)user;
-    if ((data == 0) || ((offset + length) > MIAOYUE_DATA_FLASH_SECTOR_SIZE)) {
-        return -1;
-    }
-    AllowBlankEepromReads();
-    memcpy(data, (const void *)(MIAOYUE_BOOT_TO_APP_BASE + offset), length);
-    return 0;
+    if(off>=MIAOYUE_DATA_FLASH_SECTOR_SIZE || len>MIAOYUE_DATA_FLASH_SECTOR_SIZE-off) return -1;
+    return FlashTxn_Read(MIAOYUE_BOOT_TO_APP_BASE+off,data,len);
 }
-
 static int DataFlashErase(void *user)
+{ (void)user; return FlashTxn_Erase(&g_flashTicket,MIAOYUE_BOOT_TO_APP_BASE); }
+static int DataFlashProgram(void *user,uint32_t off,const uint8_t *data,uint32_t len)
 {
+    uint32_t done=0,chunk;
     (void)user;
-    if (DataFlashInit() != 0) {
-        return -1;
-    }
-    if (Fapi_issueAsyncCommandWithAddress(Fapi_EraseSector,
-                                          (uint32_t *)MIAOYUE_BOOT_TO_APP_BASE) != Fapi_Status_Success) {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-    }
-    return (FAPI_GET_FSM_STATUS == Fapi_Status_Success) ? 0 : -1;
-}
-
-static int DataFlashProgram(void *user, uint32_t offset, const uint8_t *data, uint32_t length)
-{
-    uint32_t written = 0U;
-    uint8_t chunk;
-
-    (void)user;
-    if ((data == 0) || ((offset + length) > MIAOYUE_DATA_FLASH_SECTOR_SIZE) ||
-        (DataFlashInit() != 0)) {
-        return -1;
-    }
-
-    while (written < length) {
-        chunk = (uint8_t)(((length - written) > 16U) ? 16U : (length - written));
-        if (Fapi_issueProgrammingCommand((uint32_t *)(MIAOYUE_BOOT_TO_APP_BASE + offset + written),
-                                         (uint8_t *)&data[written],
-                                         chunk,
-                                         0,
-                                         0,
-                                         Fapi_AutoEccGeneration) != Fapi_Status_Success) {
-            return -1;
-        }
-        while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
-        }
-        if (FAPI_GET_FSM_STATUS != Fapi_Status_Success) {
-            return -1;
-        }
-        written += chunk;
+    if(!data || !len || (off&7U) || (len&7U) || off>=MIAOYUE_DATA_FLASH_SECTOR_SIZE || len>MIAOYUE_DATA_FLASH_SECTOR_SIZE-off) return -1;
+    while(done<len) {
+        chunk=16U-((off+done)&15U); if(chunk>len-done) chunk=len-done;
+        if(FlashTxn_Program(&g_flashTicket,MIAOYUE_BOOT_TO_APP_BASE+off+done,data+done,chunk)) return -1;
+        done+=chunk;
     }
     return 0;
 }
@@ -179,7 +111,7 @@ int MiaoyueBootReportFlash_LoadLatest(const MiaoyueBootReportFlashOps *ops,
     return 0;
 }
 
-int MiaoyueBootReportFlash_Save(const MiaoyueBootReportFlashOps *ops,
+static int MiaoyueBootReportFlash_SaveImpl(const MiaoyueBootReportFlashOps *ops,
                                 uint32_t sector_length,
                                 const MiaoyueBootToApp *report,
                                 uint32_t *sequence)
@@ -220,6 +152,23 @@ int MiaoyueBootReportFlash_Save(const MiaoyueBootReportFlashOps *ops,
     }
 
     return ProgramSlot(ops, target_offset, g_reportEncodedSlot);
+}
+
+int MiaoyueBootReportFlash_Save(const MiaoyueBootReportFlashOps *ops,
+                                uint32_t sector_length,
+                                const MiaoyueBootToApp *report,
+                                uint32_t *sequence)
+{
+    int result;
+#if defined(PLATFORM_TMS570)
+    int target=(ops && ops->read==DataFlashRead);
+    if(target && FlashTxn_Begin(FLASH_OWNER_REPORT,&g_flashTicket)) return -1;
+#endif
+    result=MiaoyueBootReportFlash_SaveImpl(ops,sector_length,report,sequence);
+#if defined(PLATFORM_TMS570)
+    if(target && FlashTxn_End(&g_flashTicket)) result=-1;
+#endif
+    return result;
 }
 
 void MiaoyueBootReportFlash_InitDataFlashOps(MiaoyueBootReportFlashOps *ops)

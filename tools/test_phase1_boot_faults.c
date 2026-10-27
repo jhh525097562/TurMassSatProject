@@ -222,12 +222,48 @@ static void TestBootFallback(void)
            decision.boot_to_app.boot_action);
 }
 
+static void TestRecordHeaderBoundaries(void)
+{
+    uint8_t sector[2U * MIAOYUE_RECORD_SLOT_SIZE], good[sizeof(sector)];
+    const unsigned offsets[] = {0U, 4U, 6U, 7U};
+    MiaoyueAppToBoot request = {0}, loaded = {0};
+    MiaoyueBootDecision decision;
+    uint32_t sequence = 0U;
+    unsigned i;
+    memset(sector, 255, sizeof(sector));
+    assert(MiaoyueBootRequestStore_LoadLatest(sector, sizeof(sector), &loaded, &sequence) != 0);
+    request.current_slot = MIAOYUE_SLOT_APP_A;
+    request.confirmed_slot = MIAOYUE_SLOT_APP_A;
+    assert(MiaoyueBootRequestStore_Append(sector, sizeof(sector), &request, &sequence) == 0);
+    request.current_slot = MIAOYUE_SLOT_APP_B;
+    assert(MiaoyueBootRequestStore_Append(sector, sizeof(sector), &request, &sequence) == 0);
+    memcpy(good, sector, sizeof(good));
+    for (i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
+        memcpy(sector, good, sizeof(sector));
+        sector[MIAOYUE_RECORD_SLOT_SIZE + offsets[i]] ^= 1U;
+        assert(MiaoyueBootRequestStore_LoadLatest(sector, sizeof(sector), &loaded, &sequence) == 0);
+        assert(sequence == 1U && loaded.current_slot == MIAOYUE_SLOT_APP_A);
+    }
+    memset(sector, 0, sizeof(sector));
+    assert(MiaoyueBootRequestStore_LoadLatest(sector, sizeof(sector), &loaded, &sequence) != 0);
+    assert(MiaoyueBootDecision_SelectWithAvailability(0, 0, 1, 1, 1, &decision) == 0);
+    assert(decision.slot == MIAOYUE_SLOT_APP_A);
+    assert(MiaoyueBootDecision_SelectWithAvailability(0, 0, 0, 1, 1, &decision) == 0);
+    assert(decision.slot == MIAOYUE_SLOT_APP_B);
+    assert(MiaoyueBootDecision_SelectWithAvailability(0, 0, 0, 0, 1, &decision) == 0);
+    assert(decision.slot == MIAOYUE_SLOT_DEFAULT);
+    assert(MiaoyueBootDecision_SelectWithAvailability(0, 0, 0, 0, 0, &decision) == 0);
+    assert(decision.slot == MIAOYUE_SLOT_NONE);
+    puts("ME03_BOUNDARIES_PASS blank,invalid,magic,version,length,fallback_priority");
+}
+
 int main(void)
 {
     TestAppToBootRecords();
     TestBootToAppRecords();
     TestFlashRecordCommit();
     TestBootFallback();
+    TestRecordHeaderBoundaries();
     puts("PHASE1_BOOT_FAULTS_PASS");
     return 0;
 }

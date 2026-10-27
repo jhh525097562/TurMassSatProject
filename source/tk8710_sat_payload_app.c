@@ -273,7 +273,7 @@ static SatPayloadResult SatPayloadValidateParams(const SatPayloadWorkParams* par
 
     if ((params == NULL) || (params->centerFreqHz == 0U) ||
         (params->rateCount == 0U) ||
-        (params->rateCount > SAT_PAYLOAD_MAX_RATES) ||
+        (params->rateCount != 1U) ||
         (params->bcnBits > 31U) ||
         (params->maxFrameCount == 0U) ||
         (params->maxFrameCount > SAT_PAYLOAD_SLOT_MAX_SUPER_FRAMES)) {
@@ -378,90 +378,23 @@ static void SatPayloadCopyStoredToWorkParams(const FpgaStoredParams* stored,
     params->rxDelay = stored->rxDelay;
 }
 
-static uint16_t SatPayloadPrepareStoredForWrite(FpgaStoredParams* stored)
-{
-    FpgaStoredParams previous;
-    uint16_t version = 0U;
-
-    (void)memset(stored, 0, sizeof(*stored));
-    if (FpgaParamStore_LoadWithVersion(&previous, &version) == 0) {
-        *stored = previous;
-    }
-    if (version < FPGA_PARAM_STORE_FORMAT_VERSION) {
-        uint8_t dataTransferEnabled = stored->dataTransferEnabled;
-        uint8_t dcValidMask = stored->dcValidMask;
-        uint8_t workMode = stored->workMode;
-        int16_t dcI[SAT_PAYLOAD_RF_ANTENNA_COUNT];
-        int16_t dcQ[SAT_PAYLOAD_RF_ANTENNA_COUNT];
-
-        (void)memcpy(dcI, stored->dcI, sizeof(dcI));
-        (void)memcpy(dcQ, stored->dcQ, sizeof(dcQ));
-        (void)memset(stored, 0, sizeof(*stored));
-        stored->dataTransferEnabled = dataTransferEnabled;
-        stored->dcValidMask = dcValidMask;
-        (void)memcpy(stored->dcI, dcI, sizeof(stored->dcI));
-        (void)memcpy(stored->dcQ, dcQ, sizeof(stored->dcQ));
-        SatPayloadCopyWorkParamsToStored(&g_satPayload.pendingParams, stored);
-        if ((version != 0U) &&
-            (workMode <= SAT_PAYLOAD_MODE_RX_SENSITIVITY)) {
-            stored->workMode = workMode;
-        } else if (g_satPayload.activeMode <= SAT_PAYLOAD_MODE_RX_SENSITIVITY) {
-            stored->workMode = g_satPayload.activeMode;
-        } else {
-            stored->workMode = SAT_PAYLOAD_DEFAULT_WORK_MODE;
-        }
-    }
-    return version;
-}
-
 static int SatPayloadSaveWorkParams(const SatPayloadWorkParams* params)
 {
     FpgaStoredParams stored;
-    FpgaStoredParams updated;
-    uint16_t version;
-
-    version = SatPayloadPrepareStoredForWrite(&stored);
-    (void)memset(&updated, 0, sizeof(updated));
-    updated = stored;
-    SatPayloadCopyWorkParamsToStored(params, &updated);
-    if ((version == FPGA_PARAM_STORE_FORMAT_VERSION) &&
-        (memcmp(&stored, &updated, sizeof(stored)) == 0)) {
-        return 0;
-    }
-    return FpgaParamStore_Save(&updated);
+    int result=FpgaParamStore_BeginUpdate(&stored);
+    if(result) return result;
+    SatPayloadCopyWorkParamsToStored(params,&stored);
+    return FpgaParamStore_CommitUpdate(&stored);
 }
 
-static int SatPayloadSaveWorkMode(uint8_t mode)
+static int SatPayloadSaveRfTxDc(uint8_t antenna,int16_t iDc,int16_t qDc)
 {
     FpgaStoredParams stored;
-    uint16_t version;
-
-    version = SatPayloadPrepareStoredForWrite(&stored);
-    if ((version == FPGA_PARAM_STORE_FORMAT_VERSION) &&
-        (stored.workMode == mode)) {
-        return 0;
-    }
-    stored.workMode = mode;
-    return FpgaParamStore_Save(&stored);
-}
-
-static int SatPayloadSaveRfTxDc(uint8_t antenna, int16_t iDc, int16_t qDc)
-{
-    FpgaStoredParams stored;
-    uint16_t version;
-
-    version = SatPayloadPrepareStoredForWrite(&stored);
-    if ((version == FPGA_PARAM_STORE_FORMAT_VERSION) &&
-        ((stored.dcValidMask & (uint8_t)(1U << antenna)) != 0U) &&
-        (stored.dcI[antenna] == iDc) &&
-        (stored.dcQ[antenna] == qDc)) {
-        return 0;
-    }
-    stored.dcValidMask = (uint8_t)(stored.dcValidMask |
-                         (uint8_t)(1U << antenna));
-    stored.dcI[antenna] = iDc;
-    stored.dcQ[antenna] = qDc;
-    return FpgaParamStore_Save(&stored);
+    int result=FpgaParamStore_BeginUpdate(&stored);
+    if(result) return result;
+    stored.dcValidMask|=(uint8_t)(1U<<antenna);
+    stored.dcI[antenna]=iDc; stored.dcQ[antenna]=qDc;
+    return FpgaParamStore_CommitUpdate(&stored);
 }
 
 static void SatPayloadRestoreStoredConfig(SatPayloadWorkParams* params)
@@ -480,7 +413,7 @@ static void SatPayloadRestoreStoredConfig(SatPayloadWorkParams* params)
             g_satRfConfig.txadc[antenna].q = stored.dcQ[antenna];
         }
     }
-    if (version != FPGA_PARAM_STORE_FORMAT_VERSION) {
+    if (version < 3U) {
         return;
     }
     candidate = *params;
@@ -1488,20 +1421,15 @@ void SatPayloadApp_ProcessTelemetry(void)
 
 SatPayloadResult SatPayloadApp_SetWorkParams(const SatPayloadWorkParams* params)
 {
-    SatPayloadResult result = SatPayloadValidateParams(params);
-    if ((result == SAT_PAYLOAD_OK) &&
-        (SatPayloadSaveWorkParams(params) != 0)) {
-        result = SAT_PAYLOAD_ERR_DRIVER;
-    }
-    if (result == SAT_PAYLOAD_OK) {
-        g_satPayload.pendingParams = *params;
-        g_satPayload.pendingValid = 1U;
-        TRM_LOG_INFO("SAT APP work params accepted: freq=%lu rate=%u rfMask=0x%02X",
-                     (unsigned long)params->centerFreqHz,
-                     (unsigned int)params->rates[0].rateMode,
-                     (unsigned int)params->rfMask);
-    } else {
-        TRM_LOG_WARN("SAT APP work params rejected: result=%d", result);
+    SatPayloadResult result=SatPayloadValidateParams(params);
+    int saved=PARAM_STORE_INVALID;
+    if(result==SAT_PAYLOAD_OK) {
+        saved=SatPayloadSaveWorkParams(params);
+        if(FpgaParamStore_ResultHasSnapshot(saved)) {
+            g_satPayload.pendingParams=*params;
+            g_satPayload.pendingValid=1U;
+        }
+        if(saved!=0) result=SAT_PAYLOAD_ERR_DRIVER;
     }
     g_satPayload.lastResult = result;
     return result;
@@ -1509,10 +1437,36 @@ SatPayloadResult SatPayloadApp_SetWorkParams(const SatPayloadWorkParams* params)
 
 SatPayloadResult SatPayloadApp_SetWorkMode(uint8_t mode)
 {
-    SatPayloadResult result = SatPayloadStartModeWithRollback(mode);
-    if ((result == SAT_PAYLOAD_OK) &&
-        (SatPayloadSaveWorkMode(mode) != 0)) {
-        result = SAT_PAYLOAD_ERR_DRIVER;
+    FpgaStoredParams stored;
+    ParamStoreStatus status;
+    SatPayloadWorkParams previous=g_satPayload.activeParams;
+    uint8_t oldMode=g_satPayload.activeMode,oldValid=g_satPayload.activeValid;
+    SatPayloadResult result=SAT_PAYLOAD_ERR_DRIVER;
+    int saved=FpgaParamStore_BeginUpdate(&stored);
+    if(saved==0) {
+        FpgaParamStore_GetStatus(&status);
+        if(status.version==4U && status.copies!=3U && stored.workMode!=mode) {
+            FpgaParamStore_CancelUpdate();
+        } else {
+            result=SatPayloadStartModeWithRollback(mode);
+            if(result!=SAT_PAYLOAD_OK) FpgaParamStore_CancelUpdate();
+            else {
+                stored.workMode=mode;
+                saved=FpgaParamStore_CommitUpdate(&stored);
+                if(saved!=0) {
+                    result=SAT_PAYLOAD_ERR_DRIVER;
+                    if(!FpgaParamStore_ResultHasSnapshot(saved)) {
+                        (void)SatPayloadApp_Stop();
+                        if(saved==PARAM_STORE_COMMIT_UNCERTAIN) g_satPayload.state=SAT_PAYLOAD_STATE_FAULT;
+                        else if(oldValid && oldMode!=SAT_PAYLOAD_MODE_NONE) {
+                            if(SatPayloadStartMode(&previous,oldMode)==SAT_PAYLOAD_OK) {
+                                g_satPayload.activeParams=previous; g_satPayload.activeMode=oldMode; g_satPayload.activeValid=1U;
+                            } else g_satPayload.state=SAT_PAYLOAD_STATE_FAULT;
+                        }
+                    }
+                }
+            }
+        }
     }
     g_satPayload.lastResult = result;
     if (result == SAT_PAYLOAD_OK) {
@@ -1592,21 +1546,17 @@ SatPayloadResult SatPayloadApp_SetRfTxDc(uint8_t antenna,
                   ((uint32_t)antenna * SAT_PAYLOAD_TX_FE_ANTENNA_STRIDE) +
                   offsetof(struct tx_dac_if, tx_config_29));
 
-        if ((g_satPayload.halActive != 0U) &&
-            (TK8710WriteReg(TK8710_REG_TYPE_GLOBAL,
-                            address, value) != TK8710_OK)) {
-            result = SAT_PAYLOAD_ERR_DRIVER;
-        }
-
-        if (result == SAT_PAYLOAD_OK) {
-            if (SatPayloadSaveRfTxDc(antenna, iDc, qDc) != 0) {
-                result = SAT_PAYLOAD_ERR_DRIVER;
+        {
+            int saved=SatPayloadSaveRfTxDc(antenna,iDc,qDc);
+            if(!FpgaParamStore_ResultHasSnapshot(saved)) {
+                g_satPayload.lastResult=SAT_PAYLOAD_ERR_DRIVER;
+                return SAT_PAYLOAD_ERR_DRIVER;
             }
-        }
-
-        if (result == SAT_PAYLOAD_OK) {
-            g_satRfConfig.txadc[antenna].i = iDc;
-            g_satRfConfig.txadc[antenna].q = qDc;
+            g_satRfConfig.txadc[antenna].i=iDc;
+            g_satRfConfig.txadc[antenna].q=qDc;
+            if(saved!=0) result=SAT_PAYLOAD_ERR_DRIVER;
+            if(g_satPayload.halActive && TK8710WriteReg(TK8710_REG_TYPE_GLOBAL,address,value)!=TK8710_OK)
+                result=SAT_PAYLOAD_ERR_DRIVER;
             TRM_LOG_INFO("SAT APP RF TX DC set: antenna=%u I=0x%04X Q=0x%04X applied=%s",
                          (unsigned int)antenna,
                          (unsigned int)(uint16_t)iDc,

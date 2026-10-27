@@ -1,898 +1,211 @@
 #include "fpga_param_store.h"
-
+#include "param_record.h"
+#include "flash_txn.h"
 #include <string.h>
 
-#if !defined(FPGA_PROTOCOL_HOST_TEST)
-#include "reg_flash.h"
-#include "system.h"
-#include "F021.h"
-#endif
+#define SECTOR_SIZE 0x4000U
+#define NO_SLOT 0xFFFFFFFFUL
+static const uint32_t g_base[2]={FPGA_PARAM_STORE_BANK7_SECTOR2_BASE,FPGA_PARAM_STORE_BANK7_SECTOR3_BASE};
+typedef struct {
+    ParamStoreStatus status;
+    FpgaStoredParams latest;
+    uint32_t next[2];
+    uint8_t nonblank;
+    uint8_t legacy;
+    uint8_t unknown;
+    uint8_t conflict;
+} ScanResult;
+static ScanResult g_scan;
+static ParamStoreStatus g_status;
+static FlashTicket g_ticket;
+static uint8_t g_updateActive;
+static uint8_t g_encoded[256];
+static uint64_t g_seenSequence[128];
+static uint32_t g_seenAddress[128];
 
-#define FPGA_PARAM_STORE_MAGIC 0x46504750UL
-#define FPGA_PARAM_STORE_VERSION FPGA_PARAM_STORE_FORMAT_VERSION
-#define FPGA_PARAM_STORE_VERSION_V2 2U
-#define FPGA_PARAM_STORE_VERSION_V1 1U
-#define FPGA_PARAM_STORE_RECORD_SIZE 128U
-#define FPGA_PARAM_STORE_V2_RECORD_SIZE 64U
-#define FPGA_PARAM_STORE_V2_LENGTH 44U
-#define FPGA_PARAM_STORE_V1_RECORD_SIZE 32U
-#define FPGA_PARAM_STORE_V1_LENGTH 12U
-#define FPGA_PARAM_STORE_SECTOR 2U
-#define FPGA_BOOT_FLAG_STORE_SECTOR 1U
-#define FPGA_BOOT_FLAG_PROGRAM_SIZE 8U
-#define FPGA_PARAM_STORE_EMPTY_U32 0xFFFFFFFFUL
+static int Blank(const uint8_t *p,uint32_t n)
+{ uint32_t i; for(i=0;i<n;i++) if(p[i]!=255) return 0; return 1; }
+static uint32_t Read32(const uint8_t *p)
+{ return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3]; }
 
-#define DEFAULT_WORK_MODE 3U
-#define DEFAULT_FREQ 506500000U
-#define DEFAULT_RATE_COUNT 1U
-#define DEFAULT_SLOT0_LENGTH 0U
-#define DEFAULT_SLOT0_DAM 0U
-#define DEFAULT_SLOT1_LENGTH 0U
-#define DEFAULT_SLOT1_DAM 0U
-#define DEFAULT_SLOT2_LENGTH 52U
-#define DEFAULT_SLOT2_DAM 0U
-#define DEFAULT_SLOT3_LENGTH 52U
-#define DEFAULT_SLOT3_DAM 0U
-#define DEFAULT_RX_GAIN 126U
-#define DEFAULT_TX_GAIN 46U
-#define DEFAULT_ANTENNA_MASK 0xFFU
-#define DEFAULT_RF_MASK 0xFFU
-#define DEFAULT_BCN_BITS 0U
-#define DEFAULT_MD_AGC 1024U
-#define DEFAULT_MAX_FRAME_COUNT 1U
-#define DEFAULT_SWEEP_MODE 0U
-#define DEFAULT_TONE_FREQ 335544U
-#define DEFAULT_TONE_GAIN 0x40U
-#define DEFAULT_ACM_CALIB_COUNT 1U
-#define DEFAULT_ACM_SNR_THRESHOLD 28U
-#define DEFAULT_SLOT_CONFIG 0U
-
-typedef struct
+static void Scan(ScanResult *s)
 {
-    uint32_t magic;
-    uint16_t version;
-    uint16_t length;
-    uint32_t sequence;
-    uint8_t workMode;
-    uint8_t rateMode;
-    uint8_t slotConfig;
-    uint8_t txPower;
-    uint32_t centerFreqHz;
-    uint8_t rfMask;
-    uint8_t reserved[7U];
-    uint32_t checksum;
-} FpgaParamV1Record;
-
-typedef struct
-{
-    uint32_t magic;
-    uint16_t version;
-    uint16_t length;
-    uint32_t sequence;
-    uint8_t workMode;
-    uint8_t rateMode;
-    uint8_t slotConfig;
-    uint8_t txPower;
-    uint32_t centerFreqHz;
-    uint8_t rfMask;
-    uint8_t dcValidMask;
-    uint8_t reserved0[2U];
-    int16_t dcI[8U];
-    int16_t dcQ[8U];
-    uint8_t reserved1[4U];
-    uint32_t checksum;
-} FpgaParamV2Record;
-
-typedef struct
-{
-    uint32_t magic;
-    uint16_t version;
-    uint16_t length;
-    uint32_t sequence;
-    FpgaStoredParams params;
-    uint8_t reserved[4U];
-    uint32_t checksum;
-} FpgaParamRecord;
-
-typedef char FpgaStoredParamsSizeMustRemain108Bytes[
-    (sizeof(FpgaStoredParams) == 108U) ? 1 : -1];
-typedef char FpgaParamRecordSizeMustRemain128Bytes[
-    (sizeof(FpgaParamRecord) == FPGA_PARAM_STORE_RECORD_SIZE) ? 1 : -1];
-typedef char FpgaParamV2RecordSizeMustRemain64Bytes[
-    (sizeof(FpgaParamV2Record) == FPGA_PARAM_STORE_V2_RECORD_SIZE) ? 1 : -1];
-
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-static uint8_t g_fpgaParamStoreSector[FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE];
-static uint8_t g_fpgaBootFlagStoreSector[FPGA_BOOT_FLAG_STORE_BANK7_SECTOR1_SIZE];
-static uint8_t g_fpgaParamStoreInitialized;
-static uint8_t g_fpgaBootFlagSaveFailure;
-static uint8_t g_fpgaBootFlagReadbackOverride;
-static uint8_t g_fpgaBootFlagReadbackValue;
-static uint8_t g_fpgaEraseParamsFailure;
-#endif
-
-static uint32_t FpgaParamChecksumBytes(const void *data, uint32_t length)
-{
-    const uint8_t *bytes = (const uint8_t *)data;
-    uint32_t i;
-    uint32_t sum = 0U;
-
-    for (i = 0U; i < (length - 4U); i++)
-    {
-        sum = (sum << 5U) - sum + bytes[i];
-    }
-    return ~sum;
-}
-
-static uint32_t FpgaParamChecksum(const FpgaParamRecord *record)
-{
-    return FpgaParamChecksumBytes(record, FPGA_PARAM_STORE_RECORD_SIZE);
-}
-
-static uint32_t FpgaParamV2Checksum(const FpgaParamV2Record *record)
-{
-    return FpgaParamChecksumBytes(record, FPGA_PARAM_STORE_V2_RECORD_SIZE);
-}
-
-static uint32_t FpgaParamV1Checksum(const FpgaParamV1Record *record)
-{
-    return FpgaParamChecksumBytes(record, FPGA_PARAM_STORE_V1_RECORD_SIZE);
-}
-
-static int FpgaParamRecordIsBlank(const FpgaParamRecord *record)
-{
-    const uint32_t *words = (const uint32_t *)record;
-    uint32_t i;
-
-    for (i = 0U; i < (FPGA_PARAM_STORE_RECORD_SIZE / 4U); i++)
-    {
-        if (words[i] != FPGA_PARAM_STORE_EMPTY_U32)
-        {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-static int FpgaParamRecordIsValid(const FpgaParamRecord *record)
-{
-    return ((record->magic == FPGA_PARAM_STORE_MAGIC) &&
-            (record->version == FPGA_PARAM_STORE_VERSION) &&
-            (record->length == sizeof(FpgaStoredParams)) &&
-            (record->checksum == FpgaParamChecksum(record)))
-               ? 1
-               : 0;
-}
-
-static int FpgaParamV2RecordIsValid(const FpgaParamV2Record *record)
-{
-    return ((record->magic == FPGA_PARAM_STORE_MAGIC) &&
-            (record->version == FPGA_PARAM_STORE_VERSION_V2) &&
-            (record->length == FPGA_PARAM_STORE_V2_LENGTH) &&
-            (record->checksum == FpgaParamV2Checksum(record)))
-               ? 1
-               : 0;
-}
-
-static int FpgaParamV1RecordIsValid(const FpgaParamV1Record *record)
-{
-    return ((record->magic == FPGA_PARAM_STORE_MAGIC) &&
-            (record->version == FPGA_PARAM_STORE_VERSION_V1) &&
-            (record->length == FPGA_PARAM_STORE_V1_LENGTH) &&
-            (record->checksum == FpgaParamV1Checksum(record)))
-               ? 1
-               : 0;
-}
-
-static void FpgaParamBuildRecord(const FpgaStoredParams *params,
-                                 uint32_t sequence,
-                                 FpgaParamRecord *record)
-{
-    (void)memset(record, 0xFF, sizeof(*record));
-    record->magic = FPGA_PARAM_STORE_MAGIC;
-    record->version = FPGA_PARAM_STORE_VERSION;
-    record->length = sizeof(FpgaStoredParams);
-    record->sequence = sequence;
-    record->params = *params;
-    record->checksum = FpgaParamChecksum(record);
-}
-
-static void FpgaParamCopyRecord(FpgaStoredParams *params,
-                                 const FpgaParamRecord *record)
-{
-    (void)memset(params, 0, sizeof(*params));
-    *params = record->params;
-}
-
-static void FpgaParamStoreInitDefaults(FpgaStoredParams *params)
-{
-    (void)memset(params, 0, sizeof(*params));
-    params->workMode = DEFAULT_WORK_MODE;
-    params->rateMode = 6U;
-    params->txPower = DEFAULT_TX_GAIN;
-    params->slotConfig = DEFAULT_SLOT_CONFIG;
-    params->centerFreqHz = DEFAULT_FREQ;
-    params->rfMask = DEFAULT_RF_MASK;
-    params->rateCount = DEFAULT_RATE_COUNT;
-    params->slotByteLen[0] = DEFAULT_SLOT0_LENGTH;
-    params->slotDaM[0] = DEFAULT_SLOT0_DAM;
-    params->slotByteLen[1] = DEFAULT_SLOT1_LENGTH;
-    params->slotDaM[1] = DEFAULT_SLOT1_DAM;
-    params->slotByteLen[2] = DEFAULT_SLOT2_LENGTH;
-    params->slotDaM[2] = DEFAULT_SLOT2_DAM;
-    params->slotByteLen[3] = DEFAULT_SLOT3_LENGTH;
-    params->slotDaM[3] = DEFAULT_SLOT3_DAM;
-    params->rxGain = DEFAULT_RX_GAIN;
-    params->antennaMask = DEFAULT_ANTENNA_MASK;
-    params->bcnBits = DEFAULT_BCN_BITS;
-    params->txBcnAntennaMask = DEFAULT_ANTENNA_MASK;
-    params->mdAgc = DEFAULT_MD_AGC;
-    params->maxFrameCount = DEFAULT_MAX_FRAME_COUNT;
-    params->sweepMode = DEFAULT_SWEEP_MODE;
-    params->toneFreq = DEFAULT_TONE_FREQ;
-    params->toneGain = DEFAULT_TONE_GAIN;
-    params->acmCalibCount = DEFAULT_ACM_CALIB_COUNT;
-    params->acmSnrThreshold = DEFAULT_ACM_SNR_THRESHOLD;
-}
-
-static void FpgaParamCopyV2Record(FpgaStoredParams *params,
-                                  const FpgaParamV2Record *record)
-{
-    FpgaParamStoreInitDefaults(params);
-    params->workMode = record->workMode;
-    params->rateMode = record->rateMode;
-    params->slotConfig = record->slotConfig;
-    params->txPower = record->txPower;
-    params->centerFreqHz = record->centerFreqHz;
-    params->rfMask = record->rfMask;
-    params->dcValidMask = record->dcValidMask;
-    params->dataTransferEnabled = (record->reserved0[0] == 1U) ? 1U : 0U;
-    (void)memcpy(params->dcI, record->dcI, sizeof(params->dcI));
-    (void)memcpy(params->dcQ, record->dcQ, sizeof(params->dcQ));
-}
-
-static void FpgaParamCopyV1Record(FpgaStoredParams *params,
-                                  const FpgaParamV1Record *record)
-{
-    FpgaParamStoreInitDefaults(params);
-    params->workMode = record->workMode;
-    params->rateMode = record->rateMode;
-    params->slotConfig = record->slotConfig;
-    params->txPower = record->txPower;
-    params->centerFreqHz = record->centerFreqHz;
-    params->rfMask = record->rfMask;
-}
-
-static uint8_t *FpgaBootFlagStoreBytes(void);
-
-static uint32_t FpgaBootStoreReadBe32(const uint8_t *data)
-{
-    return ((uint32_t)data[0] << 24U) |
-           ((uint32_t)data[1] << 16U) |
-           ((uint32_t)data[2] << 8U) |
-           data[3];
-}
-
-static void FpgaBootStoreWriteBe32(uint8_t *data, uint32_t value)
-{
-    data[0] = (uint8_t)(value >> 24U);
-    data[1] = (uint8_t)(value >> 16U);
-    data[2] = (uint8_t)(value >> 8U);
-    data[3] = (uint8_t)value;
-}
-
-static uint32_t FpgaBootStoreReadResetCount(void)
-{
-    const uint8_t *bytes = FpgaBootFlagStoreBytes();
-
-    if ((bytes[1] == 0xFFU) && (bytes[2] == 0xFFU) &&
-        (bytes[3] == 0xFFU) && (bytes[4] == 0xFFU))
-    {
-        return 0U;
-    }
-    return FpgaBootStoreReadBe32(&bytes[1]);
-}
-
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-static void FpgaParamStoreEnsureInitialized(void)
-{
-    if (g_fpgaParamStoreInitialized == 0U)
-    {
-        (void)memset(g_fpgaParamStoreSector, 0xFF, sizeof(g_fpgaParamStoreSector));
-        (void)memset(g_fpgaBootFlagStoreSector, 0xFF, sizeof(g_fpgaBootFlagStoreSector));
-        g_fpgaParamStoreInitialized = 1U;
-    }
-}
-
-static FpgaParamRecord *FpgaParamStoreRecords(void)
-{
-    FpgaParamStoreEnsureInitialized();
-    return (FpgaParamRecord *)g_fpgaParamStoreSector;
-}
-
-static uint8_t *FpgaBootFlagStoreBytes(void)
-{
-    FpgaParamStoreEnsureInitialized();
-    return g_fpgaBootFlagStoreSector;
-}
-#else
-static FpgaParamRecord *FpgaParamStoreRecords(void)
-{
-    return (FpgaParamRecord *)FPGA_PARAM_STORE_BANK7_SECTOR2_BASE;
-}
-
-static uint8_t *FpgaBootFlagStoreBytes(void)
-{
-    return (uint8_t *)FPGA_BOOT_FLAG_STORE_BANK7_SECTOR1_BASE;
-}
-
-static void FpgaParamStoreAllowBlankEepromReads(void)
-{
-    flashWREG->FSMWRENA = 0x5U;
-    flashWREG->EECTRL1 |= 0x00000020U;
-    flashWREG->FSMWRENA = 0xAU;
-}
-
-static int FpgaParamStoreFapiInit(uint32_t sector)
-{
-    if (Fapi_initializeFlashBanks((uint32_t)HCLK_FREQ) != Fapi_Status_Success)
-    {
-        return -1;
-    }
-    FpgaParamStoreAllowBlankEepromReads();
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy)
-    {
-    }
-    if (Fapi_setActiveFlashBank(Fapi_FlashBank7) != Fapi_Status_Success)
-    {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy)
-    {
-    }
-    if (Fapi_enableEepromBankSectors((uint32_t)1U << sector,
-                                     0U) != Fapi_Status_Success)
-    {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy)
-    {
-    }
-    return 0;
-}
-
-static int FpgaParamStoreEraseSector(void)
-{
-    if (FpgaParamStoreFapiInit(FPGA_PARAM_STORE_SECTOR) != 0)
-    {
-        return -1;
-    }
-    if (Fapi_issueAsyncCommandWithAddress(
-            Fapi_EraseSector,
-            (uint32_t *)FPGA_PARAM_STORE_BANK7_SECTOR2_BASE) != Fapi_Status_Success)
-    {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy)
-    {
-    }
-    return (FAPI_GET_FSM_STATUS == Fapi_Status_Success) ? 0 : -1;
-}
-
-static int FpgaParamStoreProgramRecord(uint32_t offset,
-                                       const FpgaParamRecord *record)
-{
-    uint32_t address = FPGA_PARAM_STORE_BANK7_SECTOR2_BASE + offset;
-    uint32_t written = 0U;
-    uint8_t chunk;
-
-    if (FpgaParamStoreFapiInit(FPGA_PARAM_STORE_SECTOR) != 0)
-    {
-        return -1;
-    }
-
-    while (written < FPGA_PARAM_STORE_RECORD_SIZE)
-    {
-        chunk = (uint8_t)((FPGA_PARAM_STORE_RECORD_SIZE - written) > 16U ? 16U : (FPGA_PARAM_STORE_RECORD_SIZE - written));
-        if (Fapi_issueProgrammingCommand(
-                (uint32_t *)(address + written),
-                (uint8_t *)record + written,
-                chunk,
-                0,
-                0,
-                Fapi_AutoEccGeneration) != Fapi_Status_Success)
-        {
-            return -1;
-        }
-        while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy)
-        {
-        }
-        if (FAPI_GET_FSM_STATUS != Fapi_Status_Success)
-        {
-            return -1;
-        }
-        written += chunk;
-    }
-
-    return (memcmp((const void *)address, record, FPGA_PARAM_STORE_RECORD_SIZE) == 0) ? 0 : -1;
-}
-
-static int FpgaBootFlagStoreEraseSector(void)
-{
-    if (FpgaParamStoreFapiInit(FPGA_BOOT_FLAG_STORE_SECTOR) != 0)
-    {
-        return -1;
-    }
-    if (Fapi_issueAsyncCommandWithAddress(
-            Fapi_EraseSector,
-            (uint32_t *)FPGA_BOOT_FLAG_STORE_BANK7_SECTOR1_BASE) != Fapi_Status_Success)
-    {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy)
-    {
-    }
-    return (FAPI_GET_FSM_STATUS == Fapi_Status_Success) ? 0 : -1;
-}
-
-static int FpgaBootStoreProgram(uint8_t flag, uint32_t resetCount)
-{
-    uint8_t data[FPGA_BOOT_FLAG_PROGRAM_SIZE];
-
-    (void)memset(data, 0xFF, sizeof(data));
-    data[0] = flag;
-    FpgaBootStoreWriteBe32(&data[1], resetCount);
-
-    if (FpgaParamStoreFapiInit(FPGA_BOOT_FLAG_STORE_SECTOR) != 0)
-    {
-        return -1;
-    }
-    if (Fapi_issueProgrammingCommand(
-            (uint32_t *)FPGA_BOOT_FLAG_STORE_BANK7_SECTOR1_BASE,
-            data,
-            sizeof(data),
-            0,
-            0,
-            Fapi_AutoEccGeneration) != Fapi_Status_Success)
-    {
-        return -1;
-    }
-    while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy)
-    {
-    }
-    if (FAPI_GET_FSM_STATUS != Fapi_Status_Success)
-    {
-        return -1;
-    }
-    return (memcmp((const void *)FPGA_BOOT_FLAG_STORE_BANK7_SECTOR1_BASE,
-                   data,
-                   sizeof(data)) == 0) ? 0 : -1;
-}
-#endif
-
-int FpgaParamStore_LoadWithVersion(FpgaStoredParams *params,
-                                   uint16_t *version)
-{
-    const uint8_t *sector;
-    const FpgaParamRecord *newest = 0;
-    const FpgaParamV2Record *v2Newest = 0;
-    const FpgaParamV1Record *v1Newest = 0;
-    uint32_t i;
-    uint32_t newestSequence = 0U;
-    uint32_t count;
-
-    if ((params == 0) || (version == 0))
-    {
-        return -1;
-    }
-
-#if !defined(FPGA_PROTOCOL_HOST_TEST)
-    FpgaParamStoreAllowBlankEepromReads();
-#endif
-    sector = (const uint8_t *)FpgaParamStoreRecords();
-    count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_RECORD_SIZE;
-    for (i = 0U; i < count; i++)
-    {
-        const FpgaParamRecord *record = (const FpgaParamRecord *)&sector[i * FPGA_PARAM_STORE_RECORD_SIZE];
-
-        if (FpgaParamRecordIsValid(record) != 0)
-        {
-            if ((newest == 0) || (record->sequence > newestSequence))
-            {
-                newest = record;
-                v2Newest = 0;
-                v1Newest = 0;
-                newestSequence = record->sequence;
+    uint32_t side,off,k,oldSeq,seen=0,h; uint8_t r[256],previous[256]; FpgaStoredParams p;
+    uint64_t seq; int version;
+    memset(s,0,sizeof(*s)); s->next[0]=NO_SLOT; s->next[1]=NO_SLOT;
+    for(side=0;side<2;side++) {
+        for(off=0;off<SECTOR_SIZE;off+=256) {
+            if(FlashTxn_Read(g_base[side]+off,r,sizeof(r))) { s->status.readErrorMask|=(uint8_t)(1U<<side); continue; }
+            if(Blank(r,sizeof(r))) {
+                int blank=FlashTxn_IsBlank(g_base[side]+off,256);
+                if(blank==1) { if(s->next[side]==NO_SLOT) s->next[side]=off; continue; }
+                if(blank<0) s->status.readErrorMask|=(uint8_t)(1U<<side);
+            }
+            s->nonblank|=(uint8_t)(1U<<side);
+            /* A torn/uncommitted header cannot override the surviving copy. */
+            if(Read32(r)==PARAM_RECORD_MAGIC && Read32(r+248)==PARAM_COMMIT_MAGIC &&
+               Read32(r+252)==(uint32_t)~PARAM_COMMIT_MAGIC &&
+               Read32(r+240)==ParamRecord_Crc32(r,240) && Read32(r+244)==~Read32(r+240) &&
+               (r[4]!=0 || r[5]!=4 || r[12]!=0 || r[13]!=1)) s->unknown=1;
+            if(!ParamRecord_Decode(r,&p,&seq)) {
+                for(h=0;h<seen;h++) {
+                    if(g_seenSequence[h]==seq) {
+                        if(FlashTxn_Read(g_seenAddress[h],previous,256)) s->status.readErrorMask|=3U;
+                        else if(memcmp(previous,r,256)) s->conflict=1;
+                    }
+                }
+                g_seenSequence[seen]=seq; g_seenAddress[seen++]=g_base[side]+off;
+                if(s->status.version<4 || seq>s->status.sequence) {
+                    s->latest=p; s->status.sequence=seq; s->status.version=4; s->status.copies=(uint8_t)(1U<<side);
+                } else if(seq==s->status.sequence) {
+                    if(!ParamRecord_Equal(&p,&s->latest)) s->conflict=1;
+                    else s->status.copies|=(uint8_t)(1U<<side);
+                }
+            }
+            /* Header OR footer identifies a V4 envelope. A damaged magic
+             * must not turn valid DC bytes into a nested legacy header. */
+            if(side==0 && Read32(r)!=PARAM_RECORD_MAGIC &&
+               !(Read32(r+248)==PARAM_COMMIT_MAGIC &&
+                 Read32(r+252)==(uint32_t)~PARAM_COMMIT_MAGIC)) {
+                for(k=0;k<256;k+=32) {
+                    if(Read32(r+k)==0x46504750UL && (r[k+4]!=0 || r[k+5]>3)) s->unknown=1;
+                    version=ParamRecord_DecodeLegacy(r+k,256-k,&p,&oldSeq);
+                    if(version) {
+                        s->legacy=1;
+                        if(s->status.version<4 && oldSeq>s->status.sequence) {
+                            s->latest=p; s->status.sequence=oldSeq; s->status.version=(uint16_t)version; s->status.copies=1;
+                        }
+                        k+=((version==3)?128U:((version==2)?64U:32U))-32U;
+                    }
+                }
             }
         }
     }
-
-    count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_V2_RECORD_SIZE;
-    for (i = 0U; i < count; i++)
-    {
-        const FpgaParamV2Record *record = (const FpgaParamV2Record *)&sector[i * FPGA_PARAM_STORE_V2_RECORD_SIZE];
-
-        if ((FpgaParamV2RecordIsValid(record) != 0) &&
-            (record->sequence > newestSequence))
-        {
-            newest = 0;
-            v2Newest = record;
-            v1Newest = 0;
-            newestSequence = record->sequence;
-        }
-    }
-
-    count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_V1_RECORD_SIZE;
-    for (i = 0U; i < count; i++)
-    {
-        const FpgaParamV1Record *record = (const FpgaParamV1Record *)&sector[i * FPGA_PARAM_STORE_V1_RECORD_SIZE];
-
-        if ((FpgaParamV1RecordIsValid(record) != 0) &&
-            (record->sequence > newestSequence))
-        {
-            newest = 0;
-            v2Newest = 0;
-            v1Newest = record;
-            newestSequence = record->sequence;
-        }
-    }
-
-    if ((newest == 0) && (v2Newest == 0) && (v1Newest == 0))
-    {
-        return -1;
-    }
-
-    if (newest != 0)
-    {
-        FpgaParamCopyRecord(params, newest);
-        *version = FPGA_PARAM_STORE_VERSION;
-    }
-    else if (v2Newest != 0)
-    {
-        FpgaParamCopyV2Record(params, v2Newest);
-        *version = FPGA_PARAM_STORE_VERSION_V2;
-    }
-    else
-    {
-        FpgaParamCopyV1Record(params, v1Newest);
-        *version = FPGA_PARAM_STORE_VERSION_V1;
-    }
-    return 0;
+    if(s->conflict) s->status.state=PARAM_STORE_CONFLICT;
+    else if(s->unknown) s->status.state=PARAM_STORE_UNKNOWN_FORMAT;
+    else if(s->status.readErrorMask) s->status.state=PARAM_STORE_IO_ERROR;
+    else if(!s->status.version) s->status.state=s->nonblank ? PARAM_STORE_CORRUPT : PARAM_STORE_EMPTY;
+    else s->status.state=(s->status.version==4 && s->status.copies!=3)?PARAM_STORE_DEGRADED_COMMITTED:PARAM_STORE_COMMITTED;
+    g_status=s->status;
 }
 
-int FpgaParamStore_Load(FpgaStoredParams *params)
+int FpgaParamStore_LoadWithVersion(FpgaStoredParams *p,uint16_t *version)
 {
-    uint16_t version;
-
-    return FpgaParamStore_LoadWithVersion(params, &version);
+    FlashTicket t; ScanResult s;
+    if(!p || !version || FlashTxn_Begin(FLASH_OWNER_PARAMS,&t)) return -1;
+    Scan(&s);
+    if(FlashTxn_End(&t)) return -1;
+    if(!s.status.version || s.conflict || s.unknown) return -1;
+    *p=s.latest; *version=s.status.version; return 0;
 }
-
+int FpgaParamStore_Load(FpgaStoredParams *p)
+{ uint16_t v; return FpgaParamStore_LoadWithVersion(p,&v); }
+void FpgaParamStore_GetStatus(ParamStoreStatus *s) { if(s) *s=g_status; }
 int FpgaParamStore_ParamsAreCorrupt(void)
 {
-    const uint8_t *sector;
-    uint32_t i;
-    uint32_t count;
-    int sawNonBlank = 0;
-    int sawValid = 0;
-
-#if !defined(FPGA_PROTOCOL_HOST_TEST)
-    FpgaParamStoreAllowBlankEepromReads();
-#endif
-    sector = (const uint8_t *)FpgaParamStoreRecords();
-    count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_RECORD_SIZE;
-    for (i = 0U; i < count; i++)
-    {
-        const FpgaParamRecord *record = (const FpgaParamRecord *)&sector[i * FPGA_PARAM_STORE_RECORD_SIZE];
-        if (FpgaParamRecordIsBlank(record) == 0)
-        {
-            sawNonBlank = 1;
-            if (FpgaParamRecordIsValid(record) != 0)
-            {
-                sawValid = 1;
-            }
-        }
-    }
-
-    count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_V2_RECORD_SIZE;
-    for (i = 0U; i < count; i++)
-    {
-        const FpgaParamV2Record *record = (const FpgaParamV2Record *)&sector[i * FPGA_PARAM_STORE_V2_RECORD_SIZE];
-        if (FpgaParamV2RecordIsValid(record) != 0)
-        {
-            sawValid = 1;
-        }
-    }
-
-    count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_V1_RECORD_SIZE;
-    for (i = 0U; i < count; i++)
-    {
-        const FpgaParamV1Record *record = (const FpgaParamV1Record *)&sector[i * FPGA_PARAM_STORE_V1_RECORD_SIZE];
-        if (FpgaParamV1RecordIsValid(record) != 0)
-        {
-            sawValid = 1;
-        }
-    }
-
-    return ((sawNonBlank != 0) && (sawValid == 0)) ? 1 : 0;
+    FpgaStoredParams p; (void)FpgaParamStore_Load(&p);
+    return g_status.state!=PARAM_STORE_EMPTY && g_status.state!=PARAM_STORE_COMMITTED;
 }
-
-int FpgaParamStore_EraseParams(void)
+int FpgaParamStore_BeginUpdate(FpgaStoredParams *p)
 {
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-    FpgaParamStoreEnsureInitialized();
-    if (g_fpgaEraseParamsFailure != 0U)
-    {
-        return -1;
+    if(!p || g_updateActive || FlashTxn_Begin(FLASH_OWNER_PARAMS,&g_ticket)) return PARAM_STORE_BUSY;
+    g_updateActive=1; Scan(&g_scan);
+    if(g_scan.unknown || g_scan.conflict || g_scan.status.readErrorMask ||
+       (!g_scan.status.version && g_scan.nonblank)) {
+        int result=(int)g_scan.status.state; FpgaParamStore_CancelUpdate(); return result;
     }
-    (void)memset(g_fpgaParamStoreSector, 0xFF, sizeof(g_fpgaParamStoreSector));
+    if(g_scan.status.version) *p=g_scan.latest;
+    else ParamRecord_Defaults(p);
     return 0;
-#else
-    return FpgaParamStoreEraseSector();
-#endif
 }
-
-int FpgaParamStore_Save(const FpgaStoredParams *params)
+void FpgaParamStore_CancelUpdate(void)
 {
-    uint8_t *sector;
-    FpgaParamRecord record;
-    uint32_t i;
-    uint32_t nextIndex = FPGA_PARAM_STORE_EMPTY_U32;
-    uint32_t nextSequence = 1U;
-    uint32_t count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_RECORD_SIZE;
-
-    if (params == 0)
-    {
-        return -1;
-    }
-
-    sector = (uint8_t *)FpgaParamStoreRecords();
-    for (i = 0U; i < count; i++)
-    {
-        FpgaParamRecord *current = (FpgaParamRecord *)&sector[i * FPGA_PARAM_STORE_RECORD_SIZE];
-
-        if (FpgaParamRecordIsBlank(current) != 0)
-        {
-            if (nextIndex == FPGA_PARAM_STORE_EMPTY_U32)
-            {
-                nextIndex = i;
-            }
-        }
-        else if (FpgaParamRecordIsValid(current) != 0)
-        {
-            if (current->sequence >= nextSequence)
-            {
-                nextSequence = current->sequence + 1U;
-            }
-        }
-    }
-
-    count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_V2_RECORD_SIZE;
-    for (i = 0U; i < count; i++)
-    {
-        const FpgaParamV2Record *v2 = (const FpgaParamV2Record *)&sector[i * FPGA_PARAM_STORE_V2_RECORD_SIZE];
-
-        if ((FpgaParamV2RecordIsValid(v2) != 0) &&
-            (v2->sequence >= nextSequence))
-        {
-            nextSequence = v2->sequence + 1U;
-        }
-    }
-
-    count = FPGA_PARAM_STORE_BANK7_SECTOR2_SIZE / FPGA_PARAM_STORE_V1_RECORD_SIZE;
-    for (i = 0U; i < count; i++)
-    {
-        const FpgaParamV1Record *v1 = (const FpgaParamV1Record *)&sector[i * FPGA_PARAM_STORE_V1_RECORD_SIZE];
-
-        if ((FpgaParamV1RecordIsValid(v1) != 0) &&
-            (v1->sequence >= nextSequence))
-        {
-            nextSequence = v1->sequence + 1U;
-        }
-    }
-
-    if (nextIndex == FPGA_PARAM_STORE_EMPTY_U32)
-    {
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-        (void)memset(g_fpgaParamStoreSector, 0xFF, sizeof(g_fpgaParamStoreSector));
-        nextIndex = 0U;
-#else
-        if (FpgaParamStoreEraseSector() != 0)
-        {
-            return -1;
-        }
-        nextIndex = 0U;
-#endif
-    }
-
-    FpgaParamBuildRecord(params, nextSequence, &record);
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-    (void)memcpy(&sector[nextIndex * FPGA_PARAM_STORE_RECORD_SIZE], &record, sizeof(record));
-    return 0;
-#else
-    return FpgaParamStoreProgramRecord(nextIndex * FPGA_PARAM_STORE_RECORD_SIZE,
-                                       &record);
-#endif
+    if(g_updateActive) { (void)FlashTxn_End(&g_ticket); g_updateActive=0; }
 }
+int FpgaParamStore_ResultHasSnapshot(int result)
+{ return result==0 || result==PARAM_STORE_UNCHANGED || result==PARAM_STORE_DEGRADED_COMMITTED; }
 
+/* The caller keeps the other replica (or A legacy) intact throughout this call. */
+static int WriteSide(unsigned side,const FpgaStoredParams *p,uint64_t seq)
+{
+    uint32_t off=g_scan.next[side],i; uint8_t verify[256];
+    FpgaStoredParams decoded; uint64_t got;
+    if((side==0 && g_scan.legacy) || off==NO_SLOT) {
+        if(FlashTxn_Erase(&g_ticket,g_base[side])) return -1;
+        off=0;
+        for(i=0;i<SECTOR_SIZE;i+=256) {
+            if(FlashTxn_IsBlank(g_base[side]+i,256)!=1) return -1;
+        }
+    }
+    if(FlashTxn_IsBlank(g_base[side]+off,256)!=1) return -1;
+    for(i=0;i<240;i+=16) if(FlashTxn_Program(&g_ticket,g_base[side]+off+i,g_encoded+i,16)) return -1;
+    if(FlashTxn_Program(&g_ticket,g_base[side]+off+240,g_encoded+240,8)) return -1;
+    if(FlashTxn_Read(g_base[side]+off,verify,256) || memcmp(verify,g_encoded,248) || !Blank(verify+248,8)) return -1;
+    /* Never program this ECC unit before the payload is verified. */
+    (void)FlashTxn_Program(&g_ticket,g_base[side]+off+248,g_encoded+248,8);
+    if(FlashTxn_Read(g_base[side]+off,verify,256)) return PARAM_STORE_COMMIT_UNCERTAIN;
+    if(ParamRecord_Decode(verify,&decoded,&got) || got!=seq || !ParamRecord_Equal(&decoded,p)) return -1;
+    return 0;
+}
+int FpgaParamStore_CommitUpdate(const FpgaStoredParams *p)
+{
+    uint64_t seq; unsigned first,second; int result,writeResult; uint8_t repairing;
+    if(!g_updateActive) return PARAM_STORE_BUSY;
+    result=PARAM_STORE_INVALID;
+    if(ParamRecord_Validate(p)) goto done;
+    repairing=(uint8_t)(g_scan.status.version==4 && g_scan.status.copies!=3);
+    if(repairing) {
+        if(!ParamRecord_Equal(p,&g_scan.latest)) { result=PARAM_STORE_NEEDS_REPAIR; goto done; }
+        seq=g_scan.status.sequence;
+        first=(g_scan.status.copies==1)?1:0; second=2;
+    } else {
+        if(g_scan.status.version==4 && ParamRecord_Equal(p,&g_scan.latest)) { result=0; goto done; }
+        if(g_scan.status.sequence==UINT64_MAX) { result=PARAM_STORE_SEQUENCE_EXHAUSTED; goto done; }
+        seq=g_scan.status.sequence+1;
+        first=(g_scan.status.version && g_scan.status.version<4)?1:0; second=1-first;
+    }
+    if(ParamRecord_Encode(p,seq,g_encoded)) goto done;
+    writeResult=WriteSide(first,p,seq);
+    if(!writeResult && second<2) writeResult=WriteSide(second,p,seq);
+    if(FlashTxn_IsQuarantined()) { result=PARAM_STORE_COMMIT_UNCERTAIN; goto done; }
+    /* Re-scan also adjudicates an API error after a successful commit. */
+    Scan(&g_scan);
+    if(g_scan.status.readErrorMask || g_scan.conflict || g_scan.unknown) result=PARAM_STORE_COMMIT_UNCERTAIN;
+    else if(g_scan.status.version==4 && g_scan.status.sequence==seq && ParamRecord_Equal(&g_scan.latest,p))
+        result=(g_scan.status.copies==3)?0:PARAM_STORE_DEGRADED_COMMITTED;
+    else result=repairing?PARAM_STORE_NEEDS_REPAIR:PARAM_STORE_IO_ERROR;
+    (void)writeResult;
+done:
+    if(FlashTxn_End(&g_ticket)) result=PARAM_STORE_COMMIT_UNCERTAIN;
+    g_updateActive=0;
+    return result;
+}
+int FpgaParamStore_Save(const FpgaStoredParams *p)
+{
+    FpgaStoredParams current; int result;
+    if(ParamRecord_Validate(p)) return PARAM_STORE_INVALID;
+    result=FpgaParamStore_BeginUpdate(&current);
+    return result ? result : FpgaParamStore_CommitUpdate(p);
+}
 int FpgaParamStore_LoadDataTransferEnabled(uint8_t *enabled)
 {
-    FpgaStoredParams params;
-
-    if (enabled == 0)
-    {
-        return -1;
-    }
-    if (FpgaParamStore_Load(&params) != 0)
-    {
-        *enabled = 0U;
-        return -1;
-    }
-    *enabled = (params.dataTransferEnabled != 0U) ? 1U : 0U;
-    return 0;
+    FpgaStoredParams p;
+    if(!enabled) return -1;
+    *enabled=0;
+    if(FpgaParamStore_Load(&p)) return -1;
+    *enabled=p.dataTransferEnabled; return 0;
 }
-
 int FpgaParamStore_SaveDataTransferEnabled(uint8_t enabled)
 {
-    FpgaStoredParams params;
-    uint16_t version = 0U;
-    uint8_t normalizedEnabled = (enabled != 0U) ? 1U : 0U;
-
-    if (FpgaParamStore_LoadWithVersion(&params, &version) != 0)
-    {
-        FpgaParamStoreInitDefaults(&params);
-    }
-    else if ((version < FPGA_PARAM_STORE_FORMAT_VERSION) &&
-             (params.rateMode <= 2U))
-    {
-        params.rateMode = (uint8_t)(params.rateMode + 6U);
-    }
-    if ((version == FPGA_PARAM_STORE_FORMAT_VERSION) &&
-        (params.dataTransferEnabled == normalizedEnabled))
-    {
-        return 0;
-    }
-    params.dataTransferEnabled = normalizedEnabled;
-    return FpgaParamStore_Save(&params);
+    FpgaStoredParams p; int result;
+    if(enabled>1) return PARAM_STORE_INVALID;
+    result=FpgaParamStore_BeginUpdate(&p);
+    if(result) return result;
+    p.dataTransferEnabled=enabled;
+    return FpgaParamStore_CommitUpdate(&p);
 }
-
-int FpgaParamStore_LoadBootFlag(uint8_t *flag)
-{
-    if (flag == 0)
-    {
-        return -1;
-    }
-
-#if !defined(FPGA_PROTOCOL_HOST_TEST)
-    FpgaParamStoreAllowBlankEepromReads();
-#else
-    if (g_fpgaBootFlagReadbackOverride != 0U)
-    {
-        *flag = g_fpgaBootFlagReadbackValue;
-        return 0;
-    }
-#endif
-    *flag = FpgaBootFlagStoreBytes()[0];
-    return 0;
-}
-
-int FpgaParamStore_SaveBootFlag(uint8_t flag)
-{
-    uint32_t resetCount = 0U;
-
-    (void)FpgaParamStore_LoadResetCount(&resetCount);
 #if defined(FPGA_PROTOCOL_HOST_TEST)
-    FpgaParamStoreEnsureInitialized();
-    if (g_fpgaBootFlagSaveFailure != 0U)
-    {
-        return -1;
-    }
-    (void)memset(g_fpgaBootFlagStoreSector, 0xFF, sizeof(g_fpgaBootFlagStoreSector));
-    g_fpgaBootFlagStoreSector[0] = flag;
-    FpgaBootStoreWriteBe32(&g_fpgaBootFlagStoreSector[1], resetCount);
-    return 0;
-#else
-    if (FpgaBootFlagStoreEraseSector() != 0)
-    {
-        return -1;
-    }
-    return FpgaBootStoreProgram(flag, resetCount);
-#endif
-}
-
-int FpgaParamStore_LoadResetCount(uint32_t *count)
-{
-    if (count == 0)
-    {
-        return -1;
-    }
-
-#if !defined(FPGA_PROTOCOL_HOST_TEST)
-    FpgaParamStoreAllowBlankEepromReads();
-#endif
-    *count = FpgaBootStoreReadResetCount();
-    return 0;
-}
-
-int FpgaParamStore_SaveResetCount(uint32_t count)
-{
-    uint8_t flag = 0xFFU;
-
-    (void)FpgaParamStore_LoadBootFlag(&flag);
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-    FpgaParamStoreEnsureInitialized();
-    (void)memset(g_fpgaBootFlagStoreSector, 0xFF, sizeof(g_fpgaBootFlagStoreSector));
-    g_fpgaBootFlagStoreSector[0] = flag;
-    FpgaBootStoreWriteBe32(&g_fpgaBootFlagStoreSector[1], count);
-    return 0;
-#else
-    if (FpgaBootFlagStoreEraseSector() != 0)
-    {
-        return -1;
-    }
-    return FpgaBootStoreProgram(flag, count);
-#endif
-}
-
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-void FpgaParamStore_TestErase(void)
-{
-    g_fpgaParamStoreInitialized = 1U;
-    (void)memset(g_fpgaParamStoreSector, 0xFF, sizeof(g_fpgaParamStoreSector));
-    (void)memset(g_fpgaBootFlagStoreSector, 0xFF, sizeof(g_fpgaBootFlagStoreSector));
-    g_fpgaBootFlagSaveFailure = 0U;
-    g_fpgaBootFlagReadbackOverride = 0U;
-    g_fpgaBootFlagReadbackValue = 0xFFU;
-    g_fpgaEraseParamsFailure = 0U;
-}
-
-void FpgaParamStore_TestCorrupt(void)
-{
-    g_fpgaParamStoreInitialized = 1U;
-    (void)memset(g_fpgaParamStoreSector, 0x00, FPGA_PARAM_STORE_RECORD_SIZE);
-}
-
-void FpgaParamStore_TestSetBootFlagSaveFailure(uint8_t enabled)
-{
-    g_fpgaBootFlagSaveFailure = enabled;
-}
-
-void FpgaParamStore_TestSetBootFlagReadback(uint8_t enabled, uint8_t value)
-{
-    g_fpgaBootFlagReadbackOverride = enabled;
-    g_fpgaBootFlagReadbackValue = value;
-}
-
-void FpgaParamStore_TestSetEraseParamsFailure(uint8_t enabled)
-{
-    g_fpgaEraseParamsFailure = enabled;
-}
-
-void FpgaParamStore_TestSeedVersion2(const FpgaStoredParams *params,
-                                     uint32_t sequence)
-{
-    FpgaParamV2Record record;
-
-    FpgaParamStore_TestErase();
-    if (params == 0)
-    {
-        return;
-    }
-    (void)memset(&record, 0xFF, sizeof(record));
-    record.magic = FPGA_PARAM_STORE_MAGIC;
-    record.version = FPGA_PARAM_STORE_VERSION_V2;
-    record.length = FPGA_PARAM_STORE_V2_LENGTH;
-    record.sequence = sequence;
-    record.workMode = params->workMode;
-    record.rateMode = params->rateMode;
-    record.slotConfig = params->slotConfig;
-    record.txPower = params->txPower;
-    record.centerFreqHz = params->centerFreqHz;
-    record.rfMask = params->rfMask;
-    record.dcValidMask = params->dcValidMask;
-    record.reserved0[0] = (params->dataTransferEnabled != 0U) ? 1U : 0U;
-    (void)memcpy(record.dcI, params->dcI, sizeof(record.dcI));
-    (void)memcpy(record.dcQ, params->dcQ, sizeof(record.dcQ));
-    record.checksum = FpgaParamV2Checksum(&record);
-    (void)memcpy(g_fpgaParamStoreSector, &record, sizeof(record));
-}
+void FpgaParamStore_TestErase(void) { FlashTxn_TestReset(); g_updateActive=0; memset(&g_status,0,sizeof(g_status)); }
+void FpgaParamStore_TestCorrupt(void) { memset(FlashTxn_TestBytes(g_base[0]),0,256); }
+void FpgaParamStore_TestReboot(void) { FlashTxn_TestReboot(); g_updateActive=0; memset(&g_status,0,sizeof(g_status)); }
 #endif

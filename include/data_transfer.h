@@ -141,7 +141,7 @@ extern "C"
     int DataTransfer_AppendCaptureRawData(const DataTransferCaptureChunk *chunk);
     int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk);
     int DataTransfer_StartTransmit(void);
-    void DataTransfer_StopTransmit(void);
+    int DataTransfer_StopTransmit(void);
     void DataTransfer_SetUtcSeconds(uint32_t utcSeconds);
     uint32_t DataTransfer_GetPendingLength(void);
     uint32_t DataTransfer_ReadPending(uint32_t offset, uint8_t *data, uint32_t length);

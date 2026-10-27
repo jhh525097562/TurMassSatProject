@@ -87,6 +87,7 @@ $sourceFiles = @(
     'source/sci_common.c',
     'source/Fapi_UserDefinedFunctions.c',
     'source/bl_startup_state.c',
+    'source/flash_txn.c',
     'source/miaoyue_image_validation.c',
     'source/miaoyue_protocol.c',
     'source/miaoyue_reset_reason.c',

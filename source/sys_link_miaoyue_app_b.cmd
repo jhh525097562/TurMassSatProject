@@ -10,8 +10,8 @@ MEMORY
     APPSTATUS (R) : origin=0x00100000 length=0x00000020
     VECTORS   (X) : origin=0x00100020 length=0x00000020
     FLASH0   (RX) : origin=0x00100040 length=0x000DFFC0
-    STACKS  (RW) : origin=0x08000000 length=0x00001500
-    RAM     (RW) : origin=0x08001500 length=0x0003EB00
+    STACKS  (RW) : origin=0x08000000 length=0x00002500
+    RAM     (RW) : origin=0x08002500 length=0x0003DB00
     SDRAM_TK8710 (RW) : origin=0x80000000 length=0x007F0000
     SDRAM_TEST   (RW) : origin=0x807F0000 length=0x00010000
 }
@@ -27,7 +27,7 @@ SECTIONS
                 LOAD_SIZE(apiLoadSize)
     {
         -l F021_API_CortexR4_BE_V3D16.lib(.text)
-        miaoyue_image_writer.obj(.flashAPI)
+        flash_txn.obj(.flashAPI)
     }
     .text    : {} > FLASH0
     .const   : {} > FLASH0

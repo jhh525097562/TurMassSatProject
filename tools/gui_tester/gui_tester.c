@@ -4424,6 +4424,7 @@ static void MiaoyueGuiCanRecvCallback(void* DevHandle,
 
 static int MiaoyueGuiCanAdapterOpen(MiaoyueGuiCanAdapter* adapter)
 {
+    const char *requestedSerial = getenv("MIAOYUE_CAN_SERIAL");
     char serialNumber[64];
     char* scanText;
     char* serialStart;
@@ -4441,9 +4442,16 @@ static int MiaoyueGuiCanAdapterOpen(MiaoyueGuiCanAdapter* adapter)
         return 0;
     }
     device = NULL;
+    if ((requestedSerial != NULL) && (requestedSerial[0] != '\0')) {
+        device = g_DevOpen(dev_can, (char *)requestedSerial, 0);
+        if (device == NULL) {
+            adapter->state = MIAOYUE_GUI_CAN_ADAPTER_NOT_CONFIGURED;
+            return -1;
+        }
+    }
     selectedIndex = (g_app.spi1Device != NULL) ?
         SelectedComboIndex(g_app.spi1Device) : -1;
-    if ((selectedIndex >= 0) && (selectedIndex < g_app.deviceCount)) {
+    if ((device == NULL) && (selectedIndex >= 0) && (selectedIndex < g_app.deviceCount)) {
         DeviceEntry* selected = &g_app.devices[selectedIndex];
         if (selected->type == DEVICE_ENTRY_SN) {
             device = g_DevOpen(dev_can, selected->sn, 0);

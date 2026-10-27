@@ -3,6 +3,8 @@
  */
 
 #include "sys_common.h"
+#include "fpga_param_store.h"
+#include "flash_txn.h"
 
 /* USER CODE BEGIN (1) */
 #if defined(PLATFORM_TMS570)
@@ -146,6 +148,7 @@ static uint8 MiaoyueApp_Init(void);
 static void MiaoyueApp_CopyFlashApiToRam(void);
 static void MiaoyueApp_Process(void);
 static void MiaoyueApp_ServiceDuringFlash(void);
+static void MiaoyueApp_ServiceDuringSpiFlash(void);
 static uint8 MiaoyueApp_LoadBootState(void);
 static void MiaoyueApp_InitCanMailbox(void);
 
@@ -158,10 +161,12 @@ int main(void)
 /* USER CODE BEGIN (3) */
 #if defined(PLATFORM_TMS570)
     MiaoyueApp_CopyFlashApiToRam();
+    if(FlashTxn_Init()!=0) SatMainHaltAt(SAT_MAIN_STAGE_MIAOYUE_INIT_FAIL);
     if (MiaoyueApp_Init() == 0U) {
         SatMainHaltAt(SAT_MAIN_STAGE_MIAOYUE_INIT_FAIL);
     }
     SatMainInitConsoleRxInterrupt();
+    SpiFlash_SetServiceCallback(MiaoyueApp_ServiceDuringSpiFlash);
     _enable_interrupt_();
 
     SatMainLog("\r\nMiaoyue CAN/RS422 payload start\r\n");
@@ -400,8 +405,8 @@ static void MiaoyueApp_PollCanRx(void)
 
 static void MiaoyueApp_ProcessCan(uint32 nowMs)
 {
-    MiaoyueApp_PollCanRx();
     (void)MiaoyueCanLink_ProcessQueued(&g_miaoyueCanLink);
+    MiaoyueApp_PollCanRx();
     if (((canREG1->ES & 0x80U) != 0U) ||
         ((canREG2->ES & 0x80U) != 0U) ||
         ((nowMs - g_miaoyueLastMasterMs) >= 60000U)) {
@@ -416,6 +421,15 @@ static void MiaoyueApp_ServiceDuringFlash(void)
     uint32 nowMs = (uint32)(TK8710GetTimeUs() / 1000U);
 
     MiaoyueApp_ProcessCan(nowMs);
+}
+
+static void MiaoyueApp_ServiceDuringSpiFlash(void)
+{
+    uint32 nowMs = (uint32)(TK8710GetTimeUs() / 1000U);
+    ExternalWatchdog_Process(nowMs);
+    MiaoyueCanLink_DeferControl(&g_miaoyueCanLink, 1U);
+    MiaoyueApp_PollCanRx();
+    MiaoyueCanLink_DeferControl(&g_miaoyueCanLink, 0U);
 }
 
 static void MiaoyueApp_Process(void)
@@ -709,7 +723,8 @@ static void SatMainPrintHelp(void)
     SatMainLog("AT commands:\r\n");
     SatMainLog("  AT\r\n");
     SatMainLog("  AT+HELP\r\n");
-    SatMainLog("  AT+PRINTMODE=<target>,<mode>\r\n");
+    SatMainLog("  AT+PRINTMODE=<target>,<mode> (reserved, unsupported)\r\n");
+    SatMainLog("  AT+PARAMSTORE\r\n");
     SatMainLog("  AT+SETPARAM=<rate>,<s0len>,<s0gap>,<s1len>,<s1gap>,<s2len>,<s2gap>,<s3len>,<s3gap>,<freq>,<rxgain>,<txgain>,<antmask>,<rfmask>\r\n");
     SatMainLog("  AT+SETSWEEP=<startHz>,<endHz>,<sweepMode>\r\n");
     SatMainLog("  AT+SWEEPRESULT=<startIndex>,<count>\r\n");
@@ -1484,6 +1499,25 @@ static int SatMainDataTransferClear(void)
     return 0;
 }
 
+/* Destructive diagnostics must not clear live data or interrupt a mode. */
+static int SatMainFlashDiagnosticReady(void)
+{
+    DataTransferSnapshot transfer;
+    DataTransfer_GetSnapshot(&transfer);
+    if ((SatPayloadApp_GetState() != SAT_PAYLOAD_STATE_CONTROL_READY) ||
+        (transfer.transmitActive != 0U))
+    {
+        SatMainLog("ERROR flash diagnostic busy; STOP mode and data transfer first\r\n");
+        return 0;
+    }
+    if (DataTransfer_GetPendingLength() != 0U)
+    {
+        SatMainLog("ERROR flash diagnostic pending data; use DTCLEAR explicitly\r\n");
+        return 0;
+    }
+    return 1;
+}
+
 static int SatMainDataTransferFlashTest(void)
 {
     uint8_t tx[SAT_MAIN_DT_FLASH_TEST_LEN];
@@ -1499,7 +1533,12 @@ static int SatMainDataTransferFlashTest(void)
         rx[i] = 0U;
     }
 
-    (void)DataTransfer_ClearPending();
+    if ((SatMainFlashDiagnosticReady() == 0) ||
+        (DataTransfer_ClearPending() != 0))
+    {
+        SatMainLog("DTFLASHTEST prepare=FAIL\r\n");
+        return -1;
+    }
     if (SpiFlash_Init() != 0)
     {
         SatMainLog("DTFLASHTEST init=FAIL\r\n");
@@ -1614,7 +1653,12 @@ static int SatMainDataTransferFlash2Test(void)
         rx1[i] = 0U;
     }
 
-    (void)DataTransfer_ClearPending();
+    if ((SatMainFlashDiagnosticReady() == 0) ||
+        (DataTransfer_ClearPending() != 0))
+    {
+        SatMainLog("DTFLASH2TEST prepare=FAIL\r\n");
+        return -1;
+    }
     if (SpiFlash_Init() != 0)
     {
         SatMainLog("DTFLASH2TEST init=FAIL\r\n");
@@ -1819,6 +1863,24 @@ static int SatMainHandleCommand(char *line)
     {
         line++;
     }
+    if(MiaoyueRs422AppUpgrade_IsActive() && strcmp(line,"AT") && strcmp(line,"AT+VER") &&
+       strcmp(line,"AT+STATE") && strcmp(line,"AT+TM") && strcmp(line,"AT+SELFTEST") &&
+       strcmp(line,"AT+PARAMSTORE")) {
+        SatMainLog("ERROR upgrade busy\r\n"); return -1;
+    }
+    if(strcmp(line,"AT+PARAMSTORE")==0) {
+        FpgaStoredParams stored; ParamStoreStatus status;
+        (void)FpgaParamStore_Load(&stored); FpgaParamStore_GetStatus(&status);
+        SatMainLog("PARAMSTORE state="); SatMainLogU32((uint32_t)(-(int)status.state));
+        SatMainLog(" version="); SatMainLogU32(status.version);
+        SatMainLog(" seqHi="); SatMainLogHex32((uint32_t)(status.sequence>>32));
+        SatMainLog(" seqLo="); SatMainLogHex32((uint32_t)status.sequence);
+        SatMainLog(" copies="); SatMainLogU32(status.copies);
+        SatMainLog(" readErrors="); SatMainLogU32(status.readErrorMask);
+        SatMainLog(" isolated="); SatMainLogU32((uint32_t)FlashTxn_IsQuarantined());
+        SatMainLog("\r\nOK\r\n"); return 0;
+    }
+
     if (strcmp(line, "AT") == 0)
     {
         SatMainLog("OK\r\n");
@@ -1983,8 +2045,15 @@ static int SatMainHandleCommand(char *line)
     }
     if (strncmp(line, "AT+PRINTMODE=", 13) == 0)
     {
-        SatMainLog("OK\r\n");
-        return 0;
+        if (SatMainParseList(line + 13, values, 2U) != 0)
+        {
+            SatMainLog("ERROR PRINTMODE needs 2 values\r\n");
+        }
+        else
+        {
+            SatMainLog("ERROR PRINTMODE unsupported\r\n");
+        }
+        return -1;
     }
     if (strcmp(line, "AT+SELFTEST") == 0)
     {

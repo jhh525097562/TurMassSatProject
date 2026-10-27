@@ -231,11 +231,7 @@ int MiaoyueAdp_ExecuteAction(MiaoyueAdpContext *context,
             if (action->value.data_transfer_enabled != 0U) {
                 return CallVoidResult(ops->start_data_transfer, ops->user);
             }
-            if (ops->stop_data_transfer == 0) {
-                return MIAOYUE_ADP_ERR_UNSUPPORTED;
-            }
-            ops->stop_data_transfer(ops->user);
-            return MIAOYUE_ADP_OK;
+            return CallVoidResult(ops->stop_data_transfer, ops->user);
 
         case MIAOYUE_ADP_ACTION_SET_UTC:
             if (ops->set_utc_seconds == 0) {
