@@ -626,13 +626,28 @@ static void FpgaLoadAndIncrementResetCount(void)
 {
     uint32_t count = 0U;
 
-    (void)FpgaParamStore_LoadResetCount(&count);
+    if (FpgaParamStore_LoadResetCount(&count) != 0)
+    {
+        AppFaults_Set(APP_FAULT_PARAM_CHECKSUM);
+        return;
+    }
+    g_fpga.resetCount = count;
+    if (FpgaParamStore_Repair() != 0)
+    {
+        AppFaults_Set(APP_FAULT_PARAM_CHECKSUM);
+        return;
+    }
     if (count != 0xFFFFFFFFUL)
     {
         count++;
     }
+    if (FpgaParamStore_SaveResetCount(count) != 0)
+    {
+        AppFaults_Set(APP_FAULT_PARAM_CHECKSUM);
+        (void)FpgaParamStore_LoadResetCount(&g_fpga.resetCount);
+        return;
+    }
     g_fpga.resetCount = count;
-    (void)FpgaParamStore_SaveResetCount(count);
 }
 
 static void FpgaInitDefaultParams(SatPayloadWorkParams *params)
@@ -676,19 +691,6 @@ static void FpgaMakeTkWorkParams(const SatPayloadWorkParams *protocolParams,
     }
 }
 
-static void FpgaMakeStoredParams(FpgaStoredParams *stored)
-{
-    stored->workMode = g_fpga.activeMode;
-    stored->rateMode = g_fpga.pendingParams.rates[0].rateMode;
-    stored->slotConfig = g_fpga.slotConfig;
-    stored->txPower = g_fpga.txPower;
-    stored->centerFreqHz = g_fpga.pendingParams.centerFreqHz;
-    stored->rfMask = g_fpga.pendingParams.rfMask;
-    stored->dcValidMask = g_fpga.dcValidMask;
-    (void)memcpy(stored->dcI, g_fpga.dcI, sizeof(stored->dcI));
-    (void)memcpy(stored->dcQ, g_fpga.dcQ, sizeof(stored->dcQ));
-}
-
 static void FpgaApplyStoredParamsToContext(const FpgaStoredParams *stored)
 {
     FpgaInitDefaultParams(&g_fpga.pendingParams);
@@ -706,12 +708,29 @@ static void FpgaApplyStoredParamsToContext(const FpgaStoredParams *stored)
     (void)memcpy(g_fpga.dcQ, stored->dcQ, sizeof(g_fpga.dcQ));
 }
 
-static int FpgaSaveCurrentParams(void)
+static int FpgaSaveCurrentParams(uint8_t command)
 {
     FpgaStoredParams stored;
+    int result = FpgaParamStore_BeginUpdate(&stored);
 
-    FpgaMakeStoredParams(&stored);
-    if (FpgaParamStore_Save(&stored) != 0)
+    if (result == 0)
+    {
+        /* AT may have changed any other field since the protocol cache loaded. */
+        switch (command)
+        {
+        case FPGA_CMD_WORK_MODE: stored.workMode = g_fpga.activeMode; break;
+        case FPGA_CMD_RATE: stored.rateMode = g_fpga.pendingParams.rates[0].rateMode; break;
+        case FPGA_CMD_SLOT: stored.slotConfig = g_fpga.slotConfig; break;
+        case FPGA_CMD_TX_POWER: stored.txPower = g_fpga.txPower; break;
+        case FPGA_CMD_FREQ: stored.centerFreqHz = g_fpga.pendingParams.centerFreqHz; break;
+        case FPGA_CMD_RF_CHANNEL: stored.rfMask = g_fpga.pendingParams.rfMask; break;
+        default:
+            FpgaParamStore_CancelUpdate();
+            return -1;
+        }
+        result = FpgaParamStore_CommitUpdate(&stored);
+    }
+    if (result != 0)
     {
         g_fpga.lastResult = FPGA_PARAM_STORE_RESULT_FAIL;
         return -1;
@@ -721,16 +740,23 @@ static int FpgaSaveCurrentParams(void)
 
 static int FpgaSaveDcParams(uint8_t antenna, int16_t iDc, int16_t qDc)
 {
+    int result;
     if (antenna >= 8U)
     {
         g_fpga.lastResult = SAT_PAYLOAD_ERR_PARAM;
         return -1;
     }
 
+    result = FpgaParamStore_SaveDc(antenna, iDc, qDc);
+    if (result != 0)
+    {
+        g_fpga.lastResult = FPGA_PARAM_STORE_RESULT_FAIL;
+        return -1;
+    }
     g_fpga.dcI[antenna] = iDc;
     g_fpga.dcQ[antenna] = qDc;
     g_fpga.dcValidMask = (uint8_t)(g_fpga.dcValidMask | (uint8_t)(1U << antenna));
-    return FpgaSaveCurrentParams();
+    return 0;
 }
 
 static int FpgaWriteBootFlagWithReadback(uint8_t flag, const char *label,
@@ -911,15 +937,16 @@ static int FpgaHandleDcParamsCommand(const uint8_t *frame)
     request.payload.rfTxDc.antenna = antenna;
     request.payload.rfTxDc.iDc = iDc;
     request.payload.rfTxDc.qDc = qDc;
+    if ((g_fpga.restoringDcParams == 0U) &&
+        (FpgaSaveDcParams(antenna, iDc, qDc) != 0))
+    {
+        return -1;
+    }
     if (FpgaHandleTelecommand(&request, &response) < SAT_PAYLOAD_OK)
     {
         return -1;
     }
-    if (g_fpga.restoringDcParams != 0U)
-    {
-        return 0;
-    }
-    return FpgaSaveDcParams(antenna, iDc, qDc);
+    return 0;
 }
 
 static void FpgaRestoreStoredDcParams(void)
@@ -967,7 +994,7 @@ static int FpgaDispatchCommand(const uint8_t *frame)
             return -1;
         }
         g_fpga.activeMode = frame[3];
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_RATE:
         if (frame[3] > FPGA_PROTOCOL_RATE_MAX)
@@ -983,17 +1010,17 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         {
             return -1;
         }
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_SLOT:
         g_fpga.slotConfig = frame[3];
         g_fpga.lastResult = SAT_PAYLOAD_OK;
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_TX_POWER:
         g_fpga.txPower = frame[3];
         g_fpga.lastResult = SAT_PAYLOAD_OK;
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_FREQ:
         FpgaEnsurePendingParams();
@@ -1004,7 +1031,7 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         {
             return -1;
         }
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_RF_CHANNEL:
         FpgaEnsurePendingParams();
@@ -1013,7 +1040,7 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         {
             return -1;
         }
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_RESET:
         FpgaLogRcOk(frame, 1U);
@@ -1066,7 +1093,7 @@ static int FpgaDispatchCommand(const uint8_t *frame)
             return -1;
         }
         g_fpga.activeMode = frame[3];
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_RATE:
         if (frame[3] > FPGA_PROTOCOL_RATE_MAX)
@@ -1082,17 +1109,17 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         {
             return -1;
         }
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_SLOT:
         g_fpga.slotConfig = frame[3];
         g_fpga.lastResult = SAT_PAYLOAD_OK;
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_TX_POWER:
         g_fpga.txPower = frame[3];
         g_fpga.lastResult = SAT_PAYLOAD_OK;
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_FREQ:
         FpgaEnsurePendingParams();
@@ -1101,7 +1128,7 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         {
             return -1;
         }
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_RF_CHANNEL:
         FpgaEnsurePendingParams();
@@ -1110,7 +1137,7 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         {
             return -1;
         }
-        return FpgaSaveCurrentParams();
+        return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_RESET:
         FpgaLogRcOk(frame, 1U);

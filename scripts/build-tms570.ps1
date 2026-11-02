@@ -222,6 +222,8 @@ $sourceFiles = @(
     'source/data_transfer.c',
     'source/external_watchdog.c',
     'source/fpga_param_store.c',
+    'source/param_record.c',
+    'source/flash_txn.c',
     'source/fpga_protocol.c',
     'source/gio.c',
     'source/het.c',

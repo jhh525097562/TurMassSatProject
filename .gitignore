@@ -42,3 +42,4 @@ test_spi/logs/
 test_spi/previous/
 
 tools/combined_spi_gui_tester/reports
+docs/plans/

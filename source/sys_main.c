@@ -85,10 +85,8 @@ static int SatMainParseU32(const char *text, uint32 *value);
 static int SatMainParseList(char *text, uint32 *values, uint32 count);
 static int SatMainParseHexBytes(const char *text, uint8 *data, uint32 capacity, uint16 *length);
 static int SatMainHandleCommand(char *line);
-static void SatMainInitDefaultFpgaStoredParams(FpgaStoredParams *params);
-static void SatMainSaveFpgaParamsFromWorkParams(const SatPayloadWorkParams *params);
-static void SatMainSaveFpgaMode(uint8 mode);
-static void SatMainSaveRfTxDc(uint8 antenna, int16_t iDc, int16_t qDc);
+static int SatMainSaveFpgaParamsFromWorkParams(const SatPayloadWorkParams *params);
+static int SatMainSaveFpgaMode(uint8 mode);
 static void SatMainLogPendingBootFlagComplete(void);
 static void SatMainPrintTelemetry(void);
 static void SatMainPrintFpgaTelemetry(void);
@@ -113,8 +111,10 @@ int main(void)
 {
 /* USER CODE BEGIN (3) */
 #if defined(PLATFORM_TMS570)
+#if !defined(FPGA_PROTOCOL_SELF_TEST)
     TK8710Tms570SdramDiag sdramDiag;
     TK8710Tms570EmifDiag emifDiag;
+#endif
 
     if (TK8710Tms570Init() != 0)
     {
@@ -144,6 +144,7 @@ int main(void)
         SatMainLog("Startup RAM ECC injection skipped: Boot has no Data Abort handler; ECC protection remains enabled\r\n");
     }
 
+#if !defined(FPGA_PROTOCOL_SELF_TEST)
     if (TK8710Tms570SdramSelfTest(TK8710_TMS570_SDRAM_TEST_BASE,
                                   TK8710_TMS570_SDRAM_TEST_SIZE) != 0)
     {
@@ -182,6 +183,9 @@ int main(void)
     {
         SatMainLog("SDRAM self-test passed\r\n");
     }
+#else
+    SatMainLog("FPGA protocol self-test mode: TK8710 SDRAM self-test skipped\r\n");
+#endif
 
 #if !defined(FPGA_PROTOCOL_SELF_TEST)
     TK8710GpioWrite(TK8710_TMS570_RST_PIN_DEFAULT, 0U);
@@ -1176,70 +1180,27 @@ static int SatMainHandleRegisterCommand(char *line,
     return (result >= SAT_PAYLOAD_OK) ? 0 : -1;
 }
 
-static void SatMainInitDefaultFpgaStoredParams(FpgaStoredParams *params)
-{
-    (void)memset(params, 0, sizeof(*params));
-    params->workMode = DEFAULT_WORK_MODE;
-    params->rateMode = DEFAULT_RATE_MODE;
-    params->slotConfig = DEFAULT_SLOT_CONFIG;
-    params->txPower = DEFAULT_TX_POWER;
-    params->centerFreqHz = DEFAULT_FREQ;
-    params->rfMask = DEFAULT_RF_MASK;
-}
-
-static void SatMainSaveFpgaParamsFromWorkParams(const SatPayloadWorkParams *params)
+static int SatMainSaveFpgaParamsFromWorkParams(const SatPayloadWorkParams *params)
 {
     FpgaStoredParams stored;
+    int result = FpgaParamStore_BeginUpdate(&stored);
 
-    if (FpgaParamStore_Load(&stored) != 0)
-    {
-        SatMainInitDefaultFpgaStoredParams(&stored);
-        (void)FpgaParamStore_LoadCalibration(&stored);
-    }
+    if (result != 0) return result;
     stored.rateMode = params->rates[0].rateMode;
     stored.centerFreqHz = params->centerFreqHz;
     stored.rfMask = params->rfMask;
 
-    if (FpgaParamStore_Save(&stored) != 0)
-    {
-        SatMainLog("WARN FPGA param store save failed\r\n");
-    }
+    return FpgaParamStore_CommitUpdate(&stored);
 }
 
-static void SatMainSaveFpgaMode(uint8 mode)
+static int SatMainSaveFpgaMode(uint8 mode)
 {
     FpgaStoredParams stored;
+    int result = FpgaParamStore_BeginUpdate(&stored);
 
-    if (FpgaParamStore_Load(&stored) != 0)
-    {
-        SatMainInitDefaultFpgaStoredParams(&stored);
-        (void)FpgaParamStore_LoadCalibration(&stored);
-    }
+    if (result != 0) return result;
     stored.workMode = mode;
-
-    if (FpgaParamStore_Save(&stored) != 0)
-    {
-        SatMainLog("WARN FPGA mode store save failed\r\n");
-    }
-}
-
-static void SatMainSaveRfTxDc(uint8 antenna, int16_t iDc, int16_t qDc)
-{
-    FpgaStoredParams stored;
-
-    if (FpgaParamStore_Load(&stored) != 0)
-    {
-        SatMainInitDefaultFpgaStoredParams(&stored);
-        (void)FpgaParamStore_LoadCalibration(&stored);
-    }
-    stored.dcValidMask = (uint8_t)(stored.dcValidMask | (uint8_t)(1U << antenna));
-    stored.dcI[antenna] = iDc;
-    stored.dcQ[antenna] = qDc;
-
-    if (FpgaParamStore_Save(&stored) != 0)
-    {
-        SatMainLog("WARN RF TX DC store save failed\r\n");
-    }
+    return FpgaParamStore_CommitUpdate(&stored);
 }
 
 static void SatMainLogPendingBootFlagComplete(void)
@@ -1276,12 +1237,16 @@ static int SatMainSetRfTxDc(char *line)
     request.payload.rfTxDc.antenna = (uint8_t)values[0U];
     request.payload.rfTxDc.iDc = (int16_t)(uint16_t)values[1U];
     request.payload.rfTxDc.qDc = (int16_t)(uint16_t)values[2U];
+    if (FpgaParamStore_SaveDc(request.payload.rfTxDc.antenna,
+                              request.payload.rfTxDc.iDc,
+                              request.payload.rfTxDc.qDc) != 0)
+    {
+        SatMainLog("ERROR RF TX DC persistence failed; hardware not applied\r\n");
+        return -1;
+    }
     result = SatPayloadApp_HandleTelecommand(&request, &response);
     if (result == SAT_PAYLOAD_OK)
     {
-        SatMainSaveRfTxDc(request.payload.rfTxDc.antenna,
-                          request.payload.rfTxDc.iDc,
-                          request.payload.rfTxDc.qDc);
         SatMainLog("RF_TX_DC antenna=");
         SatMainLogU32(values[0U]);
         SatMainLog(" value=");
@@ -1776,7 +1741,11 @@ static int SatMainHandleCommand(char *line)
         {
             g_satAtPendingParams = params;
             g_satAtPendingParamsValid = 1U;
-            SatMainSaveFpgaParamsFromWorkParams(&params);
+            if (SatMainSaveFpgaParamsFromWorkParams(&params) != 0)
+            {
+                SatMainLog("ERROR parameter persistence failed\r\n");
+                result = SAT_PAYLOAD_ERR_DRIVER;
+            }
         }
         SatMainPrintResult(result);
         return (result >= SAT_PAYLOAD_OK) ? 0 : -1;
@@ -1852,7 +1821,11 @@ static int SatMainHandleCommand(char *line)
         result = SatPayloadApp_SetWorkMode((uint8_t)value);
         if (result == SAT_PAYLOAD_OK)
         {
-            SatMainSaveFpgaMode((uint8)value);
+            if (SatMainSaveFpgaMode((uint8)value) != 0)
+            {
+                SatMainLog("ERROR mode persistence failed\r\n");
+                result = SAT_PAYLOAD_ERR_DRIVER;
+            }
         }
         SatMainPrintResult(result);
         return (result >= SAT_PAYLOAD_OK) ? 0 : -1;

@@ -30,6 +30,32 @@ extern "C"
         int16_t dcQ[8U];
     } FpgaStoredParams;
 
+    typedef enum {
+        PARAM_STORE_COMMITTED = 0,
+        PARAM_STORE_DEGRADED_COMMITTED = -2, PARAM_STORE_NEEDS_REPAIR = -3,
+        PARAM_STORE_INVALID = -4, PARAM_STORE_BUSY = -5, PARAM_STORE_IO_ERROR = -6,
+        PARAM_STORE_CONFLICT = -7, PARAM_STORE_UNKNOWN_FORMAT = -8,
+        PARAM_STORE_CORRUPT = -9, PARAM_STORE_EMPTY = -10,
+        PARAM_STORE_COMMIT_UNCERTAIN = -11, PARAM_STORE_SEQUENCE_EXHAUSTED = -12
+    } ParamStoreResult;
+    typedef struct {
+        uint64_t sequence;
+        uint32_t resetCount;
+        uint16_t version;
+        uint8_t copies; /* bit0=A, bit1=B; scratch is never counted as a mirror */
+        uint8_t readErrorMask;
+        ParamStoreResult state;
+    } ParamStoreStatus;
+
+    /* Single main-loop writer. Begin retains ownership through commit/cancel. */
+    int FpgaParamStore_BeginUpdate(FpgaStoredParams *params);
+    int FpgaParamStore_CommitUpdate(const FpgaStoredParams *params);
+    void FpgaParamStore_CancelUpdate(void);
+    void FpgaParamStore_GetStatus(ParamStoreStatus *status);
+    int FpgaParamStore_ResultHasSnapshot(int result);
+    int FpgaParamStore_Repair(void);
+    int FpgaParamStore_SaveDc(uint8_t antenna, int16_t iDc, int16_t qDc);
+
     int FpgaParamStore_Load(FpgaStoredParams *params);
     int FpgaParamStore_LoadCalibration(FpgaStoredParams *params);
     int FpgaParamStore_Save(const FpgaStoredParams *params);
@@ -42,6 +68,7 @@ extern "C"
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)
     void FpgaParamStore_TestErase(void);
+    void FpgaParamStore_TestReboot(void);
     uint32_t FpgaParamStore_TestGetParamSequence(void);
     uint32_t FpgaParamStore_TestGetCalibrationSequence(void);
     void FpgaParamStore_TestCorrupt(void);
