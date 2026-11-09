@@ -175,7 +175,7 @@ extern "C"
     int DataTransfer_AppendFirstUserInfo(const DataTransferFirstUserInfo *info);
     int DataTransfer_AppendCaptureRawData(const DataTransferCaptureChunk *chunk);
     int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk);
-    /* Enables continuous TX; Process performs the synchronous master send.
+    /* Drains queued data then stops; Process performs the synchronous master send.
      * Repeated Start is idempotent. Errors retry identical bytes and sequence.
      * A new session after Stop begins at sequence zero and replays any window
      * that was not completely sent. Queue/storage APIs are foreground only.

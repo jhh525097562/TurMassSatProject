@@ -22,9 +22,6 @@
 #define FPGA_SPI_GROUP 0U
 #define FPGA_UNSUPPORTED_RESULT ((int32_t)SAT_PAYLOAD_ERR_UNSUPPORTED)
 #define FPGA_PARAM_STORE_RESULT_FAIL (-10)
-#define FPGA_BOOT_FLAG_STORE_RESULT_FAIL (-11)
-#define FPGA_BOOT_FLAG_FIRMWARE_UPGRADE 1U
-#define FPGA_BOOT_FLAG_ROLLBACK 2U
 #define FPGA_WORK_MODE_MAX 7U
 #define FPGA_PROTOCOL_RATE_MAX 2U
 #define FPGA_TK_RATE_BASE 6U
@@ -54,7 +51,7 @@ typedef enum
     FPGA_CMD_RESET = 0x07U,
     FPGA_CMD_FIRMWARE_UPGRADE = 0x08U,
     FPGA_CMD_DATA_TRANSFER = 0x09U,
-    FPGA_CMD_WRITE_REG = 0x0AU,
+    FPGA_CMD_WRITE_REG = 0x0AU, /* Retained by project requirement despite v0.8 reserved label. */
     FPGA_CMD_READ_REG = 0x0BU,
     FPGA_CMD_ROLLBACK = 0x0CU,
     FPGA_CMD_UTC_TIME = 0x0DU,
@@ -101,6 +98,9 @@ static FpgaProtocolContext g_fpga;
 volatile uint32_t g_tk8710ResetCause;
 #if !defined(FPGA_PROTOCOL_HOST_REAL_PAYLOAD)
 static uint8_t g_hostLastMode;
+static SatPayloadTelecommand g_hostLastTelecommand;
+static uint32_t g_hostTelecommandCount;
+static SatPayloadResult g_hostTelecommandResult;
 #endif
 static SatPayloadTelemetry g_hostTelemetry;
 static uint8_t g_hostAppliedRateMode;
@@ -266,9 +266,7 @@ static int FpgaIsKnownCommand(uint8_t command)
 
 static int FpgaCommandLogsBeforeReset(uint8_t command)
 {
-    return ((command == FPGA_CMD_RESET) ||
-            (command == FPGA_CMD_FIRMWARE_UPGRADE) ||
-            (command == FPGA_CMD_ROLLBACK)) ? 1 : 0;
+    return (command == FPGA_CMD_RESET) ? 1 : 0;
 }
 
 static void FpgaSetFaultForCommand(uint8_t command)
@@ -405,9 +403,6 @@ static void FpgaLogRcOk(const uint8_t *frame, uint8_t immediate)
     case FPGA_CMD_RESET:
         (void)snprintf(logText, sizeof(logText), "RC OK CMD_07 reset request\r\n");
         break;
-    case FPGA_CMD_FIRMWARE_UPGRADE:
-        (void)snprintf(logText, sizeof(logText), "RC OK CMD_08 firmwareUpgrade request\r\n");
-        break;
     case FPGA_CMD_DATA_TRANSFER:
         (void)snprintf(logText, sizeof(logText),
                        "RC OK CMD_09 dataTransfer=%s\r\n",
@@ -423,9 +418,6 @@ static void FpgaLogRcOk(const uint8_t *frame, uint8_t immediate)
                        "RC OK CMD_0B readReg device=0x%04X addr=0x%04X value=0x%08lX\r\n",
                        FpgaReadBe16(&frame[3]), FpgaReadBe16(&frame[5]),
                        (unsigned long)g_fpga.lastRegValue);
-        break;
-    case FPGA_CMD_ROLLBACK:
-        (void)snprintf(logText, sizeof(logText), "RC OK CMD_0C rollback request\r\n");
         break;
     case FPGA_CMD_UTC_TIME:
         (void)snprintf(logText, sizeof(logText), "RC OK CMD_0D utcSeconds=%lu\r\n",
@@ -465,7 +457,8 @@ static void FpgaLogRcDispatchResult(const uint8_t *frame, int result)
         }
         FpgaLogRcOk(frame, 0U);
     }
-    else if (FpgaIsKnownCommand(frame[2]) == 0)
+    else if ((FpgaIsKnownCommand(frame[2]) == 0) ||
+             (g_fpga.lastResult == SAT_PAYLOAD_ERR_UNSUPPORTED))
     {
         FpgaLogRcUnsupported(frame);
     }
@@ -759,43 +752,6 @@ static int FpgaSaveDcParams(uint8_t antenna, int16_t iDc, int16_t qDc)
     return 0;
 }
 
-static int FpgaWriteBootFlagWithReadback(uint8_t flag, const char *label,
-                                         uint8_t requestReset)
-{
-    uint8_t readback = 0xFFU;
-    char logText[FPGA_RC_LOG_TEXT_LEN];
-
-    if (FpgaParamStore_SaveBootFlag(flag) != 0)
-    {
-        g_fpga.lastResult = FPGA_BOOT_FLAG_STORE_RESULT_FAIL;
-        AppFaults_Set(APP_FAULT_BOOT_FLAG_VERIFY);
-        (void)snprintf(logText, sizeof(logText),
-                       "RC ERR %s flagWrite=%u saveFail\r\n", label, flag);
-        FpgaProtocol_Log(logText);
-        return -1;
-    }
-    if ((FpgaParamStore_LoadBootFlag(&readback) != 0) || (readback != flag))
-    {
-        g_fpga.lastResult = FPGA_BOOT_FLAG_STORE_RESULT_FAIL;
-        AppFaults_Set(APP_FAULT_BOOT_FLAG_VERIFY);
-        (void)snprintf(logText, sizeof(logText),
-                       "RC ERR %s flagWrite=%u flagRead=%u\r\n",
-                       label, flag, readback);
-        FpgaProtocol_Log(logText);
-        return -1;
-    }
-
-    (void)snprintf(logText, sizeof(logText),
-                   "RC OK %s flagWrite=%u flagRead=%u %s\r\n",
-                   label, flag, readback, (requestReset != 0U) ? "reset" : "noReset");
-    FpgaProtocol_Log(logText);
-    if (requestReset != 0U)
-    {
-        FpgaTriggerTms570Reset();
-    }
-    return 0;
-}
-
 static void FpgaEnsurePendingParams(void)
 {
     SatPayloadTelemetry telemetry;
@@ -976,6 +932,21 @@ static int FpgaDispatchCommand(const uint8_t *frame)
     SatPayloadResult result;
     uint8_t command = frame[2];
 
+    /* Upgrade/rollback belong to the FPGA boot flow. */
+    if ((command == FPGA_CMD_FIRMWARE_UPGRADE) ||
+        (command == FPGA_CMD_ROLLBACK))
+    {
+        g_fpga.unsupportedCount++;
+        g_fpga.lastResult = SAT_PAYLOAD_ERR_UNSUPPORTED;
+        return -1;
+    }
+    if ((command == FPGA_CMD_SLOT) && (frame[3] == 0U))
+    {
+        g_fpga.lastResult = SAT_PAYLOAD_ERR_PARAM;
+        FpgaLogRcRangeError(frame, "slotConfig", frame[3], 1U, 255U);
+        return FPGA_DISPATCH_RANGE_ERROR;
+    }
+
 #if defined(FPGA_PROTOCOL_SELF_TEST)
     switch (command)
     {
@@ -1047,10 +1018,6 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         FpgaTriggerTms570Reset();
         return 0;
 
-    case FPGA_CMD_FIRMWARE_UPGRADE:
-        return FpgaWriteBootFlagWithReadback(FPGA_BOOT_FLAG_FIRMWARE_UPGRADE,
-                                             "CMD_08 firmwareUpgrade", 1U);
-
     case FPGA_CMD_DATA_TRANSFER:
         return FpgaHandleDataTransferCommand(frame);
 
@@ -1059,10 +1026,6 @@ static int FpgaDispatchCommand(const uint8_t *frame)
 
     case FPGA_CMD_READ_REG:
         return FpgaHandleReadRegisterCommand(frame);
-
-    case FPGA_CMD_ROLLBACK:
-        return FpgaWriteBootFlagWithReadback(FPGA_BOOT_FLAG_ROLLBACK,
-                                              "CMD_0C rollback", 1U);
 
     case FPGA_CMD_DC_PARAMS:
         return FpgaHandleDcParamsCommand(frame);
@@ -1150,10 +1113,6 @@ static int FpgaDispatchCommand(const uint8_t *frame)
     case FPGA_CMD_READ_REG:
         return FpgaHandleReadRegisterCommand(frame);
 
-    case FPGA_CMD_FIRMWARE_UPGRADE:
-        return FpgaWriteBootFlagWithReadback(FPGA_BOOT_FLAG_FIRMWARE_UPGRADE,
-                                             "CMD_08 firmwareUpgrade", 1U);
-
     case FPGA_CMD_DATA_TRANSFER:
         return FpgaHandleDataTransferCommand(frame);
 
@@ -1162,10 +1121,6 @@ static int FpgaDispatchCommand(const uint8_t *frame)
 
     case FPGA_CMD_UTC_TIME:
         return FpgaHandleUtcTimeCommand(frame);
-
-    case FPGA_CMD_ROLLBACK:
-        return FpgaWriteBootFlagWithReadback(FPGA_BOOT_FLAG_ROLLBACK,
-                                              "CMD_0C rollback", 1U);
 
     default:
         g_fpga.unsupportedCount++;
@@ -1263,7 +1218,7 @@ static void FpgaBuildTelemetry(uint8_t *frame)
         FpgaWriteBe16(&frame[2U + (antenna * 2U)],
                       (uint16_t)FpgaNoiseToTelemetry(telemetry.capture.noiseDbmHz[antenna]));
     }
-    FpgaWriteBe16(&frame[18], (uint16_t)telemetry.sweep.generation);
+    FpgaWriteBe16(&frame[18], telemetry.sweepFrequencyIndex);
     frame[20] = telemetry.activeMode;
     frame[21] = FpgaMapTkRateToProtocolRate(telemetry.activeParams.rates[0].rateMode);
     frame[22] = g_fpga.slotConfig;
@@ -1296,7 +1251,7 @@ static void FpgaBuildTelemetry(uint8_t *frame)
     frame[53] = (uint8_t)telemetry.lastRx.rssi;
     frame[54] = telemetry.lastRx.snr;
     FpgaWriteBe16(&frame[55], (uint16_t)telemetry.lastRx.freqOffset);
-    frame[57] = (uint8_t)telemetry.lastRx.generation;
+    frame[57] = (uint8_t)telemetry.lastRx.frameNo;
 
     FpgaWriteBe16(&frame[61], (uint16_t)telemetry.gpioIrqCount);
     FpgaWriteBe16(&frame[63], g_fpga.lastRegDevice);
@@ -1617,10 +1572,16 @@ SatPayloadResult SatPayloadApp_HandleTelecommand(
     {
         return SAT_PAYLOAD_ERR_PARAM;
     }
+    g_hostLastTelecommand = *request;
+    g_hostTelecommandCount++;
     response->requestId = request->requestId;
     response->commandId = request->commandId;
-    response->result = SAT_PAYLOAD_OK;
+    response->result = g_hostTelecommandResult;
     response->value = 0x12345678U;
+    if (g_hostTelecommandResult < SAT_PAYLOAD_OK)
+    {
+        return g_hostTelecommandResult;
+    }
     if ((request->commandId == SAT_PAYLOAD_TC_SET_RF_TX_DC) &&
         (g_hostDcApplyCount < 8U))
     {
@@ -1753,6 +1714,11 @@ uint8_t FpgaProtocol_TestGetHostAppliedRateMode(void)
 
 void FpgaProtocol_TestReset(void)
 {
+#if !defined(FPGA_PROTOCOL_HOST_REAL_PAYLOAD)
+    (void)memset(&g_hostLastTelecommand, 0, sizeof(g_hostLastTelecommand));
+    g_hostTelecommandCount = 0U;
+    g_hostTelecommandResult = SAT_PAYLOAD_OK;
+#endif
     (void)memset(&g_fpga, 0, sizeof(g_fpga));
     (void)memset(&g_hostTelemetry, 0, sizeof(g_hostTelemetry));
     g_hostAppliedRateMode = 0U;

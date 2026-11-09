@@ -160,6 +160,7 @@ typedef struct {
     uint16_t adcRf3v3Mv;
     uint16_t adcRf1v2Mv;
     TRM_SweepResultInfo sweep;
+    uint16_t sweepFrequencyIndex; /* zero-based current point; zero when idle */
 } SatPayloadTelemetry;
 
 typedef enum {

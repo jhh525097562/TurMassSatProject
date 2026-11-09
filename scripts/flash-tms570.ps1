@@ -75,7 +75,7 @@ if (-not (Test-Path -LiteralPath $imagePath)) {
 }
 
 if ($Image -eq 'App') {
-    Write-Host 'Warning: app-only flashing can erase bootloader if flash erase settings are wrong. Combined flashing is recommended.'
+    Write-Host 'App .out excludes legacy Bank7 Sector0 image metadata. A board using the old CRC-checking bootloader needs matching APP + metadata; otherwise it stays in update mode. Use the FPGA boot procedure for the new boot flow.'
 }
 
 Write-Host "Image: $imagePath"

@@ -272,9 +272,11 @@ explicitly marks the raw evidence FAILED. The partial raw file is retained.
 
 Supported SPI1/UART rows retain their command, telemetry and RC-log checks,
 including workMode/rate traversals and malformed page cases.
-Under protocol v0.7, CMD_0A write-register is reserved. Automated TC-10,
-TC-11 and FL-08 skip because the test firmware has no known readable register
-value without the 8710; the report does not send CMD_0A.
+CMD_0A write-register is retained by the confirmed project requirement,
+overriding the reserved label in protocol v0.8. Automated TC-10, TC-11 and
+FL-08 remain SKIP: register write/readback needs a connected 8710, production
+firmware and a suitable writable register whose original value can be restored.
+The report does not send CMD_0A automatically; manual CMD_0A remains available.
 Legacy report rows requiring SPI2 wire evidence remain SKIP in BOTH profiles
 with the explicit DMA-scenario-not-implemented reason:
 

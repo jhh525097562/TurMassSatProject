@@ -87,7 +87,6 @@ static int SatMainParseHexBytes(const char *text, uint8 *data, uint32 capacity, 
 static int SatMainHandleCommand(char *line);
 static int SatMainSaveFpgaParamsFromWorkParams(const SatPayloadWorkParams *params);
 static int SatMainSaveFpgaMode(uint8 mode);
-static void SatMainLogPendingBootFlagComplete(void);
 static void SatMainPrintTelemetry(void);
 static void SatMainPrintFpgaTelemetry(void);
 static int SatMainPrintSweepResults(uint32 startIndex, uint32 count);
@@ -225,7 +224,6 @@ int main(void)
 
     SatPayloadApp_Init();
     DataTransfer_Init();
-    SatMainLogPendingBootFlagComplete();
     FpgaProtocol_Init();
     SatMainInitConsoleRxInterrupt();
     g_tk8710BringupStage = SAT_MAIN_STAGE_CONTROL_READY;
@@ -1201,20 +1199,6 @@ static int SatMainSaveFpgaMode(uint8 mode)
     if (result != 0) return result;
     stored.workMode = mode;
     return FpgaParamStore_CommitUpdate(&stored);
-}
-
-static void SatMainLogPendingBootFlagComplete(void)
-{
-    uint8_t flag = 0xFFU;
-
-    if (FpgaParamStore_LoadBootFlag(&flag) != 0)
-    {
-        return;
-    }
-    if (flag == 1U)
-    {
-        SatMainLog("FPGA firmware upgrade complete\r\n");
-    }
 }
 
 static int SatMainSetRfTxDc(char *line)

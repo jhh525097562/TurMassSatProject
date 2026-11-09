@@ -1,0 +1,27 @@
+param([switch]$BuildOnly)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
+try {
+    New-Item -ItemType Directory -Force 'tmp/v08' | Out-Null
+    $flags = @('-std=c99','-O2','-Wall','-Wextra','-Werror','-DFPGA_PROTOCOL_HOST_TEST','-DPLATFORM_TMS570','-Iinclude','-Irk3506_8710/inc')
+    $store = @('source/fpga_param_store.c','source/param_record.c','source/flash_txn.c')
+    $deps = @('source/data_transfer.c','source/spi_flash.c','source/app_faults.c','source/app_selftest.c') + $store
+    $cases = @(
+        @{Name='param_store'; Source=@('tests/fpga_param_store_test.c')+$store; Extra=@()},
+        @{Name='param_entry'; Source=@('tests/param_entry_regression_test.c')+$deps; Extra=@()},
+        @{Name='protocol'; Source=@('tests/protocol_v08_test.c')+$deps; Extra=@()},
+        @{Name='protocol_selftest'; Source=@('tests/protocol_v08_test.c')+$deps; Extra=@('-DFPGA_PROTOCOL_SELF_TEST')},
+        @{Name='data_master'; Source=@('tests/data_transfer_v08_test.c','source/data_transfer.c','source/spi_flash.c'); Extra=@()},
+        @{Name='data_slave'; Source=@('tests/data_transfer_v08_test.c','source/data_transfer.c','source/spi_flash.c'); Extra=@('-DDATA_TRANSFER_SPI2_SLAVE_TEST')}
+    )
+    foreach ($case in $cases) {
+        $exe = 'tmp/v08/' + $case.Name + '.exe'
+        & gcc @flags @($case.Extra) @($case.Source) -o $exe
+        if ($LASTEXITCODE -ne 0) { throw "Compile failed: $($case.Name)" }
+        if (!$BuildOnly) {
+            & $exe
+            if ($LASTEXITCODE -ne 0) { throw "Test failed: $($case.Name)" }
+        }
+    }
+} finally { Pop-Location }

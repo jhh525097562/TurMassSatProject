@@ -24,3 +24,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configurati
 build-combined-image.ps1 读取 bootloader\Debug 和 Debug 下的编译结果，生成 combined\tms570_boot_app_flash.hex。flash-tms570.ps1 使用 UniFlash 烧录并校验合并镜像，同时指定 FlashEraseSelection=1，避免默认整片擦除影响 Bank7 运行时数据。
 
 若 Debug\makefile 已存在，build-tms570.ps1 会走 CCS 生成的 makefile；两个测试开关只支持没有该 makefile 时的直接 armcl 构建。使用 CCS 构建测试固件时，需在 CCS 中配置对应的编译宏。
+
+2026-11-09，接口协议 v0.8 适配补充：
+
+新版 Bootloader/启动交互由 FPGA 侧负责，本次仅修改 APP。APP 实际地址仍为 0x00180000；运行参数、直流配置及累计复位次数仍使用 Bank7 Sector2/3 V4 双副本。
+
+上面的合并镜像命令适用于仓库原有 Bootloader 维护流程，不表示已经实现新版 FPGA 启动协议。当前测试板仍装有原 Bootloader，它会检查 Bank7 Sector0 中 APP 的长度和 CRC。仅使用 flash-tms570.ps1 -Image App 烧录 .out 不会更新这份信息，可能使其停留在升级入口。
+
+维护这种旧启动板卡时，必须部署相互匹配的 APP 和 Sector0 镜像元数据。若需保留板上 Bootloader，应准备仅包含 APP 与 Sector0 的烧录文件，排除 Bootloader、默认镜像及 Sector1/2/3；先备份 Bank7，并在烧录后核对保留区及参数。此次回归按此范围烧录，未修改 Bootloader 代码，具体固件标识与验证结果见《协议v0.8适配与回归报告_20261109.md》。实际 FPGA 启动方案的烧录方式按其交付说明执行。

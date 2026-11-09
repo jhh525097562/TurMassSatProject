@@ -2220,7 +2220,7 @@ static void ReportRunTc12Tc13Rows(ReportTable* table, const ReportRunConfig* con
     int result;
 
     ReportTableAdd(table, "TC-12", "版本回滚", "SKIP/人工测试",
-                   "回滚命令会写启动标志并触发复位，需人工验证和恢复板卡状态");
+                   "升级/回滚由FPGA启动流程负责；APP的08/0C不写标志、不复位");
 
     if (!SupportsSpi2ReportTests()) {
         ReportTableAdd(table, "TC-13", "UTC时间", "SKIP", SPI2_REPORT_SKIP_REASON);
@@ -2298,7 +2298,7 @@ static void ReportRunErAndFlowRows(ReportTable* table, const ReportRunConfig* co
         ReportTableAdd(table, "FL-03", "错误帧夹杂+状态保持", resultText, reason);
         ReportTableAdd(table, "FL-04", "遥控遥测并发+配置更新", resultText, reason);
         ReportTableAdd(table, "FL-08", "寄存器写入+读取+遥测返回", "SKIP",
-                       "v0.7协议CMD_0A为保留项，跳过依赖寄存器写入的流程");
+                       "CMD_0A写入功能保留；需连接8710并选择可恢复的可写寄存器验证");
         ReportTableAdd(table, "FL-11", "高频遥控压力+遥测", resultText, reason);
     } else {
         if (ReportReadTelemetryWithHandle(spi1Dev, tm, detail, sizeof(detail)) == 0) {
@@ -2349,7 +2349,7 @@ static void ReportRunErAndFlowRows(ReportTable* table, const ReportRunConfig* co
             ReportTableAdd(table, "FL-04", "遥控遥测并发+配置更新", "FAILED", detail);
         }
         ReportTableAdd(table, "FL-08", "寄存器写入+读取+遥测返回", "SKIP",
-                       "v0.7协议CMD_0A为保留项，跳过依赖寄存器写入的流程");
+                       "CMD_0A写入功能保留；需连接8710并选择可恢复的可写寄存器验证");
     }
 
     result = ReportRunDtScenario(config, spi1Dev, serial, spi1OpenFailed, uartOpenFailed,
@@ -2424,7 +2424,7 @@ static void ReportAddMissingV01Rows(ReportTable* table)
     ReportTableAddIfMissing(table, "TC-07", "单机复位", "SKIP/人工测试",
                             "复位会中断自动报告流程，需人工记录DUT复位和恢复后的遥测");
     ReportTableAddIfMissing(table, "TC-08", "固件升级", "SKIP/人工测试",
-                            "升级命令会触发复位进入bootloader，需结合bootloader/CAN链路人工确认");
+                            "升级由FPGA启动流程负责，本APP回归不验证Bootloader");
     ReportTableAddIfMissing(table, "TC-12", "版本回滚", "SKIP/人工测试",
                             "回滚需外部电源控制者或FPGA流程重启TMS570后确认");
     ReportTableAddIfMissing(table, "TC-13", "UTC时间", "SKIP/人工测试",
@@ -2496,7 +2496,7 @@ static void ReportAddMissingV01Rows(ReportTable* table)
     ReportTableAddIfMissing(table, "FL-07", "UTC连续下发+缓存+数传", "SKIP/人工测试",
                             "需连续UTC、写缓存、数传导出并确认时间戳");
     ReportTableAddIfMissing(table, "FL-08", "寄存器写入+读取+遥测返回", "SKIP",
-                            "v0.7协议CMD_0A为保留项，跳过依赖寄存器写入的流程");
+                            "CMD_0A写入功能保留；需连接8710并选择可恢复的可写寄存器验证");
     ReportTableAddIfMissing(table, "FL-09", "复位恢复+遥测确认", "SKIP/人工测试",
                             "需遥控复位后确认复位次数、来源、启动状态和遥测恢复");
     ReportTableAddIfMissing(table, "FL-10", "看门狗复位+启动路径", "SKIP/人工测试",
@@ -2522,7 +2522,7 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
         ReportTableAdd(table, "TC-04", "发射功率遥控下发和遥测回读", "SKIP", "未选择SPI1设备");
         ReportTableAdd(table, "TC-05", "频率遥控下发和遥测回读", "SKIP", "未选择SPI1设备");
         ReportTableAdd(table, "TC-06", "射频通道遥控下发和遥测回读", "SKIP", "未选择SPI1设备，未遍历代表值0x00/0x01/0x02/0x55/0xAA/0xFF");
-        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "v0.7协议CMD_0A为保留项");
+        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "未选择SPI1设备");
         ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP", "测试固件跳过8710，没有可验证的寄存器预置值");
         return;
     }
@@ -2533,7 +2533,7 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
         ReportTableAdd(table, "TC-04", "发射功率遥控下发和遥测回读", "SKIP", "jtool.dll SPI接口不可用");
         ReportTableAdd(table, "TC-05", "频率遥控下发和遥测回读", "SKIP", "jtool.dll SPI接口不可用");
         ReportTableAdd(table, "TC-06", "射频通道遥控下发和遥测回读", "SKIP", "jtool.dll SPI接口不可用，未遍历代表值0x00/0x01/0x02/0x55/0xAA/0xFF");
-        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "v0.7协议CMD_0A为保留项");
+        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "jtool.dll SPI接口不可用");
         ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP", "测试固件跳过8710，没有可验证的寄存器预置值");
         return;
     }
@@ -2545,7 +2545,7 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
         ReportTableAdd(table, "TC-04", "发射功率遥控下发和遥测回读", "FAILED", "打开SPI1设备失败");
         ReportTableAdd(table, "TC-05", "频率遥控下发和遥测回读", "FAILED", "打开SPI1设备失败");
         ReportTableAdd(table, "TC-06", "射频通道遥控下发和遥测回读", "FAILED", "打开SPI1设备失败，未遍历代表值0x00/0x01/0x02/0x55/0xAA/0xFF");
-        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "v0.7协议CMD_0A为保留项");
+        ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP", "打开SPI1设备失败");
         ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP", "测试固件跳过8710，没有可验证的寄存器预置值");
         return;
     }
@@ -2567,9 +2567,9 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
     ReportRunByteValueSetWithTelemetry(table, dev, "TC-06", "射频通道遥控下发和遥测回读", 0x06U,
                                        rfMasks, (uint32_t)(sizeof(rfMasks) / sizeof(rfMasks[0])), 28U);
     ReportTableAdd(table, "TC-10", "寄存器写入遥控和读回验证", "SKIP",
-                   "v0.7协议CMD_0A为保留项");
+                   "CMD_0A写入功能保留；需连接8710并选择可恢复的可写寄存器验证");
     ReportTableAdd(table, "TC-11", "寄存器读取遥控和遥测返回", "SKIP",
-                   "测试固件跳过8710，且CMD_0A为保留项；没有可验证的寄存器预置值");
+                   "测试固件跳过8710，没有可验证的寄存器预置值");
     CloseSpiDevice(dev);
 }
 
@@ -3107,7 +3107,7 @@ static const char* GetCommandHint(uint8_t command)
         case 0x07U: return "reset: no params";
         case 0x08U: return "upgrade: 6 raw hex bytes, e.g. 01 02 03 04 05 06";
         case 0x09U: return "data transfer switch: 0=off, 1=on; other params ignored";
-        case 0x0AU: return "reserved in protocol v0.7";
+        case 0x0AU: return "write reg: address,value (u16,u32), e.g. 0xC020 0xAABBCCDD";
         case 0x0BU: return "read reg: regAddr, e.g. 0x1234";
         case 0x0CU: return "rollback: 6 raw hex bytes, e.g. 01 02 03 04 05 06";
         case 0x0DU: return "UTC seconds since 2009-01-01: decimal/0x u32, e.g. 556369297";
@@ -3459,7 +3459,8 @@ static void FormatTelemetry(const uint8_t* rx, char* out, size_t outSize)
                    "checksum=OK noise=[%.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f]\r\n"
                    "param mode=%u rate=%u slotConfig=%u txPower=%u freqHz=%lu rfMask=%u\r\n"
                    "ver=%u.%u.%u uptime=%lu rxCount=%lu txCount=%lu resetCount=%u resetType=%u\r\n"
-                   "reg device=0x%04X addr=0x%04X value=0x%08lX\r\nTM: %s",
+                   "reg device=0x%04X addr=0x%04X value=0x%08lX\r\n"
+                   "sweepIndex=%u rxFrame=%u adcTemp=%d,%d voltageMv=%u,%u\r\nTM: %s",
                    ((double)ReadS16Be(&rx[2])) / 128.0,
                    ((double)ReadS16Be(&rx[4])) / 128.0,
                    ((double)ReadS16Be(&rx[6])) / 128.0,
@@ -3475,7 +3476,9 @@ static void FormatTelemetry(const uint8_t* rx, char* out, size_t outSize)
                    (unsigned long)ReadBe32(&rx[36]),
                    (unsigned long)ReadBe32(&rx[40]),
                    rx[44], rx[45], ReadBe16(&rx[63]), ReadBe16(&rx[65]),
-                   (unsigned long)ReadBe32(&rx[67]), hex);
+                   (unsigned long)ReadBe32(&rx[67]), ReadBe16(&rx[18]), rx[57],
+                   ReadS16Be(&rx[135]), ReadS16Be(&rx[137]),
+                   ReadBe16(&rx[139]), ReadBe16(&rx[141]), hex);
 }
 
 static int ValidateDtFrame(const uint8_t* frame, uint16_t* seq, uint16_t* length,
@@ -4847,7 +4850,7 @@ static void CreateMainControls(HWND hwnd)
     static const char* const cmds[] = {
         "CMD_01 work mode", "CMD_02 rate", "CMD_03 slot config", "CMD_04 TX power",
         "CMD_05 frequency Hz bytes", "CMD_06 RF mask", "CMD_07 reset",
-        "CMD_08 upgrade", "CMD_09 data transfer", "CMD_0A reserved",
+        "CMD_08 upgrade", "CMD_09 data transfer", "CMD_0A write register",
         "CMD_0B read register", "CMD_0C rollback", "CMD_0D UTC seconds", "CMD_0E DC params",
         "Manual raw SPI1 frame"};
     HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
@@ -5237,7 +5240,7 @@ static int RunSelftest(void)
     DeviceAssignment two;
     MainLayout largeLayout;
     char error[128];
-    char formatted[256];
+    char formatted[2048];
     char rawLine[(DT_FRAME_LEN * 3U) + 96U];
     uint8_t tm[TM_LEN];
     ReportTable reportTable;
@@ -5930,6 +5933,7 @@ static int RunSelftest(void)
     (void)memset(tm, 0, sizeof(tm));
     tm[0] = 0xEBU;
     tm[1] = 0x90U;
+    tm[19] = 32U;
     tm[20] = 3U;
     tm[21] = 2U;
     tm[143] = Checksum8(tm, 2U, 142U);
@@ -5938,7 +5942,8 @@ static int RunSelftest(void)
         return 1;
     }
     FormatTelemetry(tm, formatted, sizeof(formatted));
-    if (strstr(formatted, "mode=3") == NULL || strstr(formatted, "rate=2") == NULL) {
+    if (strstr(formatted, "mode=3") == NULL || strstr(formatted, "rate=2") == NULL ||
+        strstr(formatted, "sweepIndex=32 ") == NULL) {
         printf("SELFTEST FAIL telemetry format\n");
         return 1;
     }

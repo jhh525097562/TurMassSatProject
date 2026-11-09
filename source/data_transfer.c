@@ -702,6 +702,7 @@ read_again:
             DataTransferLoadTransmitWindow(0U);
             goto read_again;
         }
+        g_dataTransfer.transmitActive = 0U;
         return 0;
     }
 
@@ -1364,6 +1365,10 @@ void DataTransfer_Process(void)
             return;
         }
         DataTransferClearTransmitWindow();
+        if (DataTransfer_GetPendingLength() == 0U)
+        {
+            g_dataTransfer.transmitActive = 0U;
+        }
     }
 #endif
 }

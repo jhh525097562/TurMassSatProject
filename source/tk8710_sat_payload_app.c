@@ -998,6 +998,7 @@ static void SatPayloadUpdateTelemetry(void)
     TRM_AcmCalibResult acmResult;
     TK8710CaptureInfo captureInfo;
     TRM_SweepResultInfo sweepInfo;
+    TRM_SweepState sweepState;
 #endif
     AdcTelemetryValues adcValues;
     uint32_t now = TK8710GetTickMs();
@@ -1056,6 +1057,14 @@ static void SatPayloadUpdateTelemetry(void)
     }
     if (TRM_GetSweepResultInfo(&sweepInfo) == TRM_OK) {
         next.sweep = sweepInfo;
+    }
+    if ((TRM_GetSweepState(&sweepState) == TRM_OK) &&
+        (sweepState.sweep_active != 0U) && (sweepState.step_freq != 0U) &&
+        (sweepState.current_freq >= sweepState.start_freq) &&
+        (sweepState.current_freq <= sweepState.end_freq)) {
+        /* The inclusive endpoint may be index 32 (or 64 at rate mode 5). */
+        next.sweepFrequencyIndex = (uint16_t)((sweepState.current_freq -
+                                     sweepState.start_freq) / sweepState.step_freq);
     }
 #endif
     if (AdcTelemetry_Read(&adcValues) == 0) {
