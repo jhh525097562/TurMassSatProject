@@ -14,7 +14,7 @@ extern "C"
 
 #define FPGA_PROTOCOL_VERSION_MAJOR 1U
 #define FPGA_PROTOCOL_VERSION_MINOR 0U
-#define FPGA_PROTOCOL_VERSION_PATCH 1U
+#define FPGA_PROTOCOL_VERSION_PATCH 2U
 
 #define DEFAULT_WORK_MODE 3U
 #define DEFAULT_FREQ 506500000U
@@ -48,6 +48,8 @@ extern "C"
     {
         uint32_t rxFrameCount;
         uint32_t physicalRxFrameCount;
+        uint32_t rxQueuePending;
+        uint32_t rxQueueOverflows;
         uint32_t rxErrorCount;
         uint32_t unsupportedCommandCount;
         uint8_t lastCommandId;

@@ -949,6 +949,10 @@ static void SatMainPrintFpgaTelemetry(void)
     SatMainLogHex32(snapshot.lastCommandId);
     SatMainLog(" physicalRx=");
     SatMainLogU32(snapshot.physicalRxFrameCount);
+    SatMainLog(" rxQueued=");
+    SatMainLogU32(snapshot.rxQueuePending);
+    SatMainLog(" rxOverflow=");
+    SatMainLogU32(snapshot.rxQueueOverflows);
     SatMainLog(" lastPhysicalRx=");
     for (i = 0U; i < FPGA_PROTOCOL_RC_FRAME_LEN; i++)
     {

@@ -81,6 +81,39 @@ static void WriteRegister(void)
     puts("PASS 0A write dispatch, big-endian address/value, bad frames, driver errors, no Flash/reset");
 }
 
+static void ReadRegisterFailure(void)
+{
+    static const SatPayloadResult failures[] = {
+        SAT_PAYLOAD_ERR_DRIVER, SAT_PAYLOAD_ERR_UNSUPPORTED
+    };
+    uint8_t before[144], after[144];
+    uint32_t ops;
+    unsigned i;
+    FpgaProtocol_TestReset();
+    CHECK(!Send(0x0B,0x12,0x34,0x56,0x78,0,0));
+    g_fpga.lastRegValue = 0x89ABCDEFUL; /* Previous successful hardware result. */
+    FpgaProtocol_TestBuildTelemetry(before);
+    ops = FlashTxn_TestOperations();
+    for (i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i) {
+        g_hostTelecommandResult = failures[i];
+        CHECK(Send(0x0B,0xAB,0xCD,0xEF,0x01,0,0) < 0);
+        CHECK(g_hostLastTelecommand.commandId == SAT_PAYLOAD_TC_READ_REG);
+        CHECK(g_hostLastTelecommand.payload.reg.address == 0xEF01U);
+        FpgaProtocol_TestBuildTelemetry(after);
+        CHECK(!memcmp(before + 63, after + 63, 8));
+        CHECK((AppFaults_GetBitmap() & (1UL << APP_FAULT_TK8710_COMM)) != 0U);
+        CHECK(FlashTxn_TestOperations() == ops);
+    }
+    g_hostTelecommandResult = SAT_PAYLOAD_OK;
+    CHECK(!Send(0x0B,0xAB,0xCD,0xEF,0x01,0,0));
+    FpgaProtocol_TestBuildTelemetry(after);
+    CHECK(FpgaReadBe16(after + 63) == 0xABCDU);
+    CHECK(FpgaReadBe16(after + 65) == 0xEF01U);
+    CHECK(FpgaReadBe32(after + 67) == 0x12345678UL);
+    CHECK(FlashTxn_TestOperations() == ops);
+    puts("PASS 0B failed read preserves complete last successful telemetry; recovery updates all fields");
+}
+
 static void Telemetry(void)
 {
     static const uint16_t indices[] = {0U, 1U, 31U, 32U, 64U, 0x1234U, 0xFFFFU};
@@ -92,6 +125,12 @@ static void Telemetry(void)
     CHECK(FpgaReadBe16(tm + 18) == 0U); /* idle, independent of generation 0x5678 */
     CHECK(tm[57] == 0x42); /* RF frame number, not local receipt counter */
     CHECK(tm[143] == FpgaChecksum(tm, 2, 142));
+    CHECK(FpgaReadBe16(tm + 139) == 3300 && FpgaReadBe16(tm + 141) == 1200);
+    g_hostTelemetry.adcBasebandTempC = -40;
+    g_hostTelemetry.adcRfTempC = -128;
+    FpgaProtocol_TestBuildTelemetry(tm);
+    CHECK(FpgaReadBe16(tm + 135) == 0xFFD8U);
+    CHECK(FpgaReadBe16(tm + 137) == 0xFF80U);
     CHECK(FpgaReadBe16(tm + 139) == 3300 && FpgaReadBe16(tm + 141) == 1200);
     g_hostTelemetry.lastRx.frameNo = 0x1FE;
     for (i = 0; i < sizeof(indices) / sizeof(indices[0]); ++i) {
@@ -119,6 +158,13 @@ static void BoundsAndPersistence(void)
     }
     CHECK(Send(2,3,0,0,0,0,0) < 0);
     CHECK(Send(2,255,0,0,0,0,0) < 0);
+    {
+        uint32_t frequency = g_fpga.pendingParams.centerFreqHz;
+        ops = FlashTxn_TestOperations();
+        CHECK(Send(5,0,0,0,0,0,0) < 0);
+        CHECK(g_fpga.pendingParams.centerFreqHz == frequency);
+        CHECK(FlashTxn_TestOperations() == ops);
+    }
     CHECK(!Send(3,1,0,0,0,0,0));
     CHECK(Send(3,0,0,0,0,0,0) < 0 && g_fpga.slotConfig == 1);
     CHECK(Send(9,2,0,0,0,0,0) < 0);
@@ -142,6 +188,7 @@ static void ErrorsAndAlerts(void)
     uint8_t bad[10] = {0x76,0x25,1,7,0,0,0,0,0,0};
     uint8_t tm[144];
     uint32_t ops;
+    unsigned i;
     FpgaProtocol_TestReset();
     CHECK(!Send(1,3,0,0,0,0,0));
     ops = FlashTxn_TestOperations();
@@ -150,23 +197,88 @@ static void ErrorsAndAlerts(void)
     (void)FpgaProtocol_TestHandleRxFrameNoReset(bad,NULL);
     CHECK(g_fpga.activeMode == 3 && FlashTxn_TestOperations() == ops);
     AppFaults_Init();
+    AppSelfTest_TestInjectPeripheralFault(1);
     AppSelfTest_TestInjectEccFault(1);
-    AppSelfTest_TestInjectAdcFault(0,1);
-    CHECK(AppSelfTest_Run() != 0);
+    for (i = 0; i < 4; ++i) AppSelfTest_TestInjectAdcFault(i,1);
+    CHECK(AppSelfTest_Run() == ((1UL << APP_FAULT_SELFTEST_PERIPHERAL) |
+                              (1UL << APP_FAULT_ECC_WARNING) | (15UL << APP_FAULT_ADC1)));
+    AppSelfTest_TestInjectPeripheralFault(0);
     AppSelfTest_TestInjectEccFault(0);
-    AppSelfTest_TestInjectAdcFault(0,0);
+    for (i = 0; i < 4; ++i) AppSelfTest_TestInjectAdcFault(i,0);
     CHECK(AppSelfTest_Run() != 0); /* latched after fault removed */
     FpgaProtocol_TestBuildTelemetry(tm);
     CHECK(FpgaReadBe32(tm+49) == AppFaults_GetBitmap());
     CHECK(FlashTxn_TestOperations() == ops);
     AppFaults_Init();
     CHECK(AppSelfTest_Run() == 0);
+    AppSelfTest_TestInjectAdcFault(3,1);
+    CHECK(AppSelfTest_Run() == (1UL << APP_FAULT_ADC4));
+    AppSelfTest_TestInjectAdcFault(3,0);
+    AppFaults_Init();
     puts("PASS malformed header/checksum, self-test alerts latched, big endian, no Flash, reset clear");
+}
+
+static void ReceiveWhileBusy(void)
+{
+    uint8_t frame[10] = {0x76,0x25,13,0,0,0,0,0,0,0};
+    uint8_t idle[10] = {0}, page0[128], page1[128], tm[144];
+    FpgaProtocolSnapshot snapshot;
+    uint32_t i, ops;
+    FpgaProtocol_TestReset();
+    g_fpga.initialized = 1U;
+    /* Cross both the ring index and the uint32_t producer/consumer wrap. */
+    g_spiRx.head = g_spiRx.tail = UINT32_MAX - 7U;
+    ops = FlashTxn_TestOperations();
+    for (i = 0U; i < FPGA_RC_QUEUE_CAPACITY; ++i) {
+        FpgaWriteBe32(frame + 3, 0x01020304UL + i);
+        frame[9] = FpgaChecksum(frame, 2, 8);
+        FpgaReceiveSpiFrame(frame);
+    }
+    for (i = 0U; i < 200U; ++i) FpgaReceiveSpiFrame(idle);
+    memset(idle, 255, sizeof(idle));
+    FpgaReceiveSpiFrame(idle);
+    CHECK(g_fpga.rxFrameCount == 0U && g_fpga.utcSeconds == 0U);
+    CHECK(FlashTxn_TestOperations() == ops); /* No command/Flash work in ISR. */
+    FpgaProtocol_GetSnapshot(&snapshot);
+    CHECK(snapshot.rxQueuePending == FPGA_RC_QUEUE_CAPACITY);
+    CHECK(snapshot.rxQueueOverflows == 0U);
+    CHECK(snapshot.physicalRxFrameCount == FPGA_RC_QUEUE_CAPACITY + 201U);
+    FpgaReceiveSpiFrame(frame);
+    CHECK(g_spiRx.overflows == 1U); /* Drop newest; preserve the accepted FIFO. */
+    for (i = 0U; i < FPGA_RC_QUEUE_CAPACITY; ++i) {
+        FpgaProtocol_Process();
+        CHECK(g_fpga.utcSeconds == 0x01020304UL + i);
+    }
+    FpgaProtocol_GetSnapshot(&snapshot);
+    CHECK(snapshot.rxQueuePending == 0U && snapshot.rxQueueOverflows == 1U);
+    CHECK(snapshot.rxFrameCount == FPGA_RC_QUEUE_CAPACITY && snapshot.rxErrorCount == 1U);
+    FpgaReceiveSpiFrame(frame);
+    FpgaProtocol_Process();
+    CHECK(g_fpga.rxFrameCount == FPGA_RC_QUEUE_CAPACITY + 1U);
+    CHECK(FlashTxn_TestOperations() == ops);
+
+    /* A refresh between the two SPI pages cannot mix different snapshots. */
+    FpgaProtocol_TestReset();
+    g_fpga.txPower = 4U;
+    FpgaQueueTelemetryBurst();
+    FpgaBuildCurrentTxPage(page0);
+    g_fpga.txPower = 255U;
+    FpgaQueueTelemetryBurst();
+    FpgaBuildCurrentTxPage(page1);
+    memcpy(tm, page0, 128); memcpy(tm + 128, page1, 16);
+    CHECK(tm[23] == 4U && tm[143] == FpgaChecksum(tm, 2, 142));
+    FpgaQueueTelemetryBurst();
+    FpgaBuildCurrentTxPage(page0); FpgaBuildCurrentTxPage(page1);
+    memcpy(tm, page0, 128); memcpy(tm + 128, page1, 16);
+    CHECK(tm[23] == 255U && tm[143] == FpgaChecksum(tm, 2, 142));
+    puts("PASS deferred SPI receive FIFO, idle filtering, wrap, explicit overflow/recovery, atomic telemetry pages");
 }
 
 int main(int argc, char **argv)
 {
     if (argc < 2 || !strcmp(argv[1], "write_reg")) WriteRegister();
+    if (argc < 2 || !strcmp(argv[1], "receive")) ReceiveWhileBusy();
+    if (argc < 2 || !strcmp(argv[1], "read_reg")) ReadRegisterFailure();
     if (argc < 2 || !strcmp(argv[1], "reserved")) Reserved();
     if (argc < 2 || !strcmp(argv[1], "telemetry")) Telemetry();
     if (argc < 2 || !strcmp(argv[1], "bounds")) BoundsAndPersistence();

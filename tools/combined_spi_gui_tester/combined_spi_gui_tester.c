@@ -3394,6 +3394,9 @@ static int QueueSpi1Command(Spi1CommandQueue* queue, const uint8_t* tx,
     if ((queue == NULL) || (tx == NULL) || (txLength == 0U) || (txLength > SPI1_PAGE_LEN)) {
         return -1;
     }
+    if (queue->pending != 0U) {
+        return -1;
+    }
     (void)memset(queue->tx, 0, sizeof(queue->tx));
     (void)memcpy(queue->tx, tx, txLength);
     queue->txLength = SPI1_PAGE_LEN;
@@ -4667,12 +4670,19 @@ static void SendSpi1Command(void)
     FormatHex(hex, sizeof(hex), tx, logLength);
     FormatCommandLogLabel(selectedCommand, tx, commandLabel, sizeof(commandLabel));
     repeat = CommandRepeatCount((isManualCommand == 0U) ? tx[2] : 0U);
-    PauseSpi1TelemetryRxForCommand(selectedCommand, requestSpi2Capture);
     if (InterlockedCompareExchange(&g_app.spi1Run, 1, 1) != 0) {
+        int queued;
         EnterCriticalSection(&g_app.spi1QueueLock);
-        (void)QueueSpi1Command(&g_app.spi1Queue, tx, txLength,
-                               isManualCommand, requestSpi2Capture);
+        queued = QueueSpi1Command(&g_app.spi1Queue, tx, txLength,
+                                  isManualCommand, requestSpi2Capture);
+        if (queued == 0) {
+            PauseSpi1TelemetryRxForCommand(selectedCommand, requestSpi2Capture);
+        }
         LeaveCriticalSection(&g_app.spi1QueueLock);
+        if (queued != 0) {
+            PostLog(WM_APP_LOG_SPI1, "ERROR SPI1 command pending; wait for TX before sending again");
+            return;
+        }
         if (isManualCommand != 0U) {
             PostLog(WM_APP_LOG_SPI1, "queued %s len=%lu for SPI1 monitor repeat=%u: %s",
                     commandLabel, (unsigned long)txLength, repeat, hex);
@@ -4682,6 +4692,7 @@ static void SendSpi1Command(void)
         }
         return;
     }
+    PauseSpi1TelemetryRxForCommand(selectedCommand, requestSpi2Capture);
     dev = OpenSpiDevice(deviceIndex, WM_APP_LOG_SPI1, NULL);
     if (dev == NULL) {
         return;
@@ -5346,6 +5357,8 @@ static int RunSelftest(void)
         return 1;
     }
     if ((QueueSpi1Command(&queue, tx, SPI1_PAGE_LEN, 0U, 0U) != 0) ||
+        /* A second click must not silently replace the accepted command. */
+        (QueueSpi1Command(&queue, expectedCmd09, sizeof(expectedCmd09), 0U, 0U) == 0) ||
         (TakeSpi1Command(&queue, queuedTx, &queuedLength,
                          &queuedIsManual, &queuedRequestCapture) != 1) ||
         (queuedLength != SPI1_PAGE_LEN) || (queuedIsManual != 0U) ||

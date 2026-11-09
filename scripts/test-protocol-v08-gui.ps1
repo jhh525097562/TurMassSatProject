@@ -1,6 +1,8 @@
 ﻿param(
-    [ValidateSet('Commands','Same','Reset','Restore')][string]$Phase='Commands',
-    [string]$Port='COM6'
+    [ValidateSet('Probe','Stress','Burst','Commands','Extended','Framing','Concurrent','Transfer','Soak','Same','Reset','Restore')][string]$Phase='Commands',
+    [string]$Port='COM6',
+    [string]$EvidenceDirectory=(Join-Path $PSScriptRoot '../tmp/v08'),
+    [ValidateRange(10,3600)][int]$DurationSeconds=300
 )
 $ErrorActionPreference = 'Stop'
 # Board regression harness. Before Commands, save a fresh Bank7 dump and decode
@@ -53,7 +55,7 @@ function Get-Items([IntPtr]$handle) {
 
 if (Get-Process combined_spi_gui_tester -ErrorAction SilentlyContinue) { throw 'Close the existing tester first' }
 $serial = $null
-$evidence = Join-Path $PSScriptRoot '../tmp/v08'
+$evidence = $EvidenceDirectory
 New-Item -ItemType Directory -Force $evidence | Out-Null
 $log = [IO.StreamWriter]::new((Join-Path $evidence ('gui_'+$Phase+'.log')),$false,[Text.UTF8Encoding]::new($false))
 $log.AutoFlush = $true
@@ -66,6 +68,12 @@ try {
         Start-Sleep -Milliseconds 250
     }
     if ($window -eq [IntPtr]::Zero) { throw 'GUI window not found' }
+    # The top-level window can exist while its child controls are still being built.
+    for($attempt=0;$attempt -lt 40;$attempt++){
+        $readyProfile=[GuiControl]::GetDlgItem($window,1026)
+        if($readyProfile -ne [IntPtr]::Zero -and @(Get-Items $readyProfile).Count -ge 2){break}
+        Start-Sleep -Milliseconds 100
+    }
 
     $spi1 = [GuiControl]::GetDlgItem($window, 1002)
     $spi2 = [GuiControl]::GetDlgItem($window, 1003)
@@ -104,7 +112,7 @@ try {
     $serial = [IO.Ports.SerialPort]::new($Port,115200,'None',8,'One')
     $serial.ReadBufferSize=65536
     $serial.Open()
-    function At([string]$line) {
+    function At([string]$line,[string]$expectedError='') {
         $log.Write($serial.ReadExisting())
         $log.WriteLine('HOST> '+$line)
         $serial.Write($line+"`r`n")
@@ -115,26 +123,27 @@ try {
             Start-Sleep -Milliseconds 20
         }
         $log.Write($reply)
-        if (!$reply.Contains('SAT> ') -or $reply -match '(?m)^ERROR') { throw ('AT failed: '+$line+' '+$reply) }
+        if (!$reply.Contains('SAT> ') -or (!$expectedError -and $reply -match '(?m)^ERROR') -or ($expectedError -and $reply -notmatch $expectedError)) { throw ('AT failed: '+$line+' '+$reply) }
         return $reply
     }
     $rootIo=At 'AT+FPGATM'
     if ($rootIo -notmatch 'ROOT_IO spi1=SLAVE spi2=SLAVE uart=LIN_UART baud=115200') { throw 'Unexpected firmware roles' }
     function Raw([byte[]]$frame,[string]$expected) {
-        $serial.DiscardInBuffer()
+        if($serial.IsOpen){$serial.DiscardInBuffer()}
         $cmd=[GuiControl]::GetDlgItem($window,1011)
         [void][GuiControl]::SendMessagePtr($cmd,0x14E,[IntPtr]14,[IntPtr]::Zero)
         [void][GuiControl]::SendMessagePtr($window,0x111,[IntPtr]66547,$cmd)
         $txt=($frame | ForEach-Object {$_.ToString('X2')}) -join ' '
         [void][GuiControl]::SendMessageString([GuiControl]::GetDlgItem($window,1012),0xC,[IntPtr]::Zero,$txt)
         [void][GuiControl]::SendMessagePtr([GuiControl]::GetDlgItem($window,1013),0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        if(!$serial.IsOpen){$log.WriteLine('GUI SPI1 queued during capture> '+$txt);return}
         $reply=''; $watch=[Diagnostics.Stopwatch]::StartNew()
         while ($watch.Elapsed.TotalSeconds -lt 4) {
             Start-Sleep -Milliseconds 40
             $reply+=$serial.ReadExisting()
             if ($reply -match $expected) { break }
         }
-        $log.WriteLine('GUI SPI1> '+$txt); $log.Write($reply)
+        $log.WriteLine('GUI SPI1> '+$txt+' responseMs='+$watch.ElapsedMilliseconds); $log.Write($reply)
         if ($reply -notmatch $expected) { throw ('SPI1 response mismatch: '+$txt+' '+$reply) }
     }
     function Send([int]$cmd,[byte[]]$p,[string]$expected='RC OK') {
@@ -147,9 +156,12 @@ try {
         $control=[GuiControl]::GetDlgItem($window,1007)
         [void][GuiControl]::SendMessageString([GuiControl]::GetDlgItem($window,1015),0xC,[IntPtr]::Zero,'')
         [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
-        Start-Sleep -Milliseconds 2400
+        Start-Sleep -Milliseconds 4500
         [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
-        Start-Sleep -Milliseconds 150
+        for($attempt=0;$attempt -lt 50;$attempt++){
+            if((Get-Text ([GuiControl]::GetDlgItem($window,1015))) -match 'SPI1 telemetry monitor stopped'){break}
+            Start-Sleep -Milliseconds 100
+        }
         $text=Get-Text ([GuiControl]::GetDlgItem($window,1015));$log.WriteLine($text)
         $matches=[regex]::Matches($text,'TM: ([0-9A-Fa-f ]+)')
         if(!$matches.Count){throw 'No GUI telemetry'}
@@ -159,6 +171,67 @@ try {
         return ,$tm
     }
     function Check([bool]$condition,[string]$message) {if(!$condition){throw $message};$log.WriteLine('PASS '+$message)}
+    function Capture([string]$name,[int]$stopAfter=0){
+        $serial.Close()
+        $monitor=[GuiControl]::GetDlgItem($window,1009)
+        $display=[GuiControl]::GetDlgItem($window,1016)
+        [void][GuiControl]::SendMessageString($display,0xC,[IntPtr]::Zero,'')
+        [void][GuiControl]::SendMessagePtr([GuiControl]::GetDlgItem($window,1028),0xF1,[IntPtr]::Zero,[IntPtr]::Zero)
+        [void][GuiControl]::SendMessagePtr($monitor,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        $watch=[Diagnostics.Stopwatch]::StartNew()
+        while($watch.Elapsed.TotalSeconds -lt 10){
+            $text=Get-Text $display
+            if($text -match 'waiting for explicit CMD_09 start'){break}
+            if($text -match 'ERROR '){throw $text}
+            Start-Sleep -Milliseconds 50
+        }
+        if($text -notmatch 'waiting for explicit CMD_09 start'){throw 'Capture preflight timeout'}
+        Send 9 @(1)
+        $stopped=$false;$watch.Restart()
+        while($watch.Elapsed.TotalSeconds -lt 60){
+            $text=Get-Text $display
+            if($stopAfter -gt 0 -and !$stopped -and ([regex]::Matches($text,'SPI2 WIRE frame=')).Count -ge $stopAfter){Send 9 @(0);$stopped=$true}
+            if($text -match 'SPI2 WIRE capture complete'){break}
+            if($text -match 'ERROR '){throw $text}
+            Start-Sleep -Milliseconds 30
+        }
+        $log.WriteLine($text)
+        if($text -notmatch 'SPI2 WIRE capture complete'){throw 'Capture did not complete'}
+        $m=[regex]::Match($text,'SPI2 wire/role raw log: ([^\r\n]+)')
+        if(!$m.Success){throw 'Missing wire evidence path'}
+        $path=$m.Groups[1].Value.Trim()
+        if(![IO.Path]::IsPathRooted($path)){$path=Join-Path $toolDir $path}
+        Copy-Item -LiteralPath $path -Destination (Join-Path $evidence ($name+'-wire.log'))
+        Start-Sleep -Milliseconds 250
+        $serial.Open()
+        return (At 'AT+FPGATM')
+    }
+    function QueueBytes([string]$name,[int[]]$lengths){
+        [void](At 'AT+DTCLEAR')
+        foreach($length in $lengths){
+            $hex=-join (0..($length-1) | ForEach-Object {((17+$_*37) -band 255).ToString('X2')})
+            [void](At ('AT+DTWRITE=H,37,'+$hex))
+        }
+        $size=($lengths|Measure-Object -Sum).Sum+8*$lengths.Count
+        $bytes=[Collections.Generic.List[byte]]::new()
+        for($offset=0;$offset -lt $size;$offset+=512){
+            $count=[Math]::Min(512,$size-$offset);$reply=At "AT+DTPRINT=$offset,$count"
+            $m=[regex]::Match($reply,'DT len=(\d+) offset=(\d+) count=(\d+)\r?\n([0-9A-Fa-f ]+)\r?\nOK')
+            if(!$m.Success -or [int]$m.Groups[1].Value -ne $size -or [int]$m.Groups[3].Value -ne $count){throw 'AT queue readback header'}
+            foreach($v in ($m.Groups[4].Value.Trim() -split ' +')){$bytes.Add([Convert]::ToByte($v,16))}
+        }
+        if($bytes.Count -ne $size){throw 'AT queue readback size'}
+        [IO.File]::WriteAllBytes((Join-Path $evidence ($name+'-expected.bin')),$bytes.ToArray())
+    }
+    if($Phase -eq 'Probe') {
+        $mode=[regex]::Match($rootIo,'FPGA_PARAM mode=(\d+)')
+        if(!$mode.Success){throw 'Cannot read current mode'}
+        Send 1 @([int]$mode.Groups[1].Value) 'RC OK CMD_01'
+        [void](At 'AT+FPGATM')
+        [void](Tm)
+        Write-Output 'PROBE PASS: SPI1 command and telemetry'
+        return
+    }
     $before=Tm
     if($Phase -eq 'Commands') {
         if (!(Test-Path (Join-Path $evidence 'original_tm.bin'))) {
@@ -189,6 +262,221 @@ try {
         [void](At 'AT+SETTXDC=0,300,400')
         Send 6 @(254)
         Write-Output 'COMMANDS PASS; final DC antenna1=300,400, rfMask=254; inspect Bank7 for persistence'
+    } elseif($Phase -eq 'Extended') {
+        # Bad headers/checksums for every command, including reset, never execute.
+        foreach($code in 1..14){
+            [byte[]]$good=0x76,0x25,$code,1,2,3,4,5,6,0
+            $sum=0;foreach($value in $good[2..8]){$sum+=$value};$good[9]=$sum -band 255
+            foreach($position in @(0,1,9)){
+                [byte[]]$bad=$good.Clone();$bad[$position]=$bad[$position] -bxor 1
+                Raw $bad $(if($position -eq 9){'RC ERR checksum'}else{'RC ERR header'})
+            }
+        }
+        $after=Tm
+        Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[44] -eq $after[44]) '42 malformed frames preserve work config and reset count'
+        Check (($before[63..70] -join ',') -eq ($after[63..70] -join ',')) 'malformed register commands preserve telemetry cache'
+        foreach($code in @(0,15,255)){Send $code @(1,2,3,4,5,6) 'RC ERR unsupported'}
+        Send 10 @(0x12,0x34,0x89,0xAB,0xCD,0xEF) 'RC ERR unsupported'
+        Send 11 @(0,0,0x12,0x34) 'RC ERR unsupported'
+        $after=Tm
+        Check (($before[63..70] -join ',') -eq ($after[63..70] -join ',')) 'no-radio read/write reports unavailable and preserves register cache'
+        Check (($after[49..52] -join ',') -eq '0,0,0,8') 'unavailable register access sets communication alarm bit3'
+        $self=At 'AT+SELFTEST';Check ($self -match 'faults=0x00000008') 'communication alarm stays latched'
+        Send 7 @() 'RC OK CMD_07';Start-Sleep -Seconds 4;[void](At 'AT')
+        $after=Tm;Check (($after[49..52] -join ',') -eq '0,0,0,0') 'reset clears previous communication alarm'
+        foreach($value in @(1,255)){Send 3 @($value);$tm=Tm;Check ($tm[22] -eq $value) ('slot boundary '+$value)}
+        foreach($value in @(0,255,4)){Send 4 @($value);$tm=Tm;Check ($tm[23] -eq $value) ('power boundary '+$value)}
+        $priorFreq=$tm[24..27];Send 5 @(0,0,0,0) 'RC ERR range';$tm=Tm
+        Check (($tm[24..27] -join ',') -eq ($priorFreq -join ',')) 'zero frequency rejected without changing active value'
+        foreach($freq in @(@(0,0,0,1),@(0x12,0x34,0x56,0x78),@(255,255,255,255),@(0x1D,0x5F,0x88,0))){
+            Send 5 $freq;$tm=Tm;Check (($tm[24..27] -join ',') -eq ($freq -join ',')) 'frequency u32 big endian roundtrip'
+        }
+        foreach($mask in @(0,1,2,85,170,255)){Send 6 @($mask);$tm=Tm;Check ($tm[28] -eq $mask) ('RF mask '+$mask)}
+        Send 13 @(0,0,0,0)
+        $utc=At 'AT+FPGATM';Check ($utc -match 'utcTime=2009-01-01 00:00:0') 'UTC zero epoch'
+        [void](At 'AT+DTCLEAR');[void](At 'AT+DTWRITE=H,37,01')
+        Start-Sleep -Seconds 3
+        [void](At 'AT+DTWRITE=H,37,02')
+        $utc=At 'AT+DTPRINT=9,9';Check ($utc -match '00 00 00 0[3-9] 02 25 00 01 02') 'UTC advances in record timestamps (FPGATM displays last sync value)'
+        Raw @(0x76,0x25,13,1,2,3,4,0,0,0) 'RC ERR checksum'
+        [void](At 'AT+DTWRITE=H,37,03')
+        $utc=At 'AT+DTPRINT=18,9';Check ($utc -match '00 00 00 0[3-9] 02 25 00 01 03') 'bad UTC frame preserves running clock'
+        Send 13 @(1,2,3,4)
+        [void](At 'AT+DTCLEAR');[void](At 'AT+DTWRITE=H,37,010203')
+        $record=At 'AT+DTPRINT=0,11'
+        Check ($record -match '01 02 03 0[4-9] 02 25 00 03 01 02 03') 'record UTC timestamp/type/length/payload'
+        [void](At 'AT+DTCLEAR')
+        $self=At 'AT+SELFTEST';Check ($self -match 'faults=0x00000000') 'board selftest has no currently detected fault'
+        Send 1 @(5);Send 2 @(1);Send 3 @(3);Send 4 @(4);Send 5 @(0x1D,0x5F,0x88,0);Send 6 @(255)
+        $tm=Tm;Check (($tm[20..28] -join ',') -eq '5,1,3,4,29,95,136,0,255') 'combined configuration final telemetry'
+        Write-Output 'EXTENDED PASS'
+    } elseif($Phase -eq 'Stress') {
+        $control=[GuiControl]::GetDlgItem($window,1007)
+        $display=[GuiControl]::GetDlgItem($window,1015)
+        [void][GuiControl]::SendMessageString($display,0xC,[IntPtr]::Zero,'')
+        [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        $watch=[Diagnostics.Stopwatch]::StartNew();$cycles=0
+        try {
+            while($watch.Elapsed.TotalSeconds -lt $DurationSeconds){
+                Send 13 @(1,2,3,4) 'RC OK CMD_0D'
+                Send 1 @($before[20]) 'RC OK CMD_01'
+                Send 2 @($before[21]) 'RC OK CMD_02'
+                Send 3 @($before[22]) 'RC OK CMD_03'
+                Send 4 @($before[23]) 'RC OK CMD_04'
+                Send 5 $before[24..27] 'RC OK CMD_05'
+                Send 6 @($before[28]) 'RC OK CMD_06'
+                $cycles++
+            }
+        } finally {
+            [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+            for($attempt=0;$attempt -lt 50;$attempt++){
+                if((Get-Text $display) -match 'SPI1 telemetry monitor stopped'){break}
+                Start-Sleep -Milliseconds 100
+            }
+            $log.WriteLine((Get-Text $display))
+            $state=At 'AT+FPGATM'
+            Check ($state -match 'rxQueued=0 rxOverflow=0') 'stress receive queue drained without overflow'
+        }
+        $after=Tm
+        Check (($after[20..28] -join ',') -eq ($before[20..28] -join ',')) 'stress original configuration preserved'
+        Check ($after[44] -eq $before[44]) 'stress no reset'
+        Write-Output ('STRESS PASS cycles='+$cycles+' commands='+($cycles*7)+' seconds='+[int]$watch.Elapsed.TotalSeconds)
+    } elseif($Phase -eq 'Burst') {
+        $control=[GuiControl]::GetDlgItem($window,1007)
+        $display=[GuiControl]::GetDlgItem($window,1015)
+        [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        for($round=0;$round -lt 4;$round++){
+            $serial.DiscardInBuffer();$reply='';$sent=[Diagnostics.Stopwatch]::StartNew()
+            for($index=0;$index -le 8;$index++){
+                [byte[]]$frame=0x76,0x25,13,1,2,3,($round*8+$index),0xAA,0xAA,0
+                if($index -eq 0){$frame[2]=1;$frame[3]=$before[20];$frame[4]=0xAA;$frame[5]=0xAA;$frame[6]=0xAA}
+                $sum=0;for($j=2;$j -le 8;$j++){$sum+=$frame[$j]};$frame[9]=$sum -band 255
+                $cmd=[GuiControl]::GetDlgItem($window,1011)
+                [void][GuiControl]::SendMessagePtr($cmd,0x14E,[IntPtr]14,[IntPtr]::Zero)
+                [void][GuiControl]::SendMessagePtr($window,0x111,[IntPtr]66547,$cmd)
+                $txt=($frame|ForEach-Object {$_.ToString('X2')}) -join ' '
+                [void][GuiControl]::SendMessageString([GuiControl]::GetDlgItem($window,1012),0xC,[IntPtr]::Zero,$txt)
+                [void][GuiControl]::SendMessageString($display,0xC,[IntPtr]::Zero,'')
+                [void][GuiControl]::SendMessagePtr([GuiControl]::GetDlgItem($window,1013),0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+                $deadline=[Diagnostics.Stopwatch]::StartNew()
+                do {
+                    Start-Sleep -Milliseconds 5
+                    $text=Get-Text $display
+                    $reply+=$serial.ReadExisting()
+                } while($text -notmatch 'sent by SPI1 monitor' -and $deadline.Elapsed.TotalSeconds -lt 2)
+                Check ($text -match 'sent by SPI1 monitor' -and $text -notmatch 'ERROR ') 'burst GUI transmitted accepted command'
+                $log.WriteLine($text)
+            }
+            $log.WriteLine('BURST submitted 9 commands ms='+$sent.ElapsedMilliseconds)
+            $deadline=[Diagnostics.Stopwatch]::StartNew()
+            while([regex]::Matches($reply,'RC OK CMD_').Count -lt 9 -and $deadline.Elapsed.TotalSeconds -lt 4){
+                Start-Sleep -Milliseconds 20;$reply+=$serial.ReadExisting()
+            }
+            $log.Write($reply)
+            $utc=[regex]::Matches($reply,'RC OK CMD_0D utcSeconds=(\d+)')
+            Check ($utc.Count -eq 8 -and [regex]::Matches($reply,'RC OK CMD_01').Count -eq 1) 'burst all 9 commands acknowledged'
+            for($index=0;$index -lt 8;$index++){
+                Check ([uint32]$utc[$index].Groups[1].Value -eq (0x01020301+$round*8+$index)) 'burst FIFO order'
+            }
+        }
+        [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        Start-Sleep -Seconds 1
+        $state=At 'AT+FPGATM';Check ($state -match 'rxQueued=0 rxOverflow=0') 'burst drained without overflow'
+        Write-Output 'BURST PASS 4 bursts of 9 commands, all acknowledged in order'
+    } elseif($Phase -eq 'Concurrent') {
+        $control=[GuiControl]::GetDlgItem($window,1007)
+        $display=[GuiControl]::GetDlgItem($window,1015)
+        [void][GuiControl]::SendMessageString($display,0xC,[IntPtr]::Zero,'')
+        [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        foreach($value in @(0,255,[int]$before[23])){
+            Send 4 @($value)
+            Start-Sleep -Seconds 4
+            $text=Get-Text $display;$log.WriteLine($text)
+            $frames=[regex]::Matches($text,'TM: ([0-9A-Fa-f ]+)')
+            if(!$frames.Count){throw 'No concurrent telemetry'}
+            [byte[]]$tm=($frames[$frames.Count-1].Groups[1].Value.Trim() -split ' +')|ForEach-Object {[Convert]::ToByte($_,16)}
+            Check ($tm.Length -eq 144 -and $tm[23] -eq $value) ('concurrent telemetry reflects changed power '+$value)
+        }
+        $restore=Get-Content (Join-Path $evidence 'original_params.json') -Raw | ConvertFrom-Json
+        foreach($pair in @(@(-32768,32767),@(123,-456),@([int]$restore.dcI[0],[int]$restore.dcQ[0]))){
+            $i=$pair[0] -band 65535;$q=$pair[1] -band 65535
+            Send 14 @(1,($i -shr 8),($i -band 255),($q -shr 8),($q -band 255),0xAA) 'RC OK CMD_0E'
+            Send 13 @(1,2,3,4) 'RC OK CMD_0D'
+        }
+        $state=At 'AT+FPGATM';Check ($state -match 'rxQueued=0 rxOverflow=0') 'changed work/DC writes preserve SPI1 reception'
+        [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        Start-Sleep -Seconds 1
+        Write-Output 'CONCURRENT PASS active SPI1 monitor receives changed work/DC config; original values restored'
+    } elseif($Phase -eq 'Framing') {
+        [byte[]]$command=0x76,0x25,1,5,0xAA,0xAA,0xAA,0xAA,0xAA,0x58
+        Raw ($command+([byte[]](,(0xA5)*118))) 'RC OK CMD_01'
+        $tm=Tm;Check ($tm[20] -eq 5) '128-byte page with noisy tail executes its first RC only'
+        [byte[]]$second=0x76,0x25,1,6,0xAA,0xAA,0xAA,0xAA,0xAA,0x59
+        Raw ($command+$second) 'RC OK CMD_01'
+        $tm=Tm;Check ($tm[20] -eq 5) 'second RC in same page is ignored by fixed-page design'
+        Raw $command[0..8] 'RC ERR checksum'
+        $tm=Tm;Check ($tm[20] -eq 5) '9-byte GUI payload padded to 128 rejects missing checksum'
+        Write-Output 'FRAMING PASS; physical short CS/clock interruption not generated by this GUI'
+    } elseif($Phase -eq 'Transfer') {
+        [void](At 'AT+DTCLEAR');Send 9 @(1);Start-Sleep -Milliseconds 200
+        $state=At 'AT+FPGATM';Check ($state -match 'pending=0 active=0') 'empty queue start auto-stops'
+        foreach($length in @(1,2,493,494,495)){
+            $name='boundary-'+$length;QueueBytes $name @($length)
+            $state=Capture $name
+            Check ($state -match 'ram=0 pending=0 active=0') ('SPI2 drain '+$name)
+            [void](At 'AT+DTWRITE=H,37,010203')
+            $state=At 'AT+FPGATM';Check ($state -match 'pending=11 active=0') 'new data waits for next CMD09'
+        }
+        [void](At 'AT+DTCLEAR')
+        foreach($command in @('AT+DTWRITE=H,256,01','AT+DTWRITE=H,1,0','AT+DTWRITE=H,1,GG','AT+DTWRITE=X,1,01',('AT+DTWRITE=H,1,'+('AA'*496)))){
+            [void](At $command 'ERROR DTWRITE')
+        }
+        $state=At 'AT+FPGATM';Check ($state -match 'pending=0 active=0') 'invalid AT writes preserve empty queue'
+        QueueBytes 'pause' @(494,494,494,494,494,494,494,494)
+        Raw @(0x76,0x25,9,1,0,0,0,0,0,0) 'RC ERR checksum'
+        $state=At 'AT+FPGATM';Check ($state -match 'pending=4016 active=0') 'bad start frame cannot start transfer'
+        Send 9 @(1);Start-Sleep -Seconds 3
+        $state=At 'AT+FPGATM';Check ($state -match 'pending=4016 active=1') 'SPI2 clock pause retains all queued bytes'
+        Raw @(0x76,0x25,9,0,0,0,0,0,0,0) 'RC ERR checksum'
+        [void](At 'AT+DTWRITE=H,37,11')
+        $state=At 'AT+FPGATM';Check ($state -match 'pending=4025 active=1') 'append while active and bad stop frame preserve transfer'
+        $reply=At 'AT+DTPRINT=4016,9';$m=[regex]::Match($reply,'count=9\r?\n([0-9A-Fa-f ]+)\r?\nOK')
+        if(!$m.Success){throw 'Appended record readback'}
+        [byte[]]$tail=($m.Groups[1].Value.Trim() -split ' +')|ForEach-Object {[Convert]::ToByte($_,16)}
+        $path=Join-Path $evidence 'pause-expected.bin'
+        [IO.File]::WriteAllBytes($path,([IO.File]::ReadAllBytes($path)+$tail))
+        Send 9 @(0);$state=At 'AT+FPGATM';Check ($state -match 'pending=4025 active=0') 'stop before clocks preserves queue'
+        $state=Capture 'pause-part1' 3
+        Check ($state -match 'pending=[1-9][0-9]* active=0') 'stop during transfer retains unfinished window'
+        $state=Capture 'pause-part2'
+        Check ($state -match 'ram=0 pending=0 active=0') 'restart replays and drains retained window'
+        Write-Output 'TRANSFER PASS; independently compare wire bytes with AT readback'
+    } elseif($Phase -eq 'Soak') {
+        $control=[GuiControl]::GetDlgItem($window,1007)
+        [void][GuiControl]::SendMessageString([GuiControl]::GetDlgItem($window,1015),0xC,[IntPtr]::Zero,'')
+        [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        $watch=[Diagnostics.Stopwatch]::StartNew();$cycles=0
+        while($watch.Elapsed.TotalSeconds -lt $DurationSeconds){
+            Send 1 @($before[20]);Send 2 @($before[21]);Send 3 @($before[22]);Send 4 @($before[23]);Send 5 $before[24..27];Send 6 @($before[28])
+            Send 13 @(1,2,3,4)
+            QueueBytes ('soak-'+$cycles) @(495,494,1,2)
+            $state=Capture ('soak-'+$cycles)
+            Check ($state -match 'ram=0 pending=0 active=0') ('soak drain '+$cycles)
+            Check ($state -match 'rxQueued=0 rxOverflow=0') ('soak receive queue '+$cycles)
+            $cycles++
+            if(($cycles % 5) -eq 0){Write-Output ('soak elapsed='+[int]$watch.Elapsed.TotalSeconds+' cycles='+$cycles)}
+        }
+        [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
+        for($attempt=0;$attempt -lt 50;$attempt++){
+            if((Get-Text ([GuiControl]::GetDlgItem($window,1015))) -match 'SPI1 telemetry monitor stopped'){break}
+            Start-Sleep -Milliseconds 100
+        }
+        $log.WriteLine((Get-Text ([GuiControl]::GetDlgItem($window,1015))))
+        $after=Tm
+        Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[44] -eq $after[44]) 'soak no reset and config unchanged'
+        Check (($after[49..52] -join ',') -eq '0,0,0,0') 'soak no fault bitmap'
+        [void](At 'AT+TM');[void](At 'AT+SELFTEST')
+        Write-Output ('SOAK PASS seconds='+[int]$watch.Elapsed.TotalSeconds+' cycles='+$cycles)
     } elseif($Phase -eq 'Same') {
         for($n=0;$n -lt 100;$n++){Send 14 @(1,1,44,1,144,0xAA)}
         Send 1 @($before[20]);Send 2 @($before[21]);Send 3 @($before[22]);Send 4 @($before[23]);Send 5 $before[24..27];Send 6 @($before[28])
@@ -216,6 +504,7 @@ try {
         Write-Output 'RESTORE PASS'
     }
 } finally {
+    if($window -ne [IntPtr]::Zero){$log.WriteLine('FINAL GUI SPI1 LOG:');$log.WriteLine((Get-Text ([GuiControl]::GetDlgItem($window,1015))))}
     if($serial){if($serial.IsOpen){$serial.Close()};$serial.Dispose()}
     if($window -ne [IntPtr]::Zero){[void][GuiControl]::SendMessagePtr($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero)}
     if(!$process.WaitForExit(15000)){Write-Warning 'GUI did not exit'}
