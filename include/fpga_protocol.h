@@ -12,9 +12,16 @@ extern "C"
 #define FPGA_PROTOCOL_TM_FRAME_LEN 144U
 #define FPGA_PROTOCOL_SPI_PAGE_LEN 128U
 
+/* Normal APP defaults; a separate rollback build may override these values. */
+#ifndef FPGA_PROTOCOL_VERSION_MAJOR
 #define FPGA_PROTOCOL_VERSION_MAJOR 1U
+#endif
+#ifndef FPGA_PROTOCOL_VERSION_MINOR
 #define FPGA_PROTOCOL_VERSION_MINOR 0U
+#endif
+#ifndef FPGA_PROTOCOL_VERSION_PATCH
 #define FPGA_PROTOCOL_VERSION_PATCH 2U
+#endif
 
 #define DEFAULT_WORK_MODE 3U
 #define DEFAULT_FREQ 506500000U

@@ -13,7 +13,10 @@ param(
 
     [switch]$FpgaSelfTest,
 
-    [switch]$DataTransferSpi2SlaveTest
+    [switch]$DataTransferSpi2SlaveTest,
+
+    [ValidatePattern('^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$')]
+    [string]$RollbackVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +44,19 @@ function Find-InPath {
 
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $buildDir = Join-Path $projectRoot $Configuration
+if ($RollbackVersion) {
+    $versionParts = @($RollbackVersion.Split('.') | ForEach-Object { [int]$_ })
+    if (@($versionParts | Where-Object { $_ -gt 255 }).Count -gt 0) {
+        throw 'Each rollback version component must be in 0..255.'
+    }
+    $RollbackVersion = $versionParts -join '.'
+    $buildDir = Join-Path $projectRoot "Rollback/$Configuration/v$RollbackVersion"
+    if (-not $Clean) {
+        $python = Find-InPath 'python.exe'
+        if (-not $python) { $python = Find-InPath 'python' }
+        if (-not $python) { throw 'Python 3 is required to export rollback HEX/BIN.' }
+    }
+}
 $makefile = Join-Path $buildDir 'makefile'
 
 if ([string]::IsNullOrWhiteSpace($CcsRoot)) {
@@ -131,6 +147,9 @@ foreach ($file in $generatedMakefiles) {
 
 Write-Host "Project: $projectRoot"
 Write-Host "Configuration: $Configuration"
+if ($RollbackVersion) {
+    Write-Host "Rollback version: $RollbackVersion; output: $buildDir"
+}
 Write-Host "TI CGT: $CgtRoot"
 Write-Host "F021 API: $F021Root"
 Write-Host "armcl: $armcl"
@@ -141,7 +160,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "armcl revision check failed with exit code $LASTEXITCODE."
 }
 
-if (Test-Path -LiteralPath $makefile) {
+if ((-not $RollbackVersion) -and (Test-Path -LiteralPath $makefile)) {
     if ($FpgaSelfTest -or $DataTransferSpi2SlaveTest) {
         throw "-FpgaSelfTest and -DataTransferSpi2SlaveTest are supported by the direct armcl build fallback only. Remove generated makefiles or rebuild from CCS with matching defines."
     }
@@ -288,6 +307,14 @@ $commonArgs += @(
     '--enum_type=packed',
     '--abi=eabi'
 )
+if ($RollbackVersion) {
+    $projectName = "tms570_rollback_v$RollbackVersion"
+    $commonArgs += @(
+        "--define=FPGA_PROTOCOL_VERSION_MAJOR=$($versionParts[0])U",
+        "--define=FPGA_PROTOCOL_VERSION_MINOR=$($versionParts[1])U",
+        "--define=FPGA_PROTOCOL_VERSION_PATCH=$($versionParts[2])U"
+    )
+}
 if ($FpgaSelfTest) {
     $commonArgs += '--define=FPGA_PROTOCOL_SELF_TEST'
 }
@@ -352,3 +379,17 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Finished building target: $outFile"
+
+if ($RollbackVersion) {
+    $exportArgs = @(
+        (Join-Path $PSScriptRoot 'export-rollback-image.py'),
+        $outFile,
+        '--version', $RollbackVersion
+    )
+    if ($FpgaSelfTest) { $exportArgs += '--fpga-self-test' }
+    if ($DataTransferSpi2SlaveTest) { $exportArgs += '--spi2-slave-test' }
+    & $python @exportArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Rollback image export failed with exit code $LASTEXITCODE."
+    }
+}

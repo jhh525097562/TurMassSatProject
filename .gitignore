@@ -1,6 +1,7 @@
 # CCS build output
 Debug/
 Release/
+Rollback/
 bootloader/Debug/
 combined/
 *.obj
