@@ -85,7 +85,7 @@ static SpiConfig g_satSpiConfig = {
     .mode = TK8710_TMS570_SPI_MODE,
     .bits = TK8710_TMS570_SPI_BITS,
     .lsb_first = 0U,
-    .cs_pin = 0U
+    .cs_pin = TK8710_TMS570_SPI_CS_INDEX
 };
 #endif
 

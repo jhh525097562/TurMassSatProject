@@ -46,7 +46,9 @@
 #define TK8710_MIBSPI3_STATUS_OK    0U
 #define TK8710_MIBSPI3_STATUS_TIMEOUT 0x80000000U
 /* TK8710 uses MibSPI3 nCS1 (ball V5) in all firmware configurations. */
-#define TK8710_MIBSPI3_CS_MASK      ((uint32)1U << PIN_CS1)
+#define TK8710_MIBSPI3_CS_MASK      ((uint32)1U << TK8710_TMS570_SPI_CS_INDEX)
+/* CSNR is active-low; GPIO PC4/PC5 use an active-high bit mask. */
+#define TK8710_MIBSPI3_CSNR         ((uint16)((uint32)CS_NONE & ~TK8710_MIBSPI3_CS_MASK))
 #define TK8710_MIBSPI3_CLK_MASK     ((uint32)1U << PIN_CLK)
 #define TK8710_MIBSPI3_SIMO_MASK    ((uint32)1U << PIN_SIMO)
 #define TK8710_MIBSPI3_SOMI_MASK    ((uint32)1U << PIN_SOMI)
@@ -190,7 +192,7 @@ static gioPORT_t* g_irqPort = gioPORTA;
 static uint32_t g_irqBit = TK8710_TMS570_IRQ_PIN_DEFAULT;
 
 static uint32_t gio_interrupt_mask(gioPORT_t* port, uint32_t bit);
-static void configure_mibspi3_16mhz(void);
+static void configure_mibspi3(void);
 static uint32_t transfer_ping_pong(const uint8_t* tx, uint8_t* rx, uint32_t len);
 static uint32_t transfer_get_info(uint8_t infoType, uint8_t* data,
                                   uint32_t dataLen);
@@ -839,7 +841,7 @@ static uint32_t gio_interrupt_mask(gioPORT_t* port, uint32_t bit)
     return (port == gioPORTB) ? ((uint32_t)1U << (bit + 8U)) : ((uint32_t)1U << bit);
 }
 
-static void configure_mibspi3_16mhz(void)
+static void configure_mibspi3(void)
 {
     uint32 i;
 
@@ -1120,7 +1122,7 @@ static void load_bank(uint32_t bank, const uint8_t* tx, uint32_t len)
         control = ((uint16)4U << 13U) |
                   (uint16)(((i + 1U) < len) ? ((uint16)1U << 12U) : 0U) |
                   ((uint16)DATA_FORMAT0 << 8U) |
-                  (uint16)CS_3;
+                  TK8710_MIBSPI3_CSNR;
         mibspiRAM3->tx[start + i].control = control;
         mibspiRAM3->tx[start + i].data = (tx != NULL) ? (uint16)tx[i] : (uint16)TK8710_NOP_BYTE;
         mibspiRAM3->rx[start + i].flags = 0U;
@@ -1263,7 +1265,7 @@ int TK8710Tms570Init(void)
     }
 
     if (g_spiInitialized == 0U) {
-        configure_mibspi3_16mhz();
+        configure_mibspi3();
         g_spiInitialized = 1U;
         g_spiInitCount++;
     }
@@ -1273,6 +1275,7 @@ int TK8710Tms570Init(void)
 
 int TK8710SpiInit(const SpiConfig* cfg)
 {
+    /* This port uses the fixed board configuration above, including software CS1. */
     (void)cfg;
     return TK8710Tms570Init();
 }

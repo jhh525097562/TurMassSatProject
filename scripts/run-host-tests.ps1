@@ -13,7 +13,8 @@ try {
         @{Name='protocol'; Source=@('tests/protocol_v08_test.c')+$deps; Extra=@()},
         @{Name='protocol_selftest'; Source=@('tests/protocol_v08_test.c')+$deps; Extra=@('-DFPGA_PROTOCOL_SELF_TEST')},
         @{Name='data_master'; Source=@('tests/data_transfer_v08_test.c','source/data_transfer.c','source/spi_flash.c'); Extra=@()},
-        @{Name='data_slave'; Source=@('tests/data_transfer_v08_test.c','source/data_transfer.c','source/spi_flash.c'); Extra=@('-DDATA_TRANSFER_SPI2_SLAVE_TEST')}
+        @{Name='data_slave'; Source=@('tests/data_transfer_v08_test.c','source/data_transfer.c','source/spi_flash.c'); Extra=@('-DDATA_TRANSFER_SPI2_SLAVE_TEST')},
+        @{Name='spi3_cs'; Source=@('tests/spi3_cs_test.c'); Extra=@('-flto','-DTK8710_TMS570_PAYLOAD_ONLY','-Irk3506_8710/inc/driver','-Irk3506_8710/port')}
     )
     foreach ($case in $cases) {
         $exe = 'tmp/v08/' + $case.Name + '.exe'
