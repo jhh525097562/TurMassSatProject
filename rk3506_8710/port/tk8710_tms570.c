@@ -45,7 +45,8 @@
 #define TK8710_MIBSPI3_TIMEOUT      1000000U
 #define TK8710_MIBSPI3_STATUS_OK    0U
 #define TK8710_MIBSPI3_STATUS_TIMEOUT 0x80000000U
-#define TK8710_MIBSPI3_CS3_MASK     ((uint32)1U << PIN_CS3)
+/* TK8710 uses MibSPI3 nCS1 (ball V5) in all firmware configurations. */
+#define TK8710_MIBSPI3_CS_MASK      ((uint32)1U << PIN_CS1)
 #define TK8710_MIBSPI3_CLK_MASK     ((uint32)1U << PIN_CLK)
 #define TK8710_MIBSPI3_SIMO_MASK    ((uint32)1U << PIN_SIMO)
 #define TK8710_MIBSPI3_SOMI_MASK    ((uint32)1U << PIN_SOMI)
@@ -855,13 +856,13 @@ static void configure_mibspi3_16mhz(void)
     mibspiREG3->FMT3 = TK8710_MIBSPI_FMT0_VALUE;
     mibspiREG3->DEF = (uint32)CS_NONE;
 
-    mibspiREG3->PC1 |= TK8710_MIBSPI3_CS3_MASK;
-    mibspiREG3->PC4 = TK8710_MIBSPI3_CS3_MASK;
+    mibspiREG3->PC1 |= TK8710_MIBSPI3_CS_MASK;
+    mibspiREG3->PC4 = TK8710_MIBSPI3_CS_MASK;
     mibspiREG3->PC0 = (mibspiREG3->PC0 |
                        TK8710_MIBSPI3_CLK_MASK |
                        TK8710_MIBSPI3_SIMO_MASK |
                        TK8710_MIBSPI3_SOMI_MASK) &
-                      ~TK8710_MIBSPI3_CS3_MASK;
+                      ~TK8710_MIBSPI3_CS_MASK;
 
     mibspiREG3->TGCTRL[0U] = TK8710_MIBSPI3_TGCTRL(TK8710_MIBSPI3_BANK_A_START);
     mibspiREG3->TGCTRL[1U] = TK8710_MIBSPI3_TGCTRL(TK8710_MIBSPI3_BANK_B_START);
@@ -1312,9 +1313,9 @@ int TK8710SpiTransfer(const uint8_t* tx, uint8_t* rx, size_t len)
 void TK8710SpiCsControl(uint8_t active)
 {
     if (active != 0U) {
-        mibspiREG3->PC5 = TK8710_MIBSPI3_CS3_MASK;
+        mibspiREG3->PC5 = TK8710_MIBSPI3_CS_MASK;
     } else {
-        mibspiREG3->PC4 = TK8710_MIBSPI3_CS3_MASK;
+        mibspiREG3->PC4 = TK8710_MIBSPI3_CS_MASK;
     }
 }
 
