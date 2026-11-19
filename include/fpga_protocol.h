@@ -9,8 +9,13 @@ extern "C"
 #endif
 
 #define FPGA_PROTOCOL_RC_FRAME_LEN 10U
+/* Telemetry poll: 76 25 00 00 00 00 00 00 00 00, padded to 144.
+ * Every transaction simultaneously shifts out a preloaded 144-byte snapshot.
+ * Command effects appear in the next snapshot, after foreground processing. */
 #define FPGA_PROTOCOL_TM_FRAME_LEN 144U
-#define FPGA_PROTOCOL_SPI_PAGE_LEN 128U
+/* One CS-low transaction: 72 MSB-first 16-bit words, 144 wire bytes. */
+#define FPGA_PROTOCOL_SPI_TRANSFER_LEN FPGA_PROTOCOL_TM_FRAME_LEN
+#define FPGA_PROTOCOL_SPI_WORD_COUNT (FPGA_PROTOCOL_SPI_TRANSFER_LEN / 2U)
 
 /* Normal APP defaults; a separate rollback build may override these values. */
 #ifndef FPGA_PROTOCOL_VERSION_MAJOR
@@ -87,10 +92,8 @@ extern "C"
     int FpgaProtocol_TestHandleRxFrame(const uint8_t *frame, uint32_t *errorCount);
     int FpgaProtocol_TestHandleRxFrameNoReset(const uint8_t *frame, uint32_t *errorCount);
     void FpgaProtocol_TestBuildTelemetry(uint8_t *frame);
-    void FpgaProtocol_TestBuildTelemetryPage(uint8_t *page, uint8_t pageIndex);
-    void FpgaProtocol_TestQueueTelemetryBurst(void);
-    void FpgaProtocol_TestCompleteTransferAndBuildNextPage(uint8_t *page);
-    void FpgaProtocol_TestNextTelemetryTxPage(uint8_t *page);
+    void FpgaProtocol_TestPackSpiWords(const uint8_t *frame, uint16_t *words);
+    void FpgaProtocol_TestReceiveSpiWords(const uint16_t *words);
     const char *FpgaProtocol_TestGetLastLog(void);
     uint32_t FpgaProtocol_TestGetLogCount(void);
     void FpgaProtocol_TestClearLastLog(void);

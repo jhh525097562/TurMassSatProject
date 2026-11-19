@@ -38,8 +38,10 @@
 #define ROOT_TEST_ROLE_LINE "ROOT_IO spi1=SLAVE spi2=SLAVE uart=LIN_UART baud=115200"
 #define SPI2_REPORT_SKIP_REASON "ROOT SPI2 report/long-run scenarios are not implemented for DMA capture; use ROOT test monitor/DTFILL64K verification. UART QUEUE is not wire evidence."
 #define RC_LEN 10U
-#define SPI1_PAGE_LEN 128U
+#define SPI1_TRANSFER_LEN TM_LEN
 #define TM_LEN 144U
+#define SPI1_POLL_INTERVAL_MS 1000U
+#define SPI1_WORKER_TICK_MS 5U
 #define DT_FRAME_SYNC 0x1ACFFC1DUL
 #define DT_FRAME_LEN 512U
 #define DT_FRAME_DATA_LEN 502U
@@ -166,6 +168,13 @@ typedef struct
     uint8_t isManual;
     uint8_t requestSpi2Capture;
 } Spi1CommandQueue;
+
+typedef struct
+{
+    uint32_t lastRequestMs;
+    uint32_t frameCount;
+    uint8_t telemetry[TM_LEN];
+} Spi1PollState;
 
 typedef struct
 {
@@ -489,7 +498,7 @@ static ErrorType SpiWriteReadLocked(void* dev, SPICK_TYPE mode,
     ErrorType result;
 
     /* SPI2 has a separate entry point requiring a fresh role response per frame. */
-    if ((mode != FIXED_SPI1_MODE) || (len != SPI1_PAGE_LEN) || (dev == g_spi2DeviceHandle)) {
+    if ((mode != FIXED_SPI1_MODE) || (len != SPI1_TRANSFER_LEN) || (dev == g_spi2DeviceHandle)) {
         return ErrParam;
     }
     if (g_rawLogFailed && InterlockedCompareExchange(&g_app.reportRunActive, 0, 0)) {
@@ -1170,7 +1179,7 @@ static int ReportWriteMarkdown(const char* path, const ReportTable* table,
     (void)fprintf(file, "| 测试工具版本号 | %s |\r\n", REPORT_TOOL_VERSION);
     (void)fprintf(file, "| 测试开始时间 | %s |\r\n", config->startTime[0] != '\0' ? config->startTime : "未记录");
     (void)fprintf(file, "| 测试结束时间 | %s |\r\n", config->endTime[0] != '\0' ? config->endTime : "未记录");
-    (void)fprintf(file, "| 测试环境 | ROOT protocol 1.0.1: SPI1 SLAVE mode 0, 128-byte pages; LIN UART 8N1 |\r\n");
+    (void)fprintf(file, "| 测试环境 | APP 1.0.2: SPI1 SLAVE mode 0, continuous 144-byte transfers; LIN UART 8N1 |\r\n");
     (void)fprintf(file, "| ROOT profile | %s |\r\n", config->rootProfile == ROOT_PROFILE_TEST ? "ROOT test (SPI2 SLAVE)" : "ROOT production (SPI2 MASTER)");
     (void)fprintf(file, "| 测试环境与真实环境差异 | %s |\r\n", SPI2_REPORT_SKIP_REASON);
     (void)fprintf(file, "| 测试依据 | `载荷基带软件测试方案_v0.5.md`、`TMS570L与FPGA接口和协议定义_v0.7.md`、`AT指令.md` |\r\n");
@@ -1740,7 +1749,7 @@ static int ReportSendSpi1WithHandle(void* dev, uint8_t command, const char* para
                                      char* detail, size_t detailSize)
 {
     uint8_t tx[TM_LEN];
-    uint8_t rx[SPI1_PAGE_LEN];
+    uint8_t rx[SPI1_TRANSFER_LEN];
     uint32_t txLength = 0U;
     uint8_t requestCapture = 0U;
     char error[160];
@@ -1762,7 +1771,7 @@ static int ReportSendManualSpi1WithHandle(void* dev, const char* hexText,
                                            char* detail, size_t detailSize)
 {
     uint8_t tx[TM_LEN];
-    uint8_t rx[SPI1_PAGE_LEN];
+    uint8_t rx[SPI1_TRANSFER_LEN];
     uint32_t txLength = 0U;
     uint8_t requestCapture = 0U;
     char error[160];
@@ -1785,20 +1794,20 @@ static int ReportSendPaddedManualSpi1WithHandle(void* dev, const char* hexText,
                                                 char* detail, size_t detailSize)
 {
     uint8_t tx[TM_LEN];
-    uint8_t rx[SPI1_PAGE_LEN];
+    uint8_t rx[SPI1_TRANSFER_LEN];
     uint32_t rawLength = 0U;
 
     (void)memset(tx, 0, sizeof(tx));
-    if ((ParseHexBytes(hexText, tx, SPI1_PAGE_LEN, &rawLength) != 0) || (rawLength == 0U)) {
+    if ((ParseHexBytes(hexText, tx, SPI1_TRANSFER_LEN, &rawLength) != 0) || (rawLength == 0U)) {
         (void)snprintf(detail, detailSize, "build padded manual frame failed: %.120s", hexText);
         return -1;
     }
-    if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_PAGE_LEN, tx, rx) != ErrNone) {
+    if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_TRANSFER_LEN, tx, rx) != ErrNone) {
         (void)snprintf(detail, detailSize, "SPIWriteRead padded manual frame failed");
         return -1;
     }
     (void)snprintf(detail, detailSize, "manual SPI1 frame sent len=%lu rawLen=%lu hex=%s",
-                   (unsigned long)SPI1_PAGE_LEN, (unsigned long)rawLength, hexText);
+                   (unsigned long)SPI1_TRANSFER_LEN, (unsigned long)rawLength, hexText);
     return 0;
 }
 
@@ -1809,34 +1818,24 @@ static int ReportReadUartUntilContains(HANDLE serial, const char* expected,
     return ReadUartResponse(serial, expected, response, sizeof(response), detail, detailSize);
 }
 
+static void BuildSpi1TelemetryRequest(uint8_t* tx)
+{
+    /* Ten-byte trigger (header + eight zeros), then 134 padding bytes. */
+    memset(tx, 0, SPI1_TRANSFER_LEN);
+    tx[0] = 0x76U;
+    tx[1] = 0x25U;
+}
+
 static int ReportReadTelemetryWithHandle(void* dev, uint8_t* tm, char* detail, size_t detailSize)
 {
-    uint8_t tx[SPI1_PAGE_LEN];
-    uint8_t page0[SPI1_PAGE_LEN];
-    uint8_t page1[SPI1_PAGE_LEN];
-    uint32_t tries;
-
-    (void)memset(tx, 0, sizeof(tx));
-    for (tries = 0U; tries < 50U; tries++) {
-        if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_PAGE_LEN, tx, page0) != ErrNone) {
-            (void)snprintf(detail, detailSize, "SPI1读取遥测page0失败");
-            return -1;
-        }
-        Sleep(40);
-        if ((page0[0] != 0xEBU) || (page0[1] != 0x90U)) {
-            continue;
-        }
-        if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_PAGE_LEN, tx, page1) != ErrNone) {
-            (void)snprintf(detail, detailSize, "SPI1读取遥测page1失败");
-            return -1;
-        }
-        (void)memcpy(tm, page0, SPI1_PAGE_LEN);
-        (void)memcpy(&tm[SPI1_PAGE_LEN], page1, TM_LEN - SPI1_PAGE_LEN);
-        if (ValidateTelemetry(tm) == 0) {
-            return 0;
-        }
+    uint8_t tx[SPI1_TRANSFER_LEN];
+    BuildSpi1TelemetryRequest(tx);
+    if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_TRANSFER_LEN, tx, tm) != ErrNone) {
+        (void)snprintf(detail, detailSize, "SPI1读取144字节遥测失败");
+        return -1;
     }
-    (void)snprintf(detail, detailSize, "未在重试窗口内读到有效144字节遥测帧");
+    if (ValidateTelemetry(tm) == 0) return 0;
+    (void)snprintf(detail, detailSize, "本次144字节收发未收到有效预装遥测；不追加补零事务");
     return -1;
 }
 
@@ -2408,9 +2407,9 @@ static void ReportAddRcErrorRows(ReportTable* table)
     ReportTableAddIfMissing(table, "RC-ERR-01", "遥控帧头错误", "SKIP/人工测试",
                             "需通过Manual原始帧下发错误帧并确认DUT不执行命令、状态不变化");
     ReportTableAddIfMissing(table, "RC-ERR-02", "Malformed page contents (short input)", "SKIP/人工测试",
-                            "Full 128-byte wire page; malformed contents from short input");
+                            "Full 144-byte wire transfer; malformed contents from short input");
     ReportTableAddIfMissing(table, "RC-ERR-03", "Malformed page contents (long input)", "SKIP/人工测试",
-                            "Full 128-byte wire page; malformed contents from long input");
+                            "Full 144-byte wire transfer; malformed contents from long input");
     ReportTableAddIfMissing(table, "RC-ERR-04", "遥控校验错误", "SKIP/人工测试",
                             "需通过Manual原始帧破坏Byte9校验并确认DUT不执行命令、状态不变化");
     ReportTableAddIfMissing(table, "RC-ERR-05", "遥控参数异常", "SKIP/人工测试",
@@ -2576,13 +2575,9 @@ static void ReportRunSpi1CommandSweep(ReportTable* table, const ReportRunConfig*
 static void ReportRunTelemetryRead(ReportTable* table, const ReportRunConfig* config)
 {
     void* dev;
-    uint8_t tx[SPI1_PAGE_LEN];
-    uint8_t page0[SPI1_PAGE_LEN];
-    uint8_t page1[SPI1_PAGE_LEN];
     uint8_t tm[TM_LEN];
     char detail[256];
-    uint32_t tries;
-
+    int result;
     if ((config->spi1Index < 0) || (LoadJtoolApi() != 0)) {
         ReportTableAdd(table, "TM-01", "SPI1遥测读取", "SKIP", "SPI1或JTOOL不可用");
         return;
@@ -2592,34 +2587,13 @@ static void ReportRunTelemetryRead(ReportTable* table, const ReportRunConfig* co
         ReportTableAdd(table, "TM-01", "SPI1遥测读取", "FAILED", "打开SPI1设备失败");
         return;
     }
-    (void)memset(tx, 0, sizeof(tx));
-    for (tries = 0U; tries < 50U; tries++) {
-        if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_PAGE_LEN, tx, page0) != ErrNone) {
-            CloseSpiDevice(dev);
-            ReportTableAdd(table, "TM-01", "SPI1遥测读取", "FAILED", "SPI1读取遥测page0失败");
-            return;
-        }
-        Sleep(40);
-        if ((page0[0] != 0xEBU) || (page0[1] != 0x90U)) {
-            continue;
-        }
-        if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_PAGE_LEN, tx, page1) != ErrNone) {
-            CloseSpiDevice(dev);
-            ReportTableAdd(table, "TM-01", "SPI1遥测读取", "FAILED", "SPI1读取遥测page1失败");
-            return;
-        }
-        (void)memcpy(tm, page0, SPI1_PAGE_LEN);
-        (void)memcpy(&tm[SPI1_PAGE_LEN], page1, TM_LEN - SPI1_PAGE_LEN);
-        if (ValidateTelemetry(tm) == 0) {
-            (void)snprintf(detail, sizeof(detail), "工作模式=%u 速率=%u 异常=0x%08lX",
-                           tm[20], tm[21], (unsigned long)ReadBe32(&tm[49]));
-            CloseSpiDevice(dev);
-            ReportTableAdd(table, "TM-01", "SPI1遥测读取", "PASS", detail);
-            return;
-        }
-    }
+    result = ReportReadTelemetryWithHandle(dev, tm, detail, sizeof(detail));
     CloseSpiDevice(dev);
-    ReportTableAdd(table, "TM-01", "SPI1遥测读取", "FAILED", "未在重试窗口内读到有效144字节遥测帧");
+    if (result == 0) {
+        (void)snprintf(detail, sizeof(detail), "工作模式=%u 速率=%u 异常=0x%08lX",
+                       tm[20], tm[21], (unsigned long)ReadBe32(&tm[49]));
+    }
+    ReportTableAdd(table, "TM-01", "SPI1遥测读取", result == 0 ? "PASS" : "FAILED", detail);
 }
 
 static void ReportRunHardwareChecks(ReportTable* table, const ReportRunConfig* config)
@@ -3112,7 +3086,7 @@ static const char* GetCommandHint(uint8_t command)
         case 0x0CU: return "rollback: 6 raw hex bytes, e.g. 01 02 03 04 05 06";
         case 0x0DU: return "UTC seconds since 2009-01-01: decimal/0x u32, e.g. 556369297";
         case 0x0EU: return "DC: antenna iDc qDc, e.g. 1 0x0010 0xFFF0";
-        case GUI_COMMAND_MANUAL_RAW: return "1..128 hex bytes; zero-pad to 128; keep supplied bytes/checksum";
+        case GUI_COMMAND_MANUAL_RAW: return "1..144 hex bytes; zero-pad to 144; keep supplied bytes/checksum";
         default: return "";
     }
 }
@@ -3287,12 +3261,12 @@ static int BuildGuiCommandFromText(uint8_t command, const char* text, uint8_t* t
         (void)snprintf(error, errorSize, "internal command build error");
         return -1;
     }
-    *txLength = SPI1_PAGE_LEN;
+    *txLength = SPI1_TRANSFER_LEN;
     *requestSpi2Capture = 0U;
     (void)memset(params, 0, sizeof(params));
     if (command == GUI_COMMAND_MANUAL_RAW) {
         (void)memset(tx, 0, TM_LEN);
-        if ((ParseHexBytes(text, tx, SPI1_PAGE_LEN, &paramLen) != 0) || (paramLen == 0U)) {
+        if ((ParseHexBytes(text, tx, SPI1_TRANSFER_LEN, &paramLen) != 0) || (paramLen == 0U)) {
             (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
             return -1;
         }
@@ -3391,7 +3365,7 @@ static int QueueSpi1Command(Spi1CommandQueue* queue, const uint8_t* tx,
                             uint32_t txLength, uint8_t isManual,
                             uint8_t requestSpi2Capture)
 {
-    if ((queue == NULL) || (tx == NULL) || (txLength == 0U) || (txLength > SPI1_PAGE_LEN)) {
+    if ((queue == NULL) || (tx == NULL) || (txLength == 0U) || (txLength > SPI1_TRANSFER_LEN)) {
         return -1;
     }
     if (queue->pending != 0U) {
@@ -3399,7 +3373,7 @@ static int QueueSpi1Command(Spi1CommandQueue* queue, const uint8_t* tx,
     }
     (void)memset(queue->tx, 0, sizeof(queue->tx));
     (void)memcpy(queue->tx, tx, txLength);
-    queue->txLength = SPI1_PAGE_LEN;
+    queue->txLength = SPI1_TRANSFER_LEN;
     queue->isManual = (isManual != 0U) ? 1U : 0U;
     (void)requestSpi2Capture;
     queue->requestSpi2Capture = 0U;
@@ -3416,7 +3390,7 @@ static int TakeSpi1Command(Spi1CommandQueue* queue, uint8_t* tx,
         return 0;
     }
     if (txLength != NULL) {
-        *txLength = SPI1_PAGE_LEN;
+        *txLength = SPI1_TRANSFER_LEN;
     }
     if (isManual != NULL) {
         *isManual = 0U;
@@ -4170,19 +4144,61 @@ static void* OpenSpiDevice(int index, UINT logMsg, Spi2Session* session)
     return dev;
 }
 
+/* Each CS transaction contains a whole frame, including during command TX. */
+static int Spi1ExchangeFrame(Spi1PollState* state, void* dev, uint8_t* tx,
+                            int hasCommand, uint8_t isManual, uint8_t requestSpi2Capture)
+{
+    char formatted[1400];
+    ErrorType result = SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB,
+                                         SPI1_TRANSFER_LEN, tx, state->telemetry);
+    if (result != ErrNone) {
+        state->lastRequestMs = TickMs();
+        PostLog(WM_APP_LOG_SPI1, "ERROR SPI1 SPIWriteRead failed; request stopped (command is not resent)");
+        return -1;
+    }
+    if (hasCommand) {
+        char hex[(SPI1_TRANSFER_LEN * 3U) + 1U];
+        uint32_t logLength = isManual ? SPI1_TRANSFER_LEN : RC_LEN;
+        FormatHex(hex, sizeof(hex), tx, logLength);
+        PostLog(WM_APP_LOG_SPI1, "SPI1 %s sent once: %s; same-transfer telemetry is the pre-command snapshot",
+                isManual ? "manual transfer" : "command", hex);
+        ApplySpi2CaptureStateForCommand(tx, logLength, requestSpi2Capture);
+    }
+    if (ValidateTelemetry(state->telemetry) != 0) {
+        state->lastRequestMs = TickMs();
+        PostLog(WM_APP_LOG_SPI1, "ERROR SPI1 invalid preloaded telemetry; transaction ended, no dummy clocks or command replay");
+        return -1;
+    }
+    state->frameCount++;
+    FormatTelemetry(state->telemetry, formatted, sizeof(formatted));
+    PostLog(WM_APP_LOG_SPI1, "TM frame=%lu\r\n%s", (unsigned long)state->frameCount, formatted);
+    return 1;
+}
+
+/* One request = one full-duplex 144-byte SDK call, with no follow-up clocks. */
+static int Spi1MonitorStep(Spi1PollState* state, void* dev)
+{
+    uint8_t tx[TM_LEN] = {0};
+    uint32_t txLength = SPI1_TRANSFER_LEN;
+    uint8_t isManual = 0U, requestSpi2Capture = 0U;
+    int hasCommand = 0;
+    uint32_t now = TickMs();
+    EnterCriticalSection(&g_app.spi1QueueLock);
+    hasCommand = TakeSpi1Command(&g_app.spi1Queue, tx, &txLength, &isManual, &requestSpi2Capture);
+    LeaveCriticalSection(&g_app.spi1QueueLock);
+    if (!hasCommand &&
+        (!InterlockedCompareExchange(&g_app.spi1TelemetryEnabled, 0, 0) ||
+         (uint32_t)(now - state->lastRequestMs) < SPI1_POLL_INTERVAL_MS)) return 0;
+    if (!hasCommand) BuildSpi1TelemetryRequest(tx);
+    state->lastRequestMs = now;
+    return Spi1ExchangeFrame(state, dev, tx, hasCommand, isManual, requestSpi2Capture);
+}
+
 static DWORD WINAPI Spi1MonitorThread(LPVOID param)
 {
     int deviceIndex = (int)(intptr_t)param;
-    SPICK_TYPE mode = FIXED_SPI1_MODE;
-    uint8_t tx[TM_LEN];
-    uint8_t page[SPI1_PAGE_LEN];
-    uint8_t page0[SPI1_PAGE_LEN];
-    uint8_t rx[TM_LEN];
-    char formatted[1400];
+    Spi1PollState state = {0};
     void* dev;
-    uint32_t frameCount = 0U;
-    uint32_t lastLogMs = 0U;
-    int havePage0 = 0;
 
     dev = OpenSpiDevice(deviceIndex, WM_APP_LOG_SPI1, NULL);
     if (dev == NULL) {
@@ -4190,82 +4206,14 @@ static DWORD WINAPI Spi1MonitorThread(LPVOID param)
         RequestSpiToggleRefresh();
         return 1;
     }
-    (void)memset(tx, 0, sizeof(tx));
-    PostLog(WM_APP_LOG_SPI1, "SPI1 telemetry monitor started selection=%d %s mode=%d",
+    state.lastRequestMs = TickMs();
+    PostLog(WM_APP_LOG_SPI1, "SPI1 full-duplex monitor started selection=%d %s mode=%d idle=%ums, one 144-byte transfer per request",
             deviceIndex,
             ((deviceIndex >= 0) && (deviceIndex < g_app.deviceCount)) ? g_app.devices[deviceIndex].label : "",
-            (int)mode);
+            (int)FIXED_SPI1_MODE, SPI1_POLL_INTERVAL_MS);
     while (InterlockedCompareExchange(&g_app.spi1Run, 1, 1) != 0) {
-        int hasCommand;
-        uint32_t txLength = SPI1_PAGE_LEN;
-        uint8_t isManualCommand = 0U;
-        uint8_t requestSpi2Capture = 0U;
-
-        EnterCriticalSection(&g_app.spi1QueueLock);
-        hasCommand = TakeSpi1Command(&g_app.spi1Queue, tx, &txLength,
-                                     &isManualCommand, &requestSpi2Capture);
-        LeaveCriticalSection(&g_app.spi1QueueLock);
-        if (Spi1TelemetryShouldSuspendForSpi2(hasCommand)) {
-            Sleep(20);
-            continue;
-        }
-        if ((hasCommand == 0) &&
-            (InterlockedCompareExchange(&g_app.spi1TelemetryEnabled, 1, 1) == 0)) {
-            havePage0 = 0;
-            Sleep(50);
-            continue;
-        }
-        if (SpiWriteReadLocked(dev, mode, ENDIAN_MSB, txLength, tx, page) != ErrNone) {
-            PostLog(WM_APP_LOG_SPI1, "ERROR SPI1 SPIWriteRead failed");
-            Sleep(100);
-            continue;
-        }
-        if (hasCommand != 0) {
-            char hex[(SPI1_PAGE_LEN * 3U) + 1U];
-            char rxHeadHex[(16U * 3U) + 1U];
-            uint32_t logLength = (isManualCommand != 0U) ? txLength : RC_LEN;
-
-            FormatHex(hex, sizeof(hex), tx, logLength);
-            FormatHex(rxHeadHex, sizeof(rxHeadHex), page, 16U);
-            if (isManualCommand != 0U) {
-                PostLog(WM_APP_LOG_SPI1, "queued manual SPI1 frame sent by SPI1 monitor len=%lu: %s",
-                        (unsigned long)txLength, hex);
-            } else {
-                PostLog(WM_APP_LOG_SPI1, "queued command sent by SPI1 monitor: %s", hex);
-            }
-            PostLog(WM_APP_LOG_SPI1,
-                    "SPI1 command diagnostic txLen=%lu requestSpi2=%u rxHead=%s",
-                    (unsigned long)txLength, requestSpi2Capture, rxHeadHex);
-            ApplySpi2CaptureStateForCommand(tx, logLength, requestSpi2Capture);
-            (void)memset(tx, 0, sizeof(tx));
-            havePage0 = 0;
-            Sleep(20);
-            continue;
-        }
-        if (havePage0 == 0) {
-            if ((page[0] == 0xEBU) && (page[1] == 0x90U)) {
-                (void)memcpy(page0, page, SPI1_PAGE_LEN);
-                havePage0 = 1;
-            }
-            continue;
-        }
-        (void)memcpy(rx, page0, SPI1_PAGE_LEN);
-        (void)memcpy(&rx[SPI1_PAGE_LEN], page, TM_LEN - SPI1_PAGE_LEN);
-        havePage0 = 0;
-        if (ValidateTelemetry(rx) != 0) {
-            if ((page[0] == 0xEBU) && (page[1] == 0x90U)) {
-                (void)memcpy(page0, page, SPI1_PAGE_LEN);
-                havePage0 = 1;
-            }
-            continue;
-        }
-        frameCount++;
-        if ((frameCount == 1U) || ((TickMs() - lastLogMs) >= 1000U)) {
-            FormatTelemetry(rx, formatted, sizeof(formatted));
-            PostLog(WM_APP_LOG_SPI1, "TM frame=%lu\r\n%s", (unsigned long)frameCount, formatted);
-            lastLogMs = TickMs();
-        }
-        Sleep(50);
+        (void)Spi1MonitorStep(&state, dev);
+        Sleep(SPI1_WORKER_TICK_MS);
     }
     CloseSpiDevice(dev);
     InterlockedExchange(&g_app.spi1Run, 0);
@@ -4629,8 +4577,7 @@ static void SendSpi1Command(void)
     int commandIndex = SelectedComboIndex(g_app.cmdSelect);
     char paramsText[768];
     uint8_t tx[TM_LEN];
-    uint8_t rx[SPI1_PAGE_LEN];
-    char hex[(SPI1_PAGE_LEN * 3U) + 1U];
+    char hex[(SPI1_TRANSFER_LEN * 3U) + 1U];
     char commandLabel[32];
     char error[160];
     uint8_t selectedCommand;
@@ -4639,7 +4586,7 @@ static void SendSpi1Command(void)
     uint32_t txLength;
     uint32_t logLength;
     uint8_t repeat;
-    uint8_t repeatIndex;
+    Spi1PollState state = {0};
     void* dev;
 
     if (InterlockedCompareExchange(&g_app.reportRunActive, 0, 0) != 0) {
@@ -4697,29 +4644,9 @@ static void SendSpi1Command(void)
     if (dev == NULL) {
         return;
     }
-    for (repeatIndex = 0U; repeatIndex < repeat; repeatIndex++) {
-        if (isManualCommand != 0U) {
-            PostLog(WM_APP_LOG_SPI1, "TX %s len=%lu repeat=%u/%u: %s",
-                    commandLabel, (unsigned long)txLength, repeatIndex + 1U, repeat, hex);
-        } else {
-            PostLog(WM_APP_LOG_SPI1, "TX %s repeat=%u/%u: %s",
-                    commandLabel, repeatIndex + 1U, repeat, hex);
-        }
-        if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, txLength, tx, rx) != ErrNone) {
-            PostLog(WM_APP_LOG_SPI1, "ERROR command SPIWriteRead failed repeat=%u/%u",
-                    repeatIndex + 1U, repeat);
-        } else {
-            char rxHeadHex[(16U * 3U) + 1U];
-            FormatHex(rxHeadHex, sizeof(rxHeadHex), rx, 16U);
-            PostLog(WM_APP_LOG_SPI1, "command sent repeat=%u/%u", repeatIndex + 1U, repeat);
-            PostLog(WM_APP_LOG_SPI1,
-                    "SPI1 direct command diagnostic txLen=%lu requestSpi2=%u rxHead=%s",
-                    (unsigned long)txLength, requestSpi2Capture, rxHeadHex);
-        }
-        Sleep(20);
-    }
+    state.lastRequestMs = TickMs();
+    (void)Spi1ExchangeFrame(&state, dev, tx, 1, isManualCommand, requestSpi2Capture);
     CloseSpiDevice(dev);
-    ApplySpi2CaptureStateForCommand(tx, logLength, requestSpi2Capture);
 }
 
 static void StartSpi1Monitor(void)
@@ -4912,7 +4839,7 @@ static void CreateMainControls(HWND hwnd)
     FillCombo(g_app.rootProfile, profiles, 2, ROOT_PROFILE_PRODUCTION);
     g_app.queueRead = AddControl(hwnd, "BUTTON", "Read DT Queue (UART)", BS_PUSHBUTTON, 340, 90, 185, 26, IDC_QUEUE_READ);
     g_app.verifyPattern = AddControl(hwnd, "BUTTON", "Verify DTFILL64K payload", BS_AUTOCHECKBOX, 540, 90, 200, 26, IDC_VERIFY_PATTERN);
-    AddControl(hwnd, "STATIC", "LIN UART 115200 | SPI1 SLAVE mode 0 / 128 bytes", 0, 750, 94, 440, 20, 0);
+    AddControl(hwnd, "STATIC", "LIN UART 115200 | SPI1 SLAVE mode 0 / 144 bytes", 0, 750, 94, 440, 20, 0);
     AddTooltip(hwnd, g_app.queueRead, "Read stopped queued records over LIN UART in either ROOT profile. Queue data cannot prove SPI2 delivery.");
     AddTooltip(hwnd, g_app.verifyPattern, "Prepare AT+DTFILL64K explicitly before capture. Require 128 binary type-0x7E records and all 65536 A..Z bytes on SPI2, starting at sequence 0.");
     SendMessageA(g_app.rootProfile, WM_SETFONT, (WPARAM)font, TRUE);
@@ -5046,9 +4973,11 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 case IDC_TOOL_HELP:
                     MessageBoxA(hwnd,
                         "ROOT protocol 1.0.1\r\n"
-                        "SPI1: MCU SLAVE mode 0. JTOOL sends full 128-byte pages.\r\n"
-                        "Telemetry: 144 bytes in two pages; an initial idle page is possible.\r\n"
-                        "Manual input: 1..128 hex bytes, zero-padded; checksum is preserved.\r\n\r\n"
+                        "SPI1: MCU SLAVE mode 0. JTOOL sends one continuous 144-byte transfer per CS.\r\n"
+                        "Telemetry: preloaded snapshot, 144 bytes in the SAME CS transaction.\r\n"
+                        "Idle poll: 76 25 + eight zeros every 1s, padded to 144 bytes.\r\n"
+                        "Command/poll + 134 zeros on MOSI; 144-byte snapshot on MISO, simultaneously.\r\n"
+                        "Manual input: 1..144 hex bytes, zero-padded; checksum is preserved.\r\n\r\n"
                         "ROOT production: SPI2 MASTER mode 1; JTOOL capture is blocked.\r\n"
                         "ROOT test: SPI2 SLAVE mode 1; JTOOL clocks 512-byte DMA frames.\r\n"
                         "SPI2 capture limit: 180 seconds, with >=100 ms CS-high gaps.\r\n"
@@ -5243,8 +5172,8 @@ static int RunSelftest(void)
     uint32_t spi2Offset;
     uint8_t largePayload[512];
     uint32_t payloadIndex;
-    char manual128Text[(SPI1_PAGE_LEN * 3U) + 1U];
-    char manual129Text[((SPI1_PAGE_LEN + 1U) * 3U) + 1U];
+    char manualFullText[(SPI1_TRANSFER_LEN * 3U) + 1U];
+    char manualOverlongText[((SPI1_TRANSFER_LEN + 1U) * 3U) + 1U];
     size_t manualTextUsed;
     uint32_t manualIndex;
     DeviceAssignment one;
@@ -5356,12 +5285,12 @@ static int RunSelftest(void)
         printf("SELFTEST FAIL generic command\n");
         return 1;
     }
-    if ((QueueSpi1Command(&queue, tx, SPI1_PAGE_LEN, 0U, 0U) != 0) ||
+    if ((QueueSpi1Command(&queue, tx, SPI1_TRANSFER_LEN, 0U, 0U) != 0) ||
         /* A second click must not silently replace the accepted command. */
         (QueueSpi1Command(&queue, expectedCmd09, sizeof(expectedCmd09), 0U, 0U) == 0) ||
         (TakeSpi1Command(&queue, queuedTx, &queuedLength,
                          &queuedIsManual, &queuedRequestCapture) != 1) ||
-        (queuedLength != SPI1_PAGE_LEN) || (queuedIsManual != 0U) ||
+        (queuedLength != SPI1_TRANSFER_LEN) || (queuedIsManual != 0U) ||
         (queuedRequestCapture != 0U) || (memcmp(tx, queuedTx, TM_LEN) != 0) ||
         (TakeSpi1Command(&queue, queuedTx, &queuedLength,
                          &queuedIsManual, &queuedRequestCapture) != 0)) {
@@ -5371,7 +5300,7 @@ static int RunSelftest(void)
     (void)memset(queuedTx, 0xA5, sizeof(queuedTx));
     if ((TakeSpi1Command(&queue, queuedTx, &queuedLength,
                          &queuedIsManual, &queuedRequestCapture) != 0) ||
-        (queuedLength != SPI1_PAGE_LEN) || (queuedIsManual != 0U) ||
+        (queuedLength != SPI1_TRANSFER_LEN) || (queuedIsManual != 0U) ||
         (queuedRequestCapture != 0U) || (queuedTx[0] != 0U) ||
         (queuedTx[1] != 0U) || (queuedTx[2] != 0U)) {
         printf("SELFTEST FAIL SPI1 idle tx clear\n");
@@ -5380,10 +5309,10 @@ static int RunSelftest(void)
     BuildDataTransferCommand(tx, 1U);
     (void)memset(&queue, 0, sizeof(queue));
     if ((CommandRepeatCount(0x09U) != 1U) ||
-        (QueueSpi1Command(&queue, tx, SPI1_PAGE_LEN, 0U, 1U) != 0) ||
+        (QueueSpi1Command(&queue, tx, SPI1_TRANSFER_LEN, 0U, 1U) != 0) ||
         (TakeSpi1Command(&queue, queuedTx, &queuedLength,
                          &queuedIsManual, &queuedRequestCapture) != 1) ||
-        (queuedLength != SPI1_PAGE_LEN) || (queuedIsManual != 0U) ||
+        (queuedLength != SPI1_TRANSFER_LEN) || (queuedIsManual != 0U) ||
         (queuedRequestCapture != 0U) ||
         (TakeSpi1Command(&queue, queuedTx, &queuedLength,
                          &queuedIsManual, &queuedRequestCapture) != 0)) {
@@ -5392,28 +5321,28 @@ static int RunSelftest(void)
     }
     if ((BuildGuiCommandFromText(0x05U, "473200000", tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) ||
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
         (tx[3] != 0x1CU) || (tx[4] != 0x34U) || (tx[5] != 0x75U) || (tx[6] != 0x80U)) {
         printf("SELFTEST FAIL CMD05 decimal packing\n");
         return 1;
     }
     if ((BuildGuiCommandFromText(0x02U, "08", tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) ||
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
         (tx[3] != 0x08U)) {
         printf("SELFTEST FAIL leading-zero decimal packing\n");
         return 1;
     }
     if ((BuildGuiCommandFromText(0x09U, "1", tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) ||
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
         (memcmp(tx, expectedCmd09, sizeof(expectedCmd09)) != 0)) {
         printf("SELFTEST FAIL CMD09 on packing\n");
         return 1;
     }
     if ((BuildGuiCommandFromText(0x09U, "0", tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) ||
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
         (tx[3] != 0U) || (tx[9] != 0x09U)) {
         printf("SELFTEST FAIL CMD09 off packing\n");
         return 1;
@@ -5481,7 +5410,7 @@ static int RunSelftest(void)
     if ((BuildGuiCommandFromText(GUI_COMMAND_MANUAL_RAW, "76 25 09",
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) ||
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
         (tx[0] != 0x76U) || (tx[1] != 0x25U) || (tx[2] != 0x09U)) {
         printf("SELFTEST FAIL manual short raw frame packing\n");
         return 1;
@@ -5489,7 +5418,7 @@ static int RunSelftest(void)
     if ((BuildGuiCommandFromText(GUI_COMMAND_MANUAL_RAW, "AA",
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) || (tx[0] != 0xAAU)) {
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) || (tx[0] != 0xAAU)) {
         printf("SELFTEST FAIL manual one-byte raw frame packing\n");
         return 1;
     }
@@ -5497,7 +5426,7 @@ static int RunSelftest(void)
                                   "76 25 09 01 00 00 00 00 00 0A",
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) ||
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
         (memcmp(tx, expectedCmd09, sizeof(expectedCmd09)) != 0)) {
         printf("SELFTEST FAIL manual 10-byte command packing\n");
         return 1;
@@ -5506,7 +5435,7 @@ static int RunSelftest(void)
     if ((QueueSpi1Command(&queue, tx, txLength, 1U, requestCapture) != 0) ||
         (TakeSpi1Command(&queue, queuedTx, &queuedLength,
                          &queuedIsManual, &queuedRequestCapture) != 1) ||
-        (queuedLength != SPI1_PAGE_LEN) || (queuedIsManual != 1U) ||
+        (queuedLength != SPI1_TRANSFER_LEN) || (queuedIsManual != 1U) ||
         (queuedRequestCapture != 0U) ||
         (memcmp(queuedTx, expectedCmd09, RC_LEN) != 0)) {
         printf("SELFTEST FAIL manual CMD09 queue metadata\n");
@@ -5516,7 +5445,7 @@ static int RunSelftest(void)
                                   "00 01 09 00 00 00 00 00 00 09",
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U)) {
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U)) {
         printf("SELFTEST FAIL manual malformed CMD09 capture guard\n");
         return 1;
     }
@@ -5524,7 +5453,7 @@ static int RunSelftest(void)
                                   "76 25 09 00 00 00 00 00 00 00",
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U)) {
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U)) {
         printf("SELFTEST FAIL manual bad-checksum CMD09 capture guard\n");
         return 1;
     }
@@ -5542,7 +5471,7 @@ static int RunSelftest(void)
                                   "76 25 09 01 00 00 00 00 00 0A AA BB",
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) ||
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
         (tx[10] != 0xAAU) || (tx[11] != 0xBBU)) {
         printf("SELFTEST FAIL manual long raw frame packing\n");
         return 1;
@@ -5551,7 +5480,7 @@ static int RunSelftest(void)
     if ((QueueSpi1Command(&queue, tx, txLength, 1U, requestCapture) != 0) ||
         (TakeSpi1Command(&queue, queuedTx, &queuedLength,
                          &queuedIsManual, &queuedRequestCapture) != 1) ||
-        (queuedLength != SPI1_PAGE_LEN) || (queuedIsManual != 1U) ||
+        (queuedLength != SPI1_TRANSFER_LEN) || (queuedIsManual != 1U) ||
         (queuedRequestCapture != 0U) || (memcmp(queuedTx, tx, 12U) != 0)) {
         printf("SELFTEST FAIL manual long raw frame queue metadata\n");
         return 1;
@@ -5563,39 +5492,39 @@ static int RunSelftest(void)
         return 1;
     }
     manualTextUsed = 0U;
-    for (manualIndex = 0U; manualIndex < SPI1_PAGE_LEN; manualIndex++) {
-        int written = snprintf(&manual128Text[manualTextUsed], sizeof(manual128Text) - manualTextUsed,
+    for (manualIndex = 0U; manualIndex < SPI1_TRANSFER_LEN; manualIndex++) {
+        int written = snprintf(&manualFullText[manualTextUsed], sizeof(manualFullText) - manualTextUsed,
                                "%s%02lX", (manualIndex == 0U) ? "" : " ",
                                (unsigned long)(manualIndex & 0xFFU));
-        if ((written < 0) || ((size_t)written >= (sizeof(manual128Text) - manualTextUsed))) {
-            printf("SELFTEST FAIL manual 128-byte text build\n");
+        if ((written < 0) || ((size_t)written >= (sizeof(manualFullText) - manualTextUsed))) {
+            printf("SELFTEST FAIL manual 144-byte text build\n");
             return 1;
         }
         manualTextUsed += (size_t)written;
     }
-    if ((BuildGuiCommandFromText(GUI_COMMAND_MANUAL_RAW, manual128Text,
+    if ((BuildGuiCommandFromText(GUI_COMMAND_MANUAL_RAW, manualFullText,
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
-        (txLength != SPI1_PAGE_LEN) || (requestCapture != 0U) ||
-        (tx[0] != 0x00U) || (tx[SPI1_PAGE_LEN - 1U] != 0x7FU)) {
-        printf("SELFTEST FAIL manual 128-byte raw frame packing\n");
+        (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
+        (tx[0] != 0x00U) || (tx[SPI1_TRANSFER_LEN - 1U] != 0x8FU)) {
+        printf("SELFTEST FAIL manual 144-byte raw frame packing\n");
         return 1;
     }
     manualTextUsed = 0U;
-    for (manualIndex = 0U; manualIndex <= SPI1_PAGE_LEN; manualIndex++) {
-        int written = snprintf(&manual129Text[manualTextUsed], sizeof(manual129Text) - manualTextUsed,
+    for (manualIndex = 0U; manualIndex <= SPI1_TRANSFER_LEN; manualIndex++) {
+        int written = snprintf(&manualOverlongText[manualTextUsed], sizeof(manualOverlongText) - manualTextUsed,
                                "%s%02lX", (manualIndex == 0U) ? "" : " ",
                                (unsigned long)(manualIndex & 0xFFU));
-        if ((written < 0) || ((size_t)written >= (sizeof(manual129Text) - manualTextUsed))) {
-            printf("SELFTEST FAIL manual 129-byte text build\n");
+        if ((written < 0) || ((size_t)written >= (sizeof(manualOverlongText) - manualTextUsed))) {
+            printf("SELFTEST FAIL manual 145-byte text build\n");
             return 1;
         }
         manualTextUsed += (size_t)written;
     }
-    if (BuildGuiCommandFromText(GUI_COMMAND_MANUAL_RAW, manual129Text,
+    if (BuildGuiCommandFromText(GUI_COMMAND_MANUAL_RAW, manualOverlongText,
                                 tx, &txLength, &requestCapture,
                                 errorText, sizeof(errorText)) == 0) {
-        printf("SELFTEST FAIL manual 129-byte raw frame validation\n");
+        printf("SELFTEST FAIL manual 145-byte raw frame validation\n");
         return 1;
     }
     InterlockedExchange(&g_app.spi2Run, 1);

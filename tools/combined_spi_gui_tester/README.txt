@@ -1,10 +1,10 @@
 TMS570 SPI1/SPI2 Combined GUI Tester v0.3
 
-ROOT firmware protocol 1.0.1 (2026-10-15 roles)
+ROOT APP 1.0.2 (2026-11-19 SPI1 preloaded full-duplex telemetry)
 
   ROOT production: SPI1 SLAVE mode 0; SPI2 MASTER mode 1.
   ROOT test:       SPI1 SLAVE mode 0; SPI2 SLAVE mode 1.
-  Both profiles:   full 128-byte SPI1 pages; full 512-byte SPI2 frames;
+  Both profiles:   continuous 144-byte SPI1 transfers; full 512-byte SPI2 frames;
                    8-bit MSB first; LIN UART, COM6 / 115200 / 8N1 by default.
                    Flow control, DTR and RTS are off.
   ROOT test uses SPI2 DMA; production retains the SPI2 master transport.
@@ -21,7 +21,6 @@ Build and local verification
 
   powershell -ExecutionPolicy Bypass -File .\tools\combined_spi_gui_tester\build.ps1
   .\tools\combined_spi_gui_tester\combined_spi_gui_tester.exe selftest
-  powershell -ExecutionPolicy Bypass -File .\tests\combined_spi_gui_static_test.ps1
 
 build.ps1 uses gcc -m32 and checks that both the EXE and bundled jtool.dll are
 x86 PE files. It uses this directory's jtool.h and jtool.dll. It does not replace
@@ -164,29 +163,54 @@ The parent must validate firmware/port/wiring before driving these controls.
 
 SPI1 commands and telemetry
 
-Start SPI1 TM opens one adapter handle for page reads and queued commands.
-Start TM RX / Stop TM RX controls idle telemetry polling; queued commands still
-work while TM RX is off. Sending CMD_09 never pauses or suspends SPI1 telemetry
-and never starts a USB capture. SPI2 operates independently of SPI1 polling in
-either profile. CMD_09 Params 1 starts DT and Params 0 stops it when explicitly sent.
+Start SPI1 TM opens one adapter handle. Each request makes exactly ONE
+144-byte SPIWriteRead call: MOSI carries a 10-byte command/poll plus 134 zeros;
+MISO simultaneously carries the full preloaded telemetry snapshot, from byte 0.
+No extra zero transactions, 20/50-ms response gaps or 2-second read loop remain.
+The MCU preloads its first snapshot at initialization. After a completed
+transaction it processes the received command, preloads the next snapshot, and
+rearms the one-shot transfer group. An armed snapshot is immutable, even while
+waiting for clocks. The same transaction cannot report its own command effects.
+After a long idle, the first frame still contains the previously loaded snapshot.
 
-Every normal or manual SPI1 command transfers one 128-byte page. The normal
+With TM RX on, the first idle poll starts after 1000 ms; later polls start
+1000 ms after the previous request START. Commands reset that timer. An idle
+poll is 76 25 00 00 00 00 00 00 00 00 plus 134 zeros. It has no RC queue,
+counter/log or Flash side effects; physical RX is counted. Zero/FF input also
+shifts out preloaded telemetry but does not execute a command.
+Report telemetry reads use the same single-call contract. Bad checksum/header
+or SDK failure ends that transaction with an error; there are no dummy reads or
+automatic command replays. Automatic polling resumes after another second.
+
+There is one pending-command slot, checked every 5 ms by the worker. TM RX off
+disables idle polls; manual commands still perform one full-duplex transaction.
+With the monitor off, Send opens the adapter, exchanges one frame, then closes.
+Different transactions must allow command processing and MCU rearm time; no
+READY line or measured minimum inter-transaction interval is provided. This
+does not support permanent CS-low, gapless multi-frame streaming. Rapid command
+submissions and real adapter clock continuity still need hardware validation.
+CMD_09 does not suspend SPI1 telemetry or automatically start a USB capture;
+SPI2 operates independently. Params 1 starts DT and Params 0 stops DT.
+
+Every normal or manual SPI1 command transfers one 144-byte transaction. The normal
 builder puts its 10-byte command at the beginning and zero-fills the remainder.
-Manual raw SPI1 frame accepts 1..128 hex bytes and zero-pads to 128 bytes without
-altering any supplied byte or checksum. Empty input and more than 128 bytes are
-rejected. Manual report sends follow the same page contract.
+Manual raw SPI1 frame accepts 1..144 hex bytes and zero-pads to 144 bytes without
+altering any supplied byte or checksum. Empty input and more than 144 bytes are
+rejected. Manual report sends follow the same transfer contract.
 
   Manual short contents: 76 25 09
   Manual CMD_09:          76 25 09 01 00 00 00 00 00 0A
   Manual long contents:  76 25 09 01 00 00 00 00 00 0A AA BB
 
-All three examples generate 128 wire bytes. Short/long negative report cases
-describe malformed page contents, not physically short/long SPI transfers.
+All three examples generate 144 wire bytes. Short/long negative report cases
+describe malformed transfer contents, not physically short/long SPI transfers.
 
-Telemetry is 144 bytes across two full pages: DATA0..127, then DATA128..143
-followed by padding. An initially armed page may be idle. The reader searches
-for EB 90, assembles both pages and checks the checksum. Logs are rate-limited
-and the visible text is bounded. Daily logs use logs\spi1_YYYYMMDD.log and
+Telemetry is DATA0..143 in one continuous CS-low transfer, without tail padding.
+The MCU uses 72 MSB-first 16-bit words (high byte first); the host sends 1152
+clocks before releasing CS. There is no 20-ms wait inside those 144 bytes.
+The very first transaction must contain valid preloaded telemetry. The reader
+checks EB 90 and the whole checksum in the same transaction as the command/poll. Each valid response is logged; visible text is
+bounded. Daily logs use logs\spi1_YYYYMMDD.log and
 logs\spi2_YYYYMMDD.log under the working directory.
 
 Command examples (Params field)

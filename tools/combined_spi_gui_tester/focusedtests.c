@@ -6,9 +6,10 @@
 static struct {
     uint32_t opens, transfers, writes, scans, closes;
     uint32_t length, mode, fragment, replyOffset, statusReads, printReads;
-    uint32_t active, changedTotal, shortWrite, telemetryPage;
+    uint32_t active, changedTotal, shortWrite, telemetryStep;
     uint32_t purges, probes, wireOffset, roleChangeAfter, spi2Fail, cancelAfterFrame;
     uint32_t elapsedMs, frameElapsedMs;
+    uint32_t spi1Fail, spi1Commands, spi1Polls;
     uint8_t tx[DT_FRAME_LEN];
     uint8_t telemetry[TM_LEN];
     ByteBuffer queue;
@@ -83,13 +84,14 @@ static ErrorType MockTransfer(void* dev, SPICK_TYPE mode, SPIFIRSTBIT_TYPE bit,
         }
         return ErrNone;
     }
-    if (mock.telemetryPage != 0U) {
-        if (mock.telemetryPage == 2U) {
-            memcpy(rx, mock.telemetry, SPI1_PAGE_LEN);
-        } else if (mock.telemetryPage == 3U) {
-            memcpy(rx, mock.telemetry + SPI1_PAGE_LEN, TM_LEN - SPI1_PAGE_LEN);
-        }
-        mock.telemetryPage++;
+    if (memcmp(tx, (uint8_t[10]){0x76U, 0x25U}, 10U) == 0) mock.spi1Polls++;
+    else if (tx[0] == 0x76U && tx[1] == 0x25U) mock.spi1Commands++;
+    if (mock.spi1Fail) return ErrTimeOut;
+    /* New wire contract: a complete reply fits in one SDK transfer. */
+    if (length != 144U || bit != ENDIAN_MSB) return ErrParam;
+    if (mock.telemetryStep != 0U) {
+        if (mock.telemetryStep == 2U) memcpy(rx, mock.telemetry, TM_LEN);
+        mock.telemetryStep++;
     }
     return ErrNone;
 }
@@ -486,7 +488,7 @@ static int RunRootProfileTests(void)
     mock.fixedReply = NULL;
     CHECK_TEST(OpenSpiDevice(1, WM_APP_LOG_SPI2, &session) == (void*)2);
     CHECK_TEST(SpiWriteReadLocked(session.device, FIXED_SPI2_MODE, ENDIAN_MSB, DT_FRAME_LEN, payload, frame) != ErrNone);
-    CHECK_TEST(SpiWriteReadLocked(session.device, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_PAGE_LEN, payload, frame) != ErrNone);
+    CHECK_TEST(SpiWriteReadLocked(session.device, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_TRANSFER_LEN, payload, frame) != ErrNone);
     mock.roleReply = badRoles[2];
     CHECK_TEST(ReadRootSpi2Frame(&session, frame, detail, sizeof(detail)) < 0 && mock.transfers == 0U);
     CHECK_TEST(g_DevClose(session.device));
@@ -612,6 +614,94 @@ static int RunRootProfileTests(void)
     return 0;
 }
 
+static int RunSpi1PollingTests(void)
+{
+    Spi1PollState state = {0};
+    const uint8_t poll[144] = {0x76U, 0x25U};
+    uint8_t tx[TM_LEN], request;
+    uint32_t length, transfers, commands;
+    char detail[128];
+    memset(&g_app.spi1Queue, 0, sizeof(g_app.spi1Queue));
+    InitializeCriticalSection(&g_app.spi1QueueLock);
+    g_app.spi1QueueLockReady = 1;
+    g_tickCount = MockTickCount;
+    mock.transfers = mock.spi1Commands = mock.spi1Fail = mock.spi1Polls = 0U;
+    memset(mock.telemetry, 0, sizeof(mock.telemetry));
+    mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U;
+    mock.telemetry[23] = 17U;
+    mock.telemetry[143] = Checksum8(mock.telemetry, 2U, 142U);
+    InterlockedExchange(&g_app.spi1TelemetryEnabled, 1);
+    state.lastRequestMs = 100U;
+    mock.elapsedMs = 1099U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == 0U);
+    mock.elapsedMs = 1100U; mock.telemetryStep = 2U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.transfers == 1U);
+    CHECK_TEST(mock.length == 144U && memcmp(mock.tx, poll, 144) == 0);
+    CHECK_TEST(!memcmp(state.telemetry, mock.telemetry, TM_LEN) && state.frameCount == 1U);
+    CHECK_TEST(mock.spi1Polls == 1U && mock.spi1Commands == 0U);
+    mock.elapsedMs = 1120U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == 1U);
+
+    CHECK_TEST(BuildGuiCommandFromText(0x09U, "1", tx, &length, &request, detail, sizeof(detail)) == 0);
+    CHECK_TEST(QueueSpi1Command(&g_app.spi1Queue, tx, length, 0U, request) == 0);
+    mock.elapsedMs = 1500U; mock.telemetryStep = 2U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.spi1Commands == 1U);
+    CHECK_TEST(state.lastRequestMs == 1500U && memcmp(mock.tx, tx, 144) == 0);
+    CHECK_TEST(mock.transfers == 2U && state.frameCount == 2U);
+    mock.elapsedMs = 2499U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == 2U);
+    mock.elapsedMs = 2500U; mock.telemetryStep = 2U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.transfers == 3U);
+    CHECK_TEST(memcmp(mock.tx, poll, 144) == 0 && mock.spi1Polls == 2U);
+
+    InterlockedExchange(&g_app.spi1TelemetryEnabled, 0);
+    mock.elapsedMs = 5000U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == 3U);
+    CHECK_TEST(QueueSpi1Command(&g_app.spi1Queue, tx, length, 0U, request) == 0);
+    mock.telemetryStep = 2U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.transfers == 4U);
+
+    /* Corrupt or absent snapshot ends the transaction: never send dummy reads
+     * and never replay a command that the board may already have executed. */
+    CHECK_TEST(QueueSpi1Command(&g_app.spi1Queue, tx, length, 0U, request) == 0);
+    mock.telemetryStep = 2U; mock.telemetry[143] ^= 1U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == -1);
+    mock.telemetry[143] ^= 1U;
+    commands = mock.spi1Commands; transfers = mock.transfers;
+    mock.elapsedMs += 20U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0);
+    CHECK_TEST(mock.transfers == transfers && mock.spi1Commands == commands);
+    InterlockedExchange(&g_app.spi1TelemetryEnabled, 1);
+    mock.elapsedMs += 1000U; mock.telemetryStep = 0U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == -1);
+    transfers = mock.transfers;
+    mock.elapsedMs += 20U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == transfers);
+
+    CHECK_TEST(QueueSpi1Command(&g_app.spi1Queue, tx, length, 0U, request) == 0);
+    mock.spi1Fail = 1U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == -1);
+    mock.spi1Fail = 0U;
+    CHECK_TEST(QueueSpi1Command(&g_app.spi1Queue, tx, length, 0U, request) == 0);
+    mock.telemetryStep = 2U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1);
+
+    /* Timer wrap still respects the 1-second idle period. */
+    state.lastRequestMs = UINT32_MAX - 500U;
+    transfers = mock.transfers;
+    mock.elapsedMs = state.lastRequestMs + 999U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == transfers);
+    mock.elapsedMs++; mock.telemetryStep = 2U;
+    CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.transfers == transfers + 1U);
+    CHECK_TEST(memcmp(mock.tx, poll, 144) == 0);
+    g_tickCount = GetTickCount;
+    mock.telemetryStep = 0U;
+    DeleteCriticalSection(&g_app.spi1QueueLock);
+    g_app.spi1QueueLockReady = 0;
+    printf("FOCUSED PASS SPI1 single 144-byte exchange: preloaded TM, 1s poll, timer reset, TM toggle, checksum/SDK failure, no dummy clocks/replay, timer wrap\n");
+    return 0;
+}
+
 static int RunFocusedTests(void)
 {
     char text[512], detail[256], rawText[4096];
@@ -675,21 +765,21 @@ static int RunFocusedTests(void)
     printf("FOCUSED PASS unsupported SPI2 paths: zero SDK opens/transfers, UART opens/writes; wire rows SKIP\n");
 
     /* Exercise every allowed manual length through the common builder and both report send paths. */
-    for (n = 1U; n <= SPI1_PAGE_LEN; n++) {
+    for (n = 1U; n <= SPI1_TRANSFER_LEN; n++) {
         size_t used = 0U;
         for (i = 0U; i < n; i++) {
             used += (size_t)snprintf(text + used, sizeof(text) - used, "%s%02X", i ? " " : "", (unsigned)(i ^ 0xA5U));
         }
         memset(tx, 0xCC, sizeof(tx));
         CHECK_TEST(BuildGuiCommandFromText(GUI_COMMAND_MANUAL_RAW, text, tx, &length, &request, detail, sizeof(detail)) == 0);
-        CHECK_TEST(length == SPI1_PAGE_LEN && request == 0U);
-        for (i = 0U; i < SPI1_PAGE_LEN; i++) {
+        CHECK_TEST(length == SPI1_TRANSFER_LEN && request == 0U);
+        for (i = 0U; i < SPI1_TRANSFER_LEN; i++) {
             CHECK_TEST(tx[i] == ((i < n) ? (uint8_t)(i ^ 0xA5U) : 0U));
         }
         CHECK_TEST(ReportSendManualSpi1WithHandle((void*)1, text, detail, sizeof(detail)) == 0);
-        CHECK_TEST(mock.length == SPI1_PAGE_LEN && mock.mode == 0U && memcmp(mock.tx, tx, SPI1_PAGE_LEN) == 0);
+        CHECK_TEST(mock.length == SPI1_TRANSFER_LEN && mock.mode == 0U && memcmp(mock.tx, tx, SPI1_TRANSFER_LEN) == 0);
         CHECK_TEST(ReportSendPaddedManualSpi1WithHandle((void*)1, text, detail, sizeof(detail)) == 0);
-        CHECK_TEST(mock.length == SPI1_PAGE_LEN && memcmp(mock.tx, tx, SPI1_PAGE_LEN) == 0);
+        CHECK_TEST(mock.length == SPI1_TRANSFER_LEN && memcmp(mock.tx, tx, SPI1_TRANSFER_LEN) == 0);
     }
     CHECK_TEST(UnixToDtSeconds(DT_EPOCH_UNIX_OFFSET - 1, &seconds) < 0);
     CHECK_TEST(UnixToDtSeconds(-1, &seconds) < 0);
@@ -714,15 +804,19 @@ static int RunFocusedTests(void)
     g_app.cmdParams = CreateWindowExA(0, "EDIT", "1", WS_CHILD, 0, 0, 100, 20, parent, NULL, GetModuleHandleA(NULL), NULL);
     InterlockedExchange(&g_app.spi1TelemetryEnabled, 1);
     mock.opens = mock.transfers = 0U;
+    memset(mock.telemetry, 0, sizeof(mock.telemetry));
+    mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U;
+    mock.telemetry[143] = Checksum8(mock.telemetry, 2U, 142U);
+    mock.telemetryStep = 2U;
     SendSpi1Command();
-    CHECK_TEST(mock.opens == 1U && mock.transfers == 1U && mock.length == SPI1_PAGE_LEN && mock.tx[2] == 9U);
+    CHECK_TEST(mock.opens == 1U && mock.transfers == 1U && mock.length == SPI1_TRANSFER_LEN && mock.tx[2] == 0x09U);
     CHECK_TEST(g_app.spi1TelemetryEnabled == 1 && g_app.spi2CaptureRequest == 0 && g_app.spi1SuspendForSpi2 == 0);
     InitializeCriticalSection(&g_app.spi1QueueLock);
     g_app.spi1QueueLockReady = 1;
     InterlockedExchange(&g_app.spi1Run, 1);
     SendSpi1Command();
     CHECK_TEST(mock.opens == 1U && mock.transfers == 1U && g_app.spi1Queue.pending == 1);
-    CHECK_TEST(g_app.spi1Queue.txLength == SPI1_PAGE_LEN && g_app.spi1Queue.requestSpi2Capture == 0U && g_app.spi1TelemetryEnabled == 1);
+    CHECK_TEST(g_app.spi1Queue.txLength == SPI1_TRANSFER_LEN && g_app.spi1Queue.requestSpi2Capture == 0U && g_app.spi1TelemetryEnabled == 1);
     InterlockedExchange(&g_app.spi1Run, 0);
     DeleteCriticalSection(&g_app.spi1QueueLock);
     g_app.spi1QueueLockReady = 0;
@@ -731,12 +825,17 @@ static int RunFocusedTests(void)
     memset(mock.telemetry, 0, sizeof(mock.telemetry));
     mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U; mock.telemetry[20] = 7U;
     mock.telemetry[143] = Checksum8(mock.telemetry, 2U, 142U);
-    mock.telemetryPage = 1U;
+    mock.telemetryStep = 2U;
     mock.transfers = 0U;
+    count = mock.spi1Polls;
     CHECK_TEST(ReportReadTelemetryWithHandle((void*)1, tx, detail, sizeof(detail)) == 0);
-    CHECK_TEST(mock.transfers == 3U && memcmp(tx, mock.telemetry, TM_LEN) == 0);
-    mock.telemetryPage = 0U;
-    printf("FOCUSED PASS manual 1..128 page padding/checksum, CMD_09 independence, idle/two-page telemetry, 2009 UTC bounds\n");
+    CHECK_TEST(mock.transfers == 1U && memcmp(tx, mock.telemetry, TM_LEN) == 0);
+    CHECK_TEST(mock.spi1Polls == count + 1U && memcmp(mock.tx, (uint8_t[144]){0x76U, 0x25U}, 144) == 0);
+    mock.telemetryStep = 0U;
+    count = mock.transfers;
+    CHECK_TEST(ReportReadTelemetryWithHandle((void*)1, tx, detail, sizeof(detail)) < 0);
+    CHECK_TEST(mock.transfers == count + 1U);
+    printf("FOCUSED PASS manual 1..144 transfer padding/checksum, CMD_09 independence, idle/single-transfer telemetry, 2009 UTC bounds\n");
 
     mock.fixedReply = "echo OK text\r\nO";
     CHECK_TEST(ReportSendAtAndWaitOk((HANDLE)1, "AT", detail, sizeof(detail)) < 0);
@@ -830,6 +929,7 @@ static int RunFocusedTests(void)
     printf("FOCUSED PASS UART QUEUE: active gate, empty/multi-chunk decode, raw bytes, changing/truncated queue, cancellation, UART exclusion, zero SPI I/O\n");
     CHECK_TEST(RunRawLogTests() == 0);
     CHECK_TEST(RunRootProfileTests() == 0);
+    CHECK_TEST(RunSpi1PollingTests() == 0);
     free(mock.queue.data);
     free(records.pending.data);
     free(records.pendingFrames.data);

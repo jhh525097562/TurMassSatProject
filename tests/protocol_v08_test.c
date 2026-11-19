@@ -221,7 +221,7 @@ static void ErrorsAndAlerts(void)
 static void ReceiveWhileBusy(void)
 {
     uint8_t frame[10] = {0x76,0x25,13,0,0,0,0,0,0,0};
-    uint8_t idle[10] = {0}, page0[128], page1[128], tm[144];
+    uint8_t idle[10] = {0};
     FpgaProtocolSnapshot snapshot;
     uint32_t i, ops;
     FpgaProtocol_TestReset();
@@ -257,25 +257,173 @@ static void ReceiveWhileBusy(void)
     CHECK(g_fpga.rxFrameCount == FPGA_RC_QUEUE_CAPACITY + 1U);
     CHECK(FlashTxn_TestOperations() == ops);
 
-    /* A refresh between the two SPI pages cannot mix different snapshots. */
+    puts("PASS deferred SPI receive FIFO, idle filtering, wrap, explicit overflow/recovery");
+}
+
+/* Model a complete hardware transfer: the preloaded frame leaves the wire
+ * before the completion ISR sees MOSI. Foreground is a separate step. */
+static void ExchangePreloadedFrame(const uint8_t *request, uint8_t *wire)
+{
+    uint8_t padded[FPGA_PROTOCOL_SPI_TRANSFER_LEN] = {0};
+    uint16_t words[FPGA_PROTOCOL_SPI_WORD_COUNT];
+    CHECK(g_fpga.spiTransferNeedsRearm == 0U);
+    memcpy(wire, g_fpga.txFrame, FPGA_PROTOCOL_TM_FRAME_LEN);
+    memcpy(padded, request, FPGA_PROTOCOL_RC_FRAME_LEN);
+    FpgaProtocol_TestPackSpiWords(padded, words);
+    FpgaReceiveSpiWords(words);
+    g_fpga.spiTransferNeedsRearm = 1U;
+}
+
+static void ReceiveTriggersTelemetry(void)
+{
+    const uint8_t poll[10] = {0x76, 0x25};
+    uint8_t command[10] = {0x76, 0x25, 0x04, 17, 0, 0, 0, 0, 0, 0};
+    uint8_t tx[144], saved[144];
+    uint32_t ops;
     FpgaProtocol_TestReset();
-    g_fpga.txPower = 4U;
-    FpgaQueueTelemetryBurst();
-    FpgaBuildCurrentTxPage(page0);
-    g_fpga.txPower = 255U;
-    FpgaQueueTelemetryBurst();
-    FpgaBuildCurrentTxPage(page1);
-    memcpy(tm, page0, 128); memcpy(tm + 128, page1, 16);
-    CHECK(tm[23] == 4U && tm[143] == FpgaChecksum(tm, 2, 142));
-    FpgaQueueTelemetryBurst();
-    FpgaBuildCurrentTxPage(page0); FpgaBuildCurrentTxPage(page1);
-    memcpy(tm, page0, 128); memcpy(tm + 128, page1, 16);
-    CHECK(tm[23] == 255U && tm[143] == FpgaChecksum(tm, 2, 142));
-    puts("PASS deferred SPI receive FIFO, idle filtering, wrap, explicit overflow/recovery, atomic telemetry pages");
+    FpgaProtocol_Init();
+    ops = FlashTxn_TestOperations();
+    memcpy(saved, g_fpga.txFrame, sizeof(saved));
+
+    /* Nothing on MOSI is needed to make the very first telemetry available. */
+    CHECK(saved[0] == 0xEBU && saved[1] == 0x90U);
+    CHECK(saved[143] == FpgaChecksum(saved, 2, 142));
+    ExchangePreloadedFrame(poll, tx);
+    CHECK(memcmp(tx, saved, sizeof(tx)) == 0);
+    CHECK(g_fpga.spiTransferNeedsRearm == 1U);
+    FpgaProtocol_Process();
+    CHECK(g_fpga.spiTransferNeedsRearm == 0U);
+    CHECK(FlashTxn_TestOperations() == ops && g_fpga.rxFrameCount == 0U);
+
+    /* Freeze all 144 bytes even when live state changes mid-transaction. */
+    memcpy(saved, g_fpga.txFrame, sizeof(saved));
+    memcpy(tx, g_fpga.txFrame, 10U);
+    g_fpga.txPower = 42U;
+    FpgaProtocol_Process();
+    memcpy(tx + 10U, g_fpga.txFrame + 10U, sizeof(tx) - 10U);
+    CHECK(memcmp(tx, saved, sizeof(tx)) == 0);
+
+    /* The SAME transaction receives the command and returns the old snapshot.
+     * After processing, the very next transaction returns the changed value. */
+    command[9] = FpgaChecksum(command, 2, 8);
+    ExchangePreloadedFrame(command, tx);
+    CHECK(memcmp(tx, saved, sizeof(tx)) == 0 && g_fpga.rxFrameCount == 0U);
+    FpgaPrepareNextTransfer(); /* Must not rearm ahead of a queued command. */
+    CHECK(g_fpga.spiTransferNeedsRearm == 1U);
+    FpgaProtocol_Process();
+    CHECK(g_fpga.rxFrameCount == 1U && g_fpga.spiTransferNeedsRearm == 0U);
+    ExchangePreloadedFrame(poll, tx);
+    CHECK(tx[0] == 0xEBU && tx[23] == 17U);
+    CHECK(tx[143] == FpgaChecksum(tx, 2, 142));
+    FpgaProtocol_Process();
+
+    /* Clocking zeros also shifts out preloaded data, without RC side effects. */
+    ops = FlashTxn_TestOperations();
+    ExchangePreloadedFrame((uint8_t[10]){0}, tx);
+    CHECK(tx[0] == 0xEBU && tx[23] == 17U);
+    FpgaProtocol_Process();
+    CHECK(g_fpga.rxFrameCount == 1U && FlashTxn_TestOperations() == ops);
+    puts("PASS preloaded full-duplex snapshot: first CS, immutable in flight, command effects next CS, no dummy transfers");
+}
+
+static void TelemetryOnlyRequest(void)
+{
+    const uint8_t poll[10] = {0x76,0x25,0,0,0,0,0,0,0,0};
+    uint8_t frame[10], tx[144];
+    FpgaProtocolSnapshot before, after;
+    uint32_t ops;
+    unsigned i;
+    FpgaProtocol_TestReset();
+    g_fpga.initialized = 1U;
+    FpgaProtocol_Init();
+    g_fpga.lastCommandId = 4U;
+    g_fpga.lastResult = -7;
+    g_fpga.txPower = 17U;
+    g_fpga.spiTransferNeedsRearm = 1U;
+    FpgaPrepareNextTransfer();
+    FpgaProtocol_GetSnapshot(&before);
+    ops = FlashTxn_TestOperations();
+    for (i = 0; i < 100U; ++i) {
+        ExchangePreloadedFrame(poll, tx);
+        CHECK(g_spiRx.head == g_spiRx.tail && g_spiRx.overflows == 0U);
+        CHECK(tx[0] == 0xEBU && tx[1] == 0x90U && tx[23] == 17U);
+        CHECK(tx[143] == FpgaChecksum(tx, 2, 142));
+        FpgaProtocol_Process();
+        CHECK(g_fpga.spiTransferNeedsRearm == 0U);
+    }
+    FpgaProtocol_GetSnapshot(&after);
+    CHECK(after.physicalRxFrameCount == before.physicalRxFrameCount + 100U);
+    before.physicalRxFrameCount = after.physicalRxFrameCount;
+    memcpy(before.lastPhysicalRxFrame, after.lastPhysicalRxFrame, sizeof(before.lastPhysicalRxFrame));
+    CHECK(memcmp(&before, &after, sizeof(before)) == 0);
+    CHECK(g_fpga.lastResult == -7 && FlashTxn_TestOperations() == ops);
+    CHECK(FpgaProtocol_TestGetLogCount() == 0U);
+
+    /* It consumes no command queue slot even when normal commands fill it. */
+    g_spiRx.head = FPGA_RC_QUEUE_CAPACITY;
+    g_spiRx.tail = 0U;
+    FpgaReceiveSpiFrame(poll);
+    CHECK(g_spiRx.head == FPGA_RC_QUEUE_CAPACITY && g_spiRx.overflows == 0U);
+
+    /* Exact 10-byte recognition: near matches still use normal validation. */
+    for (i = 0; i < sizeof(frame); ++i) {
+        FpgaProtocol_TestReset();
+        g_fpga.initialized = 1U;
+        memcpy(frame, poll, sizeof(frame));
+        frame[i] ^= 1U;
+        FpgaReceiveSpiFrame(frame);
+        CHECK(g_spiRx.head - g_spiRx.tail == 1U);
+        FpgaProtocol_Process();
+        CHECK(FpgaProtocol_TestGetLogCount() == 1U);
+    }
+    puts("PASS exact telemetry-only trigger: no command queue, counters, RC log or Flash side effects");
+}
+
+static void SpiWordOrder(void)
+{
+    uint8_t tx[144], command[10] = {0x76,0x25,0x0D,0x12,0x34,0x56,0x78,0,0,0};
+    uint16_t words[FPGA_PROTOCOL_SPI_WORD_COUNT + 1U];
+    unsigned i;
+    CHECK(FPGA_PROTOCOL_SPI_TRANSFER_LEN == 144U && FPGA_PROTOCOL_SPI_WORD_COUNT == 72U);
+    for (i = 0; i < sizeof(tx); ++i) tx[i] = (uint8_t)(i ^ 0xA5U);
+    words[72] = 0xDEADU;
+    FpgaProtocol_TestPackSpiWords(tx, words);
+    for (i = 0; i < 72; ++i) {
+        CHECK((words[i] >> 8) == tx[2*i]);
+        CHECK((words[i] & 255U) == tx[2*i+1]);
+    }
+    CHECK(words[72] == 0xDEADU); /* No 144-word overrun of the 128-entry TXRAM. */
+    FpgaProtocol_TestReset();
+    g_fpga.initialized = 1U;
+    command[9] = FpgaChecksum(command, 2, 8);
+    memcpy(tx, command, sizeof(command));
+    FpgaProtocol_TestPackSpiWords(tx, words);
+    CHECK(words[0] == 0x7625U && words[1] == 0x0D12U);
+    FpgaProtocol_TestReceiveSpiWords(words);
+    FpgaProtocol_Process();
+    CHECK(g_fpga.utcSeconds == 0x12345678U && g_fpga.rxFrameCount == 1U);
+    for (i = 0; i < sizeof(command); ++i) CHECK(g_spiRx.lastFrame[i] == command[i]);
+    puts("PASS 72 MSB-first TX words, RX command byte order and TX buffer boundary");
+}
+
+static void SingleTransferTelemetry(void)
+{
+    uint8_t expected[144], wire[144];
+    FpgaProtocol_TestReset();
+    FpgaProtocol_Init();
+    FpgaProtocol_TestBuildTelemetry(expected);
+    memset(wire, 0xCC, sizeof(wire));
+    /* First transaction must already have a complete snapshot before RX. */
+    memcpy(wire, g_fpga.txFrame, sizeof(wire));
+    CHECK(memcmp(wire, expected, sizeof(wire)) == 0);
+    puts("PASS all 144 telemetry bytes, including checksum, in one transfer");
 }
 
 int main(int argc, char **argv)
 {
+    if (argc < 2 || !strcmp(argv[1], "poll")) TelemetryOnlyRequest();
+    if (argc < 2 || !strcmp(argv[1], "continuous")) { SingleTransferTelemetry(); SpiWordOrder(); }
+    if (argc < 2 || !strcmp(argv[1], "request")) ReceiveTriggersTelemetry();
     if (argc < 2 || !strcmp(argv[1], "write_reg")) WriteRegister();
     if (argc < 2 || !strcmp(argv[1], "receive")) ReceiveWhileBusy();
     if (argc < 2 || !strcmp(argv[1], "read_reg")) ReadRegisterFailure();

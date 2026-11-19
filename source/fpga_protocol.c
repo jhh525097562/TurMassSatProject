@@ -67,7 +67,6 @@ typedef struct
     uint32_t rxErrorCount;
     uint32_t unsupportedCount;
     uint8_t lastCommandId;
-    uint32_t lastTelemetryMs;
     int32_t lastResult;
     uint8_t activeMode;
     uint8_t slotConfig;
@@ -80,9 +79,7 @@ typedef struct
     uint8_t resetType;
     uint8_t initialized;
     uint8_t pendingParamsValid;
-    volatile uint8_t txPageIndex;
-    volatile uint8_t txBurstActive;
-    volatile uint8_t txBurstPending;
+    volatile uint8_t spiTransferNeedsRearm;
     uint8_t pendingRcLogValid;
     uint8_t restoringDcParams;
     uint8_t dcValidMask;
@@ -121,7 +118,7 @@ static uint32_t FpgaSuspendSpiIrq(void)
 static void FpgaResumeSpiIrq(uint32_t enabled)
 {
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
-    /* Publish the complete telemetry snapshot before the ISR can consume it. */
+    /* Complete foreground memory accesses before unmasking the SPI ISR. */
     __asm(" DMB");
     vimREG->REQMASKSET0 = enabled;
 #else
@@ -234,13 +231,26 @@ static void FpgaRecordPhysicalRx(const uint8_t *frame)
         g_spiRx.lastFrame[i] = frame[i];
 }
 
+static int FpgaIsTelemetryRequest(const uint8_t *frame)
+{
+    uint32_t i;
+    if ((frame[0] != FPGA_RC_SYNC0) || (frame[1] != FPGA_RC_SYNC1)) return 0;
+    for (i = 2U; i < FPGA_PROTOCOL_RC_FRAME_LEN; ++i) {
+        if (frame[i] != 0U) return 0;
+    }
+    return 1;
+}
+
 static void FpgaReceiveSpiFrame(const uint8_t *frame)
 {
     uint32_t head = g_spiRx.head;
     uint32_t i;
+    if (frame == NULL) return;
     FpgaRecordPhysicalRx(frame);
-    /* Clocking telemetry sends idle bytes, which must not fill the RC queue. */
+    /* TX is already preloaded; MOSI classification only controls RC work. */
     if (FpgaShouldSuppressRcLog(frame)) return;
+    /* 76 25 + eight zero bytes polls the preloaded snapshot, with no RC effects. */
+    if (FpgaIsTelemetryRequest(frame)) return;
     if ((uint32_t)(head - g_spiRx.tail) >= FPGA_RC_QUEUE_CAPACITY) {
         ++g_spiRx.overflows;
         return; /* Preserve already accepted commands; report in foreground. */
@@ -1354,76 +1364,33 @@ static void FpgaBuildTelemetry(uint8_t *frame)
     frame[143] = FpgaChecksum(frame, 2U, 142U);
 }
 
-static void FpgaBuildTelemetryPage(const uint8_t *frame, uint8_t *page, uint8_t pageIndex)
+static uint16_t FpgaPackSpiWord(const uint8_t *frame, uint32_t wordIndex)
 {
-    uint32_t offset = (uint32_t)pageIndex * FPGA_PROTOCOL_SPI_PAGE_LEN;
-    uint32_t copyLen = 0U;
-
-    (void)memset(page, 0, FPGA_PROTOCOL_SPI_PAGE_LEN);
-    if (offset < FPGA_PROTOCOL_TM_FRAME_LEN)
-    {
-        copyLen = FPGA_PROTOCOL_TM_FRAME_LEN - offset;
-        if (copyLen > FPGA_PROTOCOL_SPI_PAGE_LEN)
-        {
-            copyLen = FPGA_PROTOCOL_SPI_PAGE_LEN;
-        }
-        (void)memcpy(page, &frame[offset], copyLen);
-    }
+    /* Explicit wire byte order, independent of the CPU's endianness. */
+    return (uint16_t)(((uint16_t)frame[wordIndex * 2U] << 8U) |
+                      (uint16_t)frame[wordIndex * 2U + 1U]);
 }
 
-static void FpgaQueueTelemetryBurst(void)
+static void FpgaReceiveSpiWords(const uint16_t *words)
 {
-    uint8_t frame[FPGA_PROTOCOL_TM_FRAME_LEN];
-    uint32_t irqEnabled;
-    if ((g_fpga.txBurstActive != 0U) || (g_fpga.txBurstPending != 0U))
-    {
-        return;
+    uint8_t frame[FPGA_PROTOCOL_RC_FRAME_LEN];
+    uint32_t i;
+    for (i = 0U; i < FPGA_PROTOCOL_RC_FRAME_LEN / 2U; ++i) {
+        frame[i * 2U] = (uint8_t)(words[i] >> 8U);
+        frame[i * 2U + 1U] = (uint8_t)words[i];
     }
-    FpgaBuildTelemetry(frame);
-    irqEnabled = FpgaSuspendSpiIrq();
-    (void)memcpy(g_fpga.txFrame, frame, sizeof(frame));
-    g_fpga.txPageIndex = 0U;
-    g_fpga.txBurstPending = 1U;
-    FpgaResumeSpiIrq(irqEnabled);
-}
-
-static void FpgaBuildCurrentTxPage(uint8_t *page)
-{
-    (void)memset(page, 0, FPGA_PROTOCOL_SPI_PAGE_LEN);
-    if (g_fpga.txBurstActive == 0U)
-    {
-        if (g_fpga.txBurstPending == 0U)
-        {
-            return;
-        }
-        g_fpga.txBurstPending = 0U;
-        g_fpga.txBurstActive = 1U;
-        g_fpga.txPageIndex = 0U;
-    }
-
-    FpgaBuildTelemetryPage(g_fpga.txFrame, page, g_fpga.txPageIndex);
-    if (g_fpga.txPageIndex == 0U)
-    {
-        g_fpga.txPageIndex = 1U;
-    }
-    else
-    {
-        g_fpga.txPageIndex = 0U;
-        g_fpga.txBurstActive = 0U;
-    }
+    FpgaReceiveSpiFrame(frame);
 }
 
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 static void FpgaWriteSpiTxRam(void)
 {
-    /* Only initialization (IRQ masked) and the non-nested SPI ISR use this. */
-    static uint8_t page[FPGA_PROTOCOL_SPI_PAGE_LEN];
+    /* Only foreground writes TXRAM, while the one-shot group is stopped. */
     uint32_t i;
 
-    FpgaBuildCurrentTxPage(page);
-    for (i = 0U; i < FPGA_PROTOCOL_SPI_PAGE_LEN; i++)
+    for (i = 0U; i < FPGA_PROTOCOL_SPI_WORD_COUNT; i++)
     {
-        FPGA_MIBSPI_RAM->tx[i].data = page[i];
+        FPGA_MIBSPI_RAM->tx[i].data = FpgaPackSpiWord(g_fpga.txFrame, i);
     }
 }
 
@@ -1438,23 +1405,15 @@ static void FpgaArmTransfer(void)
 #pragma INTERRUPT(FpgaSpi1Interrupt, IRQ)
 static void FpgaSpi1Interrupt(void)
 {
-    /* The platform IRQ stack is 256 bytes; keep the hardware page off it. */
-    static uint16_t words[FPGA_PROTOCOL_SPI_PAGE_LEN];
-    uint8_t frame[FPGA_PROTOCOL_RC_FRAME_LEN];
-    uint32_t i;
+    /* The platform IRQ stack is 256 bytes; keep the hardware frame off it. */
+    static uint16_t words[FPGA_PROTOCOL_SPI_WORD_COUNT];
     if (mibspiIsTransferComplete(FPGA_MIBSPI_REG, FPGA_SPI_GROUP) != FALSE) {
         (void)mibspiGetData(FPGA_MIBSPI_REG, FPGA_SPI_GROUP, words);
-        for (i = 0U; i < FPGA_PROTOCOL_RC_FRAME_LEN; ++i)
-            frame[i] = (uint8_t)words[i];
-        FpgaReceiveSpiFrame(frame);
-        FpgaWriteSpiTxRam();
-        FpgaArmTransfer();
+        FpgaReceiveSpiWords(words);
+        /* ONESHOT has stopped the group. Foreground applies this command,
+         * preloads the NEXT snapshot and rearms; no dummy transfer is needed. */
+        g_fpga.spiTransferNeedsRearm = 1U;
     }
-}
-
-static void FpgaRefreshTelemetry(void)
-{
-    FpgaQueueTelemetryBurst();
 }
 
 static void FpgaConfigMibspi1Slave(void)
@@ -1476,7 +1435,7 @@ static void FpgaConfigMibspi1Slave(void)
                             (uint32_t)((uint32_t)0U << 17U) |
                             (uint32_t)((uint32_t)1U << 16U) |
                             (uint32_t)((uint32_t)89U << 8U) |
-                            (uint32_t)8U;
+                            (uint32_t)16U;
     FPGA_MIBSPI_REG->FMT1 = FPGA_MIBSPI_REG->FMT0;
     FPGA_MIBSPI_REG->FMT2 = FPGA_MIBSPI_REG->FMT0;
     FPGA_MIBSPI_REG->FMT3 = FPGA_MIBSPI_REG->FMT0;
@@ -1492,18 +1451,18 @@ static void FpgaConfigMibspi1Slave(void)
                                   (uint32_t)((uint32_t)TRG_ALWAYS << 20U) |
                                   (uint32_t)((uint32_t)TRG_DISABLED << 16U) |
                                   (uint32_t)0U;
-    FPGA_MIBSPI_REG->TGCTRL[1U] = (uint32_t)FPGA_PROTOCOL_SPI_PAGE_LEN << 8U;
+    FPGA_MIBSPI_REG->TGCTRL[1U] = (uint32_t)FPGA_PROTOCOL_SPI_WORD_COUNT << 8U;
     for (i = 2U; i < 16U; i++)
     {
-        FPGA_MIBSPI_REG->TGCTRL[i] = (uint32_t)FPGA_PROTOCOL_SPI_PAGE_LEN << 8U;
+        FPGA_MIBSPI_REG->TGCTRL[i] = (uint32_t)FPGA_PROTOCOL_SPI_WORD_COUNT << 8U;
     }
     FPGA_MIBSPI_REG->LTGPEND = (FPGA_MIBSPI_REG->LTGPEND & 0xFFFF00FFU) |
-                               (uint32_t)((FPGA_PROTOCOL_SPI_PAGE_LEN - 1U) << 8U);
+                               (uint32_t)((FPGA_PROTOCOL_SPI_WORD_COUNT - 1U) << 8U);
 
-    for (i = 0U; i < FPGA_PROTOCOL_SPI_PAGE_LEN; i++)
+    for (i = 0U; i < FPGA_PROTOCOL_SPI_WORD_COUNT; i++)
     {
         FPGA_MIBSPI_RAM->tx[i].control = (uint16)((uint16)4U << 13U) |
-                                         (uint16)(((i < (FPGA_PROTOCOL_SPI_PAGE_LEN - 1U)) ? 1U : 0U) << 12U) |
+                                         (uint16)(((i < (FPGA_PROTOCOL_SPI_WORD_COUNT - 1U)) ? 1U : 0U) << 12U) |
                                          (uint16)((uint16)0U << 10U) |
                                          (uint16)((uint16)0U << 11U) |
                                          (uint16)((uint16)0U << 8U) |
@@ -1547,6 +1506,23 @@ static void FpgaConfigMibspi1Slave(void)
     FPGA_MIBSPI_REG->GCR1 = (FPGA_MIBSPI_REG->GCR1 & 0xFEFFFFFFU) | 0x01000000U;
 }
 #endif
+
+static void FpgaPrepareNextTransfer(void)
+{
+    /* Never modify an armed snapshot, including while waiting for CS. The
+     * SPI peripheral runs even when its CPU interrupt is masked. */
+    if ((g_fpga.spiTransferNeedsRearm == 0U) || (g_spiRx.head != g_spiRx.tail))
+        return;
+    FpgaBuildTelemetry(g_fpga.txFrame);
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    FpgaWriteSpiTxRam();
+#endif
+    g_fpga.spiTransferNeedsRearm = 0U;
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    __asm(" DMB");
+    FpgaArmTransfer();
+#endif
+}
 
 void FpgaProtocol_Init(void)
 {
@@ -1594,16 +1570,16 @@ void FpgaProtocol_Init(void)
         (void)SatPayloadApp_SetWorkMode(g_fpga.activeMode);
     }
     FpgaRestoreStoredDcParams();
-    FpgaBuildTelemetry(g_fpga.txFrame);
-    g_fpga.txPageIndex = 0U;
 
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
     FpgaConfigMibspi1Slave();
     vimChannelMap(FPGA_SPI_VIM_CHANNEL, FPGA_SPI_VIM_CHANNEL, &FpgaSpi1Interrupt);
     mibspiEnableGroupNotification(FPGA_MIBSPI_REG, FPGA_SPI_GROUP, 0U);
-    FpgaWriteSpiTxRam();
-    FpgaArmTransfer();
-    g_fpga.lastTelemetryMs = (uint32_t)(TK8710GetTimeUs() / 1000U);
+#endif
+    /* The very first CS already has a full 144-byte telemetry frame to send. */
+    g_fpga.spiTransferNeedsRearm = 1U;
+    FpgaPrepareNextTransfer();
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
     vimEnableInterrupt(FPGA_SPI_VIM_CHANNEL, SYS_IRQ);
 #endif
 
@@ -1614,9 +1590,6 @@ void FpgaProtocol_Process(void)
 {
     uint8_t rxFrame[FPGA_PROTOCOL_RC_FRAME_LEN];
     uint32_t overflows;
-#if !defined(FPGA_PROTOCOL_HOST_TEST)
-    uint32_t nowMs;
-#endif
 
     if (g_fpga.initialized == 0U)
     {
@@ -1635,17 +1608,12 @@ void FpgaProtocol_Process(void)
     if (FpgaTakeRxFrame(rxFrame))
     {
         (void)FpgaHandleRxFrame(rxFrame);
-        FpgaFlushPendingRcLog();
     }
 
-#if !defined(FPGA_PROTOCOL_HOST_TEST)
-    nowMs = (uint32_t)(TK8710GetTimeUs() / 1000U);
-    if ((nowMs - g_fpga.lastTelemetryMs) >= 1000U)
-    {
-        g_fpga.lastTelemetryMs = nowMs;
-        FpgaRefreshTelemetry();
-    }
-#endif
+    /* Command effects belong to the next transaction's snapshot. Rearm before
+     * flushing the UART log; no foreground work delays the 144 bytes on wire. */
+    FpgaPrepareNextTransfer();
+    FpgaFlushPendingRcLog();
 }
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)
@@ -1907,27 +1875,16 @@ void FpgaProtocol_TestBuildTelemetry(uint8_t *frame)
     FpgaBuildTelemetry(frame);
 }
 
-void FpgaProtocol_TestBuildTelemetryPage(uint8_t *page, uint8_t pageIndex)
+void FpgaProtocol_TestPackSpiWords(const uint8_t *frame, uint16_t *words)
 {
-    uint8_t frame[FPGA_PROTOCOL_TM_FRAME_LEN];
-
-    FpgaBuildTelemetry(frame);
-    FpgaBuildTelemetryPage(frame, page, pageIndex);
+    uint32_t i;
+    for (i = 0U; i < FPGA_PROTOCOL_SPI_WORD_COUNT; ++i)
+        words[i] = FpgaPackSpiWord(frame, i);
 }
 
-void FpgaProtocol_TestQueueTelemetryBurst(void)
+void FpgaProtocol_TestReceiveSpiWords(const uint16_t *words)
 {
-    FpgaQueueTelemetryBurst();
-}
-
-void FpgaProtocol_TestCompleteTransferAndBuildNextPage(uint8_t *page)
-{
-    FpgaBuildCurrentTxPage(page);
-}
-
-void FpgaProtocol_TestNextTelemetryTxPage(uint8_t *page)
-{
-    FpgaBuildCurrentTxPage(page);
+    FpgaReceiveSpiWords(words);
 }
 
 uint8_t FpgaProtocol_TestGetSavedDcMask(void)
