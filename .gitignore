@@ -2,6 +2,7 @@
 Debug/
 Release/
 Rollback/
+Diagnostics/
 bootloader/Debug/
 combined/
 *.obj

@@ -61,3 +61,9 @@ python -B .\scripts\export-app-image.py .\Debug\tms570ls3137_halcogen_base_570RA
 以上命令不启用 FPGA_PROTOCOL_SELF_TEST 或 DATA_TRANSFER_SPI2_SLAVE_TEST。TK8710 正常初始化，SPI1 从机、SPI2 主机、SPI3 主机使用 CS1，执行正常业务流程。Debug 是输出配置名，本命令生成的是启用真实硬件的正式 APP。
 
 输出 Debug\tms570ls3137_halcogen_base_570RAM.out/.hex/.bin/.json/.map，BIN 装载地址 0x00180000。HEX/BIN 仅含 APP；启动元数据要求与上文一致。既有 CS3 固件文件不会随源码修改自动更新，后续 APP、测试及回滚固件重新编译后均使用 CS1。
+
+2026-11-20，TK8710 独立寄存器读写测试固件（上电自动执行，完成后停留）：
+
+powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configuration Debug -RegisterRwTest
+
+输出 Diagnostics\RegisterRwTest\Debug\tms570_register_rw_test.out/.hex/.bin/.json/.map，自动导出并校验 HEX/BIN，不覆盖正常 APP。此模式需要连接 8710，SPI3 使用 CS1，不能叠加 -FpgaSelfTest、-DataTransferSpi2SlaveTest 或 -RollbackVersion。测试流程、串口结果和烧录注意事项见《TK8710寄存器读写测试固件说明.md》。正常 APP 编译不带 -RegisterRwTest。

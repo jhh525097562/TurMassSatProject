@@ -16,6 +16,20 @@
 #include <string.h>
 #include <stddef.h>
 #include <string.h>
+#if defined(PLATFORM_TMS570) || defined(TK8710_REGISTER_RW_TEST)
+#include "external_watchdog.h"
+#endif
+#if defined(TK8710_REGISTER_RW_TEST)
+#define REG_TEST_FEED() ExternalWatchdog_Process(TK8710GetTickMs())
+#else
+#define REG_TEST_FEED() ((void)0)
+#endif
+#if defined(PLATFORM_TMS570)
+/* ACM runs synchronously, including during startup before the main loop. */
+#define ACM_FEED_WATCHDOG() ExternalWatchdog_Process(TK8710GetTickMs())
+#else
+#define ACM_FEED_WATCHDOG() ((void)0)
+#endif
 #if TK8710_PLATFORM_HAS_FILE_IO
 #include <time.h>
 #ifdef _WIN32
@@ -155,6 +169,7 @@ static int tk8710_acm_get_gain(void)
     uint16_t dtone_en[8] = {0x2aab,0x4,0x10,0x40,0x100,0x400,0x1000,0x4000};
     uint16_t atone_en = 0x7fff;
     
+    ACM_FEED_WATCHDOG();
     /* 初始化SNR数组 */
     memset((void*)SumSNR_0, 0, sizeof(SumSNR_0));
     memset((void*)MaxSNR, 0, sizeof(MaxSNR));
@@ -235,6 +250,7 @@ static int tk8710_acm_get_gain(void)
         memset((void*)SumSNR_1, 0, sizeof(SumSNR_1));
         
         for (j = 0; j < 5; j++) {
+            ACM_FEED_WATCHDOG();
             /* 设置acm_ctrl17~24 (again) 和 acm_ctrl9~16 (dgain) */
             for (i2 = 0; i2 < 8; i2++) {
                 regVal = ((GainStep*i) << 24) | ((GainStep*i) << 16) | 
@@ -267,6 +283,7 @@ static int tk8710_acm_get_gain(void)
         
         /* 比较并更新最佳增益 */
         for (i1 = 0; i1 < 8; i1++) {
+            ACM_FEED_WATCHDOG();
             /* again0 */
             if (SumSNR_1[i1+8*0] > SumSNR_0[i1+8*0] && SumSNR_1[i1+8*0] > MaxSNR[i1+8*0] + 4) {
                 if (i1 == 0) {
@@ -323,6 +340,7 @@ static int tk8710_acm_get_gain(void)
     /* 计算最终增益 (dgain和again的平均值) */
     for (i = 0; i < 15; i++) {
         uint16_t Tmp0, Tmp1;
+        ACM_FEED_WATCHDOG();
         if (i == 12) {  /* i==2*6 */
             Tmp0 = (g_acm_dgain0[i] + g_acm_again0[i] * 0);
             Tmp1 = (g_acm_dgain1[i] + g_acm_again1[i]) / 2;
@@ -387,6 +405,7 @@ static int tk8710_acm_get_snr(int* TmpSNR, uint8_t snrThreshold)
     /* 等待ACM中断 (bit9)，添加100ms超时机制 */
 #if defined(PLATFORM_TMS570)
     uint64_t start_time = TK8710GetTimeUs();
+    uint64_t last_feed_time = start_time;
     uint64_t timeout_us = 100000ULL;
 #elif defined(_WIN32)
     DWORD start_time = GetTickCount();
@@ -397,13 +416,21 @@ static int tk8710_acm_get_snr(int* TmpSNR, uint8_t snrThreshold)
     long timeout_ms = 100; /* 100ms超时 */
 #endif
 
+    ACM_FEED_WATCHDOG();
     TK8710ReadReg(TK8710_REG_TYPE_GLOBAL,
         MAC_BASE + offsetof(struct mac, irq_res), &irq_res.data);
     while ((TK8710_S_IRQ_RES_IRQ_TYPE_GET(irq_res.data) & (1 << TK8710_IRQ_ACM)) == 0) {
 #if defined(PLATFORM_TMS570)
-        if ((TK8710GetTimeUs() - start_time) >= timeout_us) {
+        uint64_t now_us = TK8710GetTimeUs();
+        if ((now_us - start_time) >= timeout_us) {
             TK8710_LOG_WARN(TK8710_LOG_MODULE_CONFIG, "ACM IRQ wait timeout (100ms), exit");
             break;
+        }
+        /* Feed only while the bounded wait's clock advances. A stuck timer or
+         * a blocked SPI call must still allow the external watchdog to expire. */
+        if ((now_us - last_feed_time) >= 10000ULL) {
+            ACM_FEED_WATCHDOG();
+            last_feed_time = now_us;
         }
 #elif defined(_WIN32)
         DWORD current_time = GetTickCount();
@@ -489,12 +516,15 @@ static int tk8710_acm_get_snr(int* TmpSNR, uint8_t snrThreshold)
     }
     
     /* 打印SNR值 */
+    ACM_FEED_WATCHDOG();
     TK8710_LOG_CONFIG_INFO("=== ACM SNR values ===\n");
     for (i = 0; i < 8; i++) {
+        ACM_FEED_WATCHDOG();
         TK8710_LOG_CONFIG_INFO("Antenna%d: TX0_SNR=%d, RX0_SNR=%d, TX1_SNR=%d, RX1_SNR=%d\n", 
                             i, SNR_tx0[i], SNR_rx0[i], SNR_tx1[i], SNR_rx1[i]);
     }
     TK8710_LOG_CONFIG_INFO("Valid SNR count: %d (threshold: %d)\n", SNRNum, snrThreshold);
+    ACM_FEED_WATCHDOG();
     
     return SNRNum;
 }
@@ -524,6 +554,7 @@ static int tk8710_acm_calibrate(uint8_t calibCount, uint8_t snrThreshold)
     uint16_t dtone_en[8] = {0x2aab,0x4,0x10,0x40,0x100,0x400,0x1000,0x4000};
     uint16_t atone_en = 0x7fff;
     
+    ACM_FEED_WATCHDOG();
     /* 步骤1: 关闭PA (mac.init_10, 值1<<3) */
     ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL,
         MAC_BASE + offsetof(struct mac, init_10), (1 << 3));
@@ -585,6 +616,7 @@ static int tk8710_acm_calibrate(uint8_t calibCount, uint8_t snrThreshold)
     
     /* 循环执行校准 */
     for (i = 0; i < calibCount; i++) {
+        ACM_FEED_WATCHDOG();
         /* 步骤9: 复位状态机 */
         TK8710SpiReset(1);
         
@@ -712,6 +744,7 @@ int TK8710GetAcmCalibrationFactors(AcmCalibrationFactors* calFactors)
    TK8710_LOG_CONFIG_INFO("=== ACM calibration factors ===\n");
     // TK8710_LOG_CONFIG_WARN("=== ACM calibration factors ===\n");
     for (i = 0; i < TK8710_MAX_ANTENNAS; i++) {
+        ACM_FEED_WATCHDOG();
         /* 解析18位校准因子：使用补码转换 */
         uint32_t i_factor = calFactors->channels[i].i_factor & 0x3FFFF;  // 18位掩码
         uint32_t q_factor = calFactors->channels[i].q_factor & 0x3FFFF;  // 18位掩码
@@ -1593,6 +1626,7 @@ static void test_rx_fe_regs(void)
     int count = 0;
     
     for (i = 0; i < 100; i++) {
+        REG_TEST_FEED();
         /* 测试rx_ds_flt_0寄存器 */
         uint32_t addr1 = RX_FE_BASE + offsetof(struct rx_top, rx_ds_flt_0);
         int ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, addr1, i);
@@ -1657,6 +1691,7 @@ static void test_mac_regs(void)
     int count = 0;
     
     for (i = 0; i < 100; i++) {
+        REG_TEST_FEED();
         /* 测试init_6寄存器 */
         uint32_t addr1 = MAC_BASE + offsetof(struct mac, init_6);
         int ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, addr1, i);
@@ -1721,6 +1756,7 @@ static void test_tx_fe_regs(void)
     int count = 0;
     
     for (i = 0; i < 100; i++) {
+        REG_TEST_FEED();
         /* 测试tx_bcn_4寄存器 */
         uint32_t addr1 = TX_FE_BASE + offsetof(struct tx_dac_if, tx_bcn_4);
         int ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, addr1, i);
@@ -1785,6 +1821,7 @@ static void test_rx_bcn_regs(void)
     int count = 0;
     
     for (i = 0; i < 100; i++) {
+        REG_TEST_FEED();
         /* 测试bcn_3寄存器 */
         uint32_t addr1 = RX_BCN_BASE + offsetof(struct rx_bcn, bcn_3);
         int ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, addr1, i);
@@ -1849,6 +1886,7 @@ static void test_tx_mod_regs(void)
     int count = 0;
     
     for (i = 0; i < 100; i++) {
+        REG_TEST_FEED();
         /* 测试tm_config_1寄存器 */
         uint32_t addr1 = TX_MOD_BASE + offsetof(struct tx_top, tm_config_1);
         int ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, addr1, i);
@@ -1913,6 +1951,7 @@ static void test_rx_mup_regs(void)
     int count = 0;
     
     for (i = 0; i < 100; i++) {
+        REG_TEST_FEED();
         /* 测试ud_ctrl0寄存器 */
         uint32_t addr1 = RX_MUP_BASE + offsetof(struct rx_mup, ud_ctrl0);
         int ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, addr1, i);
@@ -1977,6 +2016,7 @@ static void test_acm_regs(void)
     int count = 0;
     
     for (i = 0; i < 100; i++) {
+        REG_TEST_FEED();
         /* 测试acm_ctrl1寄存器 */
         uint32_t addr1 = ACM_BASE + offsetof(struct acm, acm_ctrl1);
         int ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, addr1, i);
@@ -2038,71 +2078,72 @@ static void test_acm_regs(void)
  */
 static void test_rf_freq_regs(void)
 {
-    int i;
+    static const uint16_t addresses[6] = {
+        RF_REG_FRF_RX_MSB, RF_REG_FRF_RX_MID, RF_REG_FRF_RX_LSB,
+        RF_REG_FRF_TX_MSB, RF_REG_FRF_TX_MID, RF_REG_FRF_TX_LSB
+    };
+    unsigned i, byte, channel;
     int count = 0;
-    uint32_t freq_hz;
-    uint32_t freq_reg;
-    uint8_t rfSel = 0xFF;  /* 使用RF0-7 */
-    double freq_step = RF_SX1257_FREQ_STEP;  /* 使用SX1257频率步进 */
-    
-    /* RF频率寄存器地址 */
-    uint16_t rx_msb_addr = RF_CMD_FRF_RX_MSB >> 8;
-    uint16_t rx_mid_addr = RF_CMD_FRF_RX_MID >> 8;
-    uint16_t rx_lsb_addr = RF_CMD_FRF_RX_LSB >> 8;
-    uint16_t tx_msb_addr = RF_CMD_FRF_TX_MSB >> 8;
-    uint16_t tx_mid_addr = RF_CMD_FRF_TX_MID >> 8;
-    uint16_t tx_lsb_addr = RF_CMD_FRF_TX_LSB >> 8;
-    
-    TK8710_LOG_CONFIG_INFO("Test RF frequency registers, start: 470MHz, step: 50KHz\n");
-    
-    for (i = 0; i < 100; i++) {
-        /* 计算频率值：从470MHz开始，步进50KHz */
-        freq_hz = 470000000 + (i * 50000);
-        freq_reg = (uint32_t)((double)freq_hz / freq_step);
-        
-        /* 写入RX频率 */
-        tk8710_rf_write(rfSel, rx_msb_addr, (freq_reg >> 16) & 0xFF);
-        tk8710_rf_write(rfSel, rx_mid_addr, (freq_reg >> 8) & 0xFF);
-        tk8710_rf_write(rfSel, rx_lsb_addr, (freq_reg >> 0) & 0xFF);
-        
-        /* 写入TX频率 */
-        tk8710_rf_write(rfSel, tx_msb_addr, (freq_reg >> 16) & 0xFF);
-        tk8710_rf_write(rfSel, tx_mid_addr, (freq_reg >> 8) & 0xFF);
-        tk8710_rf_write(rfSel, tx_lsb_addr, (freq_reg >> 0) & 0xFF);
-        
-        /* 读取RX频率验证 */
-        uint32_t rx_msb, rx_mid, rx_lsb;
-        uint32_t tx_msb, tx_mid, tx_lsb;
-        uint32_t rx_freq_reg, tx_freq_reg;
-        
-        tk8710_rf_read(rfSel, rx_msb_addr, &rx_msb);
-        tk8710_rf_read(rfSel, rx_mid_addr, &rx_mid);
-        tk8710_rf_read(rfSel, rx_lsb_addr, &rx_lsb);
-        rx_freq_reg = ((rx_msb & 0xFF) << 16) | ((rx_mid & 0xFF) << 8) | (rx_lsb & 0xFF);
-        
-        tk8710_rf_read(rfSel, tx_msb_addr, &tx_msb);
-        tk8710_rf_read(rfSel, tx_mid_addr, &tx_mid);
-        tk8710_rf_read(rfSel, tx_lsb_addr, &tx_lsb);
-        tx_freq_reg = ((tx_msb & 0xFF) << 16) | ((tx_mid & 0xFF) << 8) | (tx_lsb & 0xFF);
-        
-        /* 验证 */
-        if (rx_freq_reg != freq_reg) {
-            count++;
-            TK8710_LOG_CONFIG_ERROR("!!!!RF RX frequency mismatch: write=0x%06X, read=0x%06X, freq=%u Hz, count=%d!!!!\n",
-                                   (unsigned int)freq_reg, (unsigned int)rx_freq_reg, (unsigned int)freq_hz, count);
-        }
-        
-        if (tx_freq_reg != freq_reg) {
-            count++;
-            TK8710_LOG_CONFIG_ERROR("!!!!RF TX frequency mismatch: write=0x%06X, read=0x%06X, freq=%u Hz, count=%d!!!!\n",
-                                   (unsigned int)freq_reg, (unsigned int)tx_freq_reg, (unsigned int)freq_hz, count);
-        }
-        
-        /* 每10次打印一次进度 */
-        if ((i + 1) % 10 == 0) {
-            TK8710_LOG_CONFIG_INFO("RF frequency test progress: %d/100, current frequency: %u Hz\n", i + 1, (unsigned int)freq_hz);
-        }
+    int channel_errors[8] = {0};
+    uint32_t init11 = 0U;
+    uint32_t rf_type;
+    double freq_step;
+    int ret = TK8710ReadReg(TK8710_REG_TYPE_GLOBAL,
+                           MAC_BASE + offsetof(struct mac, init_11), &init11);
+    if (ret != TK8710_OK) {
+        TK8710_LOG_CONFIG_ERROR("RF test: read RF type failed: ret=%d", ret);
+        g_regRwTestErrorCount++;
+        return;
     }
-    
-    TK8710_LOG_CONFIG_INFO("RF frequency register test done, error count: %d\n", count);
+    rf_type = TK8710_S_INIT_11_RF_TYPE_GET(init11);
+    if (rf_type > TK8710_RF_TYPE_1257_32M) {
+        TK8710_LOG_CONFIG_ERROR("RF test: unsupported RF type=%lu", (unsigned long)rf_type);
+        g_regRwTestErrorCount++;
+        return;
+    }
+    freq_step = (rf_type == TK8710_RF_TYPE_1257_32M)
+              ? RF_SX1257_FREQ_STEP : RF_SX1255_FREQ_STEP;
+    TK8710_LOG_CONFIG_INFO("RF test: RF0..7, 470MHz + n*50kHz, 100 rounds");
+
+    for (i = 0U; i < 100U; i++) {
+        uint32_t freq_hz = 470000000U + i * 50000U;
+        uint32_t freq_reg = (uint32_t)((double)freq_hz / freq_step);
+        int before = count;
+        for (byte = 0U; byte < 6U; byte++) {
+            uint32_t expected = (freq_reg >> (16U - (byte % 3U) * 8U)) & 0xFFU;
+            REG_TEST_FEED();
+            /* Write takes a channel mask; read takes one channel index (0..7). */
+            ret = tk8710_rf_write(0xFFU, addresses[byte], expected);
+            if (ret != TK8710_OK) {
+                count++;
+                TK8710_LOG_CONFIG_ERROR("RF write FAIL round=%u addr=0x%02X ret=%d",
+                                        i + 1U, (unsigned)addresses[byte], ret);
+            }
+            for (channel = 0U; channel < 8U; channel++) {
+                uint32_t actual = 0U;
+                REG_TEST_FEED();
+                ret = tk8710_rf_read((uint8_t)channel, addresses[byte], &actual);
+                if (ret != TK8710_OK || actual != expected) {
+                    count++;
+                    channel_errors[channel]++;
+                    TK8710_LOG_CONFIG_ERROR(
+                        "RF%u FAIL round=%u addr=0x%02X expected=0x%02lX actual=0x%02lX ret=%d",
+                        channel, i + 1U, (unsigned)addresses[byte], (unsigned long)expected,
+                        (unsigned long)actual, ret);
+                }
+            }
+        }
+        TK8710_LOG_CONFIG_INFO("RF round=%u/100 freq=%lu Hz %s errors=%d",
+                                i + 1U, (unsigned long)freq_hz,
+                                count == before ? "PASS" : "FAIL", count - before);
+    }
+    for (channel = 0U; channel < 8U; channel++) {
+        REG_TEST_FEED();
+        TK8710_LOG_CONFIG_INFO("RF%u readback %s errors=%d", channel,
+                                channel_errors[channel] == 0 ? "PASS" : "FAIL",
+                                channel_errors[channel]);
+    }
+    g_regRwTestErrorCount += count;
+    TK8710_LOG_CONFIG_INFO("RF frequency register test %s, error count: %d",
+                            count == 0 ? "PASS" : "FAIL", count);
 }

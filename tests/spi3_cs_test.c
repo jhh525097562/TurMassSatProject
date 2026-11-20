@@ -77,9 +77,13 @@ int main(void)
     CHECK(registers.PC4 == (1U << PIN_CS1));
     CHECK((registers.PC1 & (1U << PIN_CS1)) != 0U);
     CHECK((registers.PC0 & (1U << PIN_CS1)) == 0U);
-    CHECK(registers.FMT0 == 0x00020408U); /* Preserve the previously working waveform. */
+    /* Decode the programmed divider, not just the advertised speed. */
+    CHECK(90000000UL / (((registers.FMT0 >> 8U) & 0xFFU) + 1U) <= 16000000UL);
+    CHECK(registers.FMT0 == 0x00020508U); /* Mode 3, 8 bits, divide by 6. */
+    CHECK(registers.FMT1 == registers.FMT0 && registers.FMT2 == registers.FMT0 &&
+          registers.FMT3 == registers.FMT0);
     CHECK(TK8710_TMS570_SPI_MODE == 3U);
-    CHECK(TK8710_TMS570_SPI_SPEED_HZ == 18000000UL);
+    CHECK(TK8710_TMS570_SPI_SPEED_HZ == 15000000UL);
     for (i = 0U; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
         reset_transfer();
         CHECK(transfer_ping_pong(tx, rx, sizes[i]) == 0U);
@@ -96,6 +100,6 @@ int main(void)
     force_timeout = 1;
     CHECK(transfer_ping_pong(tx, rx, 8U) == TK8710_MIBSPI3_STATUS_TIMEOUT);
     CHECK(registers.PC4 == (1U << PIN_CS1));
-    puts("SPI3_CS PASS: CS1 selection, bank boundaries, large GetInfo, timeout release, unchanged FMT");
+    puts("SPI3_CS PASS: CS1 selection, bank boundaries, large GetInfo, timeout release, Mode 3 at 15 MHz");
     return 0;
 }

@@ -26,6 +26,9 @@
 #include "spi_flash.h"
 #include "system.h"
 #include "tk8710_sat_payload_app.h"
+#if defined(TK8710_REGISTER_RW_TEST)
+#include "tk8710_register_test.h"
+#endif
 
 #define SAT_MAIN_STAGE_PORT_FAIL 1U
 #define SAT_MAIN_STAGE_SDRAM_FAIL 2U
@@ -122,7 +125,11 @@ int main(void)
     AppFaults_Init();
     ExternalWatchdog_Init();
 
+#if defined(TK8710_REGISTER_RW_TEST)
+    SatMainLog("\r\nTK8710 TMS570 register test firmware\r\n");
+#else
     SatMainLog("\r\nTK8710 TMS570 satellite payload start\r\n");
+#endif
     SatMainLog(DATA_TRANSFER_ROOT_IO);
     SatMainLog("APP version=");
     SatMainLogU32(FPGA_PROTOCOL_VERSION_MAJOR);
@@ -143,6 +150,9 @@ int main(void)
         SatMainLog("Startup RAM ECC injection skipped: Boot has no Data Abort handler; ECC protection remains enabled\r\n");
     }
 
+#if defined(TK8710_REGISTER_RW_TEST)
+    TK8710RegisterTest_Run();
+#endif
 #if !defined(FPGA_PROTOCOL_SELF_TEST)
     if (TK8710Tms570SdramSelfTest(TK8710_TMS570_SDRAM_TEST_BASE,
                                   TK8710_TMS570_SDRAM_TEST_SIZE) != 0)

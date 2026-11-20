@@ -14,7 +14,9 @@ try {
         @{Name='protocol_selftest'; Source=@('tests/protocol_v08_test.c')+$deps; Extra=@('-DFPGA_PROTOCOL_SELF_TEST')},
         @{Name='data_master'; Source=@('tests/data_transfer_v08_test.c','source/data_transfer.c','source/spi_flash.c'); Extra=@()},
         @{Name='data_slave'; Source=@('tests/data_transfer_v08_test.c','source/data_transfer.c','source/spi_flash.c'); Extra=@('-DDATA_TRANSFER_SPI2_SLAVE_TEST')},
-        @{Name='spi3_cs'; Source=@('tests/spi3_cs_test.c'); Extra=@('-flto','-DTK8710_TMS570_PAYLOAD_ONLY','-Irk3506_8710/inc/driver','-Irk3506_8710/port')}
+        @{Name='spi3_cs'; Source=@('tests/spi3_cs_test.c'); Extra=@('-flto','-DTK8710_TMS570_PAYLOAD_ONLY','-Irk3506_8710/inc/driver','-Irk3506_8710/port')},
+        @{Name='register_rw'; Source=@('tests/register_rw_test.c'); Extra=@('-flto','-DTK8710_REGISTER_RW_TEST','-Irk3506_8710/inc/driver','-Irk3506_8710/port')},
+        @{Name='acm_watchdog'; Source=@('tests/acm_watchdog_test.c'); Extra=@('-flto','-Irk3506_8710/inc/driver','-Irk3506_8710/port')}
     )
     foreach ($case in $cases) {
         $exe = 'tmp/v08/' + $case.Name + '.exe'

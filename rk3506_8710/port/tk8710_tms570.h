@@ -17,8 +17,12 @@ extern "C" {
 #define TK8710_TMS570_SPI_BITS         8U
 /* TI POLARITY=1 / PHASE=0 is standard CPOL=1 / CPHA=1 (mode 3). */
 #define TK8710_TMS570_SPI_MODE         3U
-#define TK8710_TMS570_SPI_PRESCALE     4U
+/* 90 MHz / (5 + 1) = 15 MHz: fastest integer divider below TK8710's 16 MHz limit. */
+#define TK8710_TMS570_SPI_PRESCALE     5U
 #define TK8710_TMS570_SPI_SPEED_HZ     (90000000UL / (TK8710_TMS570_SPI_PRESCALE + 1U))
+#if TK8710_TMS570_SPI_SPEED_HZ > 16000000UL
+#error TK8710 SPI clock must not exceed 16 MHz
+#endif
 #define TK8710_TMS570_SPI_CS_INDEX     1U /* MibSPI3 nCS1, ball V5. */
 #define TK8710_TMS570_SPI_BANK_SIZE    64U
 #define TK8710_TMS570_SPI_GROUP_WORDS  (TK8710_TMS570_SPI_BANK_SIZE * 2U)

@@ -15,6 +15,8 @@ param(
 
     [switch]$DataTransferSpi2SlaveTest,
 
+    [switch]$RegisterRwTest,
+
     [ValidatePattern('^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$')]
     [string]$RollbackVersion
 )
@@ -44,6 +46,17 @@ function Find-InPath {
 
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $buildDir = Join-Path $projectRoot $Configuration
+if ($RegisterRwTest) {
+    if ($FpgaSelfTest -or $DataTransferSpi2SlaveTest -or $RollbackVersion) {
+        throw '-RegisterRwTest cannot be combined with other test or rollback switches.'
+    }
+    $buildDir = Join-Path $projectRoot "Diagnostics/RegisterRwTest/$Configuration"
+    if (-not $Clean) {
+        $python = Find-InPath 'python.exe'
+        if (-not $python) { $python = Find-InPath 'python' }
+        if (-not $python) { throw 'Python 3 is required to export diagnostic HEX/BIN.' }
+    }
+}
 if ($RollbackVersion) {
     $versionParts = @($RollbackVersion.Split('.') | ForEach-Object { [int]$_ })
     if (@($versionParts | Where-Object { $_ -gt 255 }).Count -gt 0) {
@@ -147,6 +160,9 @@ foreach ($file in $generatedMakefiles) {
 
 Write-Host "Project: $projectRoot"
 Write-Host "Configuration: $Configuration"
+if ($RegisterRwTest) {
+    Write-Host "Register read/write diagnostic (SPI3 CS1); output: $buildDir"
+}
 if ($RollbackVersion) {
     Write-Host "Rollback version: $RollbackVersion; output: $buildDir"
 }
@@ -160,7 +176,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "armcl revision check failed with exit code $LASTEXITCODE."
 }
 
-if ((-not $RollbackVersion) -and (Test-Path -LiteralPath $makefile)) {
+if ((-not $RollbackVersion) -and (-not $RegisterRwTest) -and (Test-Path -LiteralPath $makefile)) {
     if ($FpgaSelfTest -or $DataTransferSpi2SlaveTest) {
         throw "-FpgaSelfTest and -DataTransferSpi2SlaveTest are supported by the direct armcl build fallback only. Remove generated makefiles or rebuild from CCS with matching defines."
     }
@@ -321,6 +337,11 @@ if ($FpgaSelfTest) {
 if ($DataTransferSpi2SlaveTest) {
     $commonArgs += '--define=DATA_TRANSFER_SPI2_SLAVE_TEST'
 }
+if ($RegisterRwTest) {
+    $projectName = 'tms570_register_rw_test'
+    $commonArgs += '--define=TK8710_REGISTER_RW_TEST'
+    $sourceFiles += 'source/tk8710_register_test.c'
+}
 $objects = @()
 foreach ($relativeSource in $sourceFiles) {
     $sourcePath = Join-Path $projectRoot $relativeSource
@@ -379,6 +400,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Finished building target: $outFile"
+
+if ($RegisterRwTest) {
+    & $python -B (Join-Path $PSScriptRoot 'export-app-image.py') $outFile
+    if ($LASTEXITCODE -ne 0) {
+        throw "Diagnostic image export failed with exit code $LASTEXITCODE."
+    }
+}
 
 if ($RollbackVersion) {
     $exportArgs = @(
