@@ -659,12 +659,12 @@ int TK8710Init(const ChipConfig* initConfig)
     ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, MAC_BASE + offsetof(struct mac, init_17), 0);
     if (ret != TK8710_OK) return ret;
     
-    /* 初始化默认日志系统（如果尚未初始化） */
+    /* All TMS570 startup, mode changes and runtime rebuilds enter here.
+     * Skip automatic gain adjustment and ACM calibration on this platform. */
 #if defined(PLATFORM_TMS570)
-    defaultLogConfig.level = TK8710_LOG_INFO;
+    TK8710_LOG_CORE_WARN("Automatic ACM gain/calibration skipped during initialization");
 #else
     defaultLogConfig.level = TK8710_LOG_INFO;
-#endif
     TK8710LogInit(&defaultLogConfig);
     AcmCalibParams calibParams;
     calibParams.calibCount = 20;
@@ -715,6 +715,7 @@ int TK8710Init(const ChipConfig* initConfig)
         TK8710_LOG_CORE_INFO("ACM calibration finally failed after %d retries\n", maxRetryCount);
         return TK8710_ERR;
     }
+#endif
     /* 初始化默认日志系统（如果尚未初始化） */
     defaultLogConfig.level = TK8710_LOG_WARN;
     TK8710LogInit(&defaultLogConfig);

@@ -17,7 +17,7 @@ static int reset_fail, setup_fail;
 static unsigned reset_calls, setup_calls, gpio_pulses, delay_ms;
 static char last_result[96];
 enum { NONE, GLOBAL_WRITE, GLOBAL_READ, GLOBAL_MISMATCH,
-       RF_WRITE, RF_READ, RF_MISMATCH, RF_TYPE_READ };
+       RF_WRITE, RF_READ, RF_MISMATCH, RF_TYPE_READ, GLOBAL_HIGH_MISMATCH };
 
 int TK8710WriteReg(uint8_t type, uint16_t addr, uint32_t value)
 {
@@ -35,6 +35,8 @@ int TK8710ReadReg(uint8_t type, uint16_t addr, uint32_t *value)
         addr == MAC_BASE + offsetof(struct mac, init_11))) return TK8710_ERR;
     *value = global_regs[addr / 4U];
     if (fault == GLOBAL_MISMATCH) *value ^= 1U;
+    if (fault == GLOBAL_HIGH_MISMATCH && addr == 0xC020U &&
+        *value == 0x12345678U) *value = 0x1B3E7678U;
     return TK8710_OK;
 }
 
@@ -149,8 +151,16 @@ int main(void)
     reset_model();
     CHECK(TK8710RegisterTest_Execute() == TK8710_OK);
     CHECK(g_tk8710RegisterTestResult == TK8710_OK && strstr(last_result, "PASS"));
-    CHECK(reset_calls == 2U && setup_calls == 1U && gpio_pulses == 2U && delay_ms == 50U);
-    CHECK(global_writes == 1400U && rf_writes == 600U);
+    CHECK(reset_calls == 2U && setup_calls == 1U && gpio_pulses == 2U && delay_ms == 1510U);
+    CHECK(global_writes == 1546U && rf_writes == 600U);
+    /* The previous 0..99 suite misses the observed upper-bit corruption. */
+    reset_model();
+    fault = GLOBAL_HIGH_MISMATCH;
+    CHECK(TK8710DebugCtrl(TK8710_DBG_TYPE_REG_RW, TK8710_DBG_OPT_SET, NULL, NULL) == TK8710_OK);
+    reset_model();
+    fault = GLOBAL_HIGH_MISMATCH;
+    CHECK(TK8710RegisterTest_Execute() != TK8710_OK);
+    CHECK(g_tk8710RegisterTestResult != TK8710_OK && strstr(last_result, "FAIL"));
     for (error = 0; error < 7; error++) {
         reset_model();
         switch (error) {
@@ -169,5 +179,6 @@ int main(void)
     }
     puts("REGISTER_RW PASS: 1400 baseband pairs, 4800 RF reads, all RF types, errors propagate, watchdog serviced");
     puts("REGISTER_BOOT PASS: reset, version gate, RF setup, final reset, failure summaries");
+    puts("MAC32 PASS: full-width and walking patterns; 0x12345678 -> 0x1B3E7678 fault cannot pass diagnostic");
     return 0;
 }

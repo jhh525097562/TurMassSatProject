@@ -33,6 +33,64 @@ static void RegisterTestDelay(uint32_t ms)
     }
 }
 
+static unsigned RegisterTestMac32Pattern(uint16_t address, uint32_t expected)
+{
+    uint32_t immediate = 0U;
+    uint32_t delayed = 0U;
+    unsigned failed;
+    int writeRet;
+    int immediateRet;
+    int delayedRet;
+
+    ExternalWatchdog_Process(TK8710GetTickMs());
+    writeRet = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, address, expected);
+    immediateRet = TK8710ReadReg(TK8710_REG_TYPE_GLOBAL, address, &immediate);
+    RegisterTestDelay(10U);
+    delayedRet = TK8710ReadReg(TK8710_REG_TYPE_GLOBAL, address, &delayed);
+    failed = (writeRet != TK8710_OK || immediateRet != TK8710_OK ||
+              delayedRet != TK8710_OK || immediate != expected || delayed != expected);
+    TK8710_LOG_CORE_INFO(
+        "MAC32 %s addr=0x%04X expected=0x%08lX immediate=0x%08lX delayed=0x%08lX ret=%d/%d/%d",
+        failed ? "FAIL" : "PASS", (unsigned)address, (unsigned long)expected,
+        (unsigned long)immediate, (unsigned long)delayed,
+        writeRet, immediateRet, delayedRet);
+    ExternalWatchdog_Process(TK8710GetTickMs());
+    return failed;
+}
+
+static int RegisterTestMac32(void)
+{
+    static const uint16_t addresses[] = {0xC020U, 0xC024U};
+    static const uint32_t patterns[] = {
+        0x00000000U, 0x00000063U, 0x12345678U, 0x87654321U,
+        0xF6097E0FU, 0x2C348939U, 0x55555555U, 0xAAAAAAAAU,
+        0xFFFFFFFFU
+    };
+    unsigned addressIndex;
+    unsigned patternIndex;
+    unsigned bit;
+    unsigned errors = 0U;
+
+    TK8710_LOG_CORE_INFO("MAC32 START: C020/C024, full-width patterns, walking 1/0, immediate and 10ms reads");
+    for (addressIndex = 0U; addressIndex < sizeof(addresses) / sizeof(addresses[0]); addressIndex++) {
+        uint32_t initial = 0U;
+        int ret = TK8710ReadReg(TK8710_REG_TYPE_GLOBAL, addresses[addressIndex], &initial);
+        TK8710_LOG_CORE_INFO("MAC32 INITIAL addr=0x%04X value=0x%08lX ret=%d",
+            (unsigned)addresses[addressIndex], (unsigned long)initial, ret);
+        if (ret != TK8710_OK) errors++;
+        for (patternIndex = 0U; patternIndex < sizeof(patterns) / sizeof(patterns[0]); patternIndex++) {
+            errors += RegisterTestMac32Pattern(addresses[addressIndex], patterns[patternIndex]);
+        }
+        for (bit = 0U; bit < 32U; bit++) {
+            uint32_t pattern = (uint32_t)1U << bit;
+            errors += RegisterTestMac32Pattern(addresses[addressIndex], pattern);
+            errors += RegisterTestMac32Pattern(addresses[addressIndex], ~pattern);
+        }
+    }
+    TK8710_LOG_CORE_INFO("MAC32 RESULT %s errors=%u", errors == 0U ? "PASS" : "FAIL", errors);
+    return errors == 0U ? TK8710_OK : TK8710_ERR;
+}
+
 int TK8710RegisterTest_Execute(void)
 {
     uint32_t version = 0U;
@@ -67,6 +125,9 @@ int TK8710RegisterTest_Execute(void)
     ret = TK8710RfConfig(&g_regTestRfConfig);
     ExternalWatchdog_Process(TK8710GetTickMs());
     TK8710_LOG_CORE_INFO("REGTEST RF setup %s ret=%d", ret == TK8710_OK ? "PASS" : "FAIL", ret);
+    if (ret == TK8710_OK) {
+        ret = RegisterTestMac32();
+    }
     if (ret == TK8710_OK) {
         ret = TK8710DebugCtrl(TK8710_DBG_TYPE_REG_RW, TK8710_DBG_OPT_SET, NULL, NULL);
     }

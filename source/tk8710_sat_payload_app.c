@@ -93,12 +93,12 @@ static ChiprfConfig g_satRfConfig = {
     .rftype = TK8710_RF_TYPE_1255_1M,
     .Freq = 503100000UL,
     .rxgain = 0x7EU,
-    .txgain = 0x2AU,
+    .txgain = 0x2EU,
     .txadc = {
-        {0x0400, 0x0350}, {0x0400, 0x0450},
-        {0x0250, 0x0230}, {0x0400, 0x0290},
-        {0x0390, 0x0500}, {0x0390, 0x0400},
-        {0x0300, 0x0350}, {0x0490, 0x04A0}
+        {0, 0}, {0, 0},
+        {0, 0}, {0, 0},
+        {0, 0}, {0, 0},
+        {0, 0}, {0, 0}
     }
 };
 
@@ -685,7 +685,7 @@ static SatPayloadResult SatPayloadStartSensitivity(const SatPayloadWorkParams* p
     static const uint32_t s3[] = {135072U, 69536U, 36768U, 20384U,
                                   12192U, 8096U, 6048U};
     /* Mode changes are serialized by the main loop. Keep these off the 4 KiB
-     * task stack: Driver init also nests ACM calibration and formatted logs. */
+     * task stack: Driver init also nests RF configuration and formatted logs. */
     static slotCfg_t cfg;
     static ChipConfig chip;
     static TK8710DriverCallbacks callbacks;
@@ -710,7 +710,7 @@ static SatPayloadResult SatPayloadStartSensitivity(const SatPayloadWorkParams* p
     g_satPayload.halActive = 1U;
     g_satRfConfig.Freq = params->centerFreqHz;
     g_satRfConfig.rxgain = 0x7EU;
-    g_satRfConfig.txgain = 0x2AU;
+    g_satRfConfig.txgain = 0x2EU;
     chip.ant_en = 0xFFU;
     chip.rf_sel = 0xFFU;
     chip.tx_bcn_en = 1U;
