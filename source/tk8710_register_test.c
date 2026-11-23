@@ -1,7 +1,7 @@
-#if defined(TK8710_REGISTER_RW_TEST)
-#if !defined(PLATFORM_TMS570) || defined(FPGA_PROTOCOL_SELF_TEST) || defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+#if defined(TK8710_REGISTER_RW_TEST) && (!defined(PLATFORM_TMS570) || defined(FPGA_PROTOCOL_SELF_TEST) || defined(DATA_TRANSFER_SPI2_SLAVE_TEST))
 #error Register diagnostic requires TMS570 with real TK8710 hardware
 #endif
+#if defined(PLATFORM_TMS570) && !defined(FPGA_PROTOCOL_SELF_TEST)
 
 #include "tk8710_register_test.h"
 #include "external_watchdog.h"
@@ -143,10 +143,12 @@ done:
     return ret;
 }
 
+#if defined(TK8710_REGISTER_RW_TEST)
 void TK8710RegisterTest_Run(void)
 {
     (void)TK8710RegisterTest_Execute();
     TK8710_LOG_CORE_INFO("REGTEST DONE; halted with watchdog service. Power cycle to repeat.");
     for (;;) RegisterTestDelay(10U);
 }
+#endif
 #endif

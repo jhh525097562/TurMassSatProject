@@ -1119,8 +1119,8 @@ static void DataTransferConfigSpi2Master(void)
     spiREG2->GCR1 = (spiREG2->GCR1 & 0xFFFFFFFCU) | 0x3U;
     spiREG2->INT0 = 0U;
     spiREG2->DELAY = 0U;
-    /* TI phase 0, polarity 0: standard SPI mode 1, VCLK / 90, MSB first. */
-    spiREG2->FMT0 = ((uint32_t)89U << 8U) | 8U;
+    /* TI phase 0, polarity 0: standard SPI mode 1, VCLK / 80, MSB first. */
+    spiREG2->FMT0 = ((uint32_t)79U << 8U) | 8U;
     spiREG2->FMT1 = spiREG2->FMT0;
     spiREG2->FMT2 = spiREG2->FMT0;
     spiREG2->FMT3 = spiREG2->FMT0;

@@ -45,6 +45,7 @@
 
 #include "sci.h"
 #include "sys_vim.h"
+#include "system.h"
 #include "math.h"
 
 /* USER CODE BEGIN (1) */
@@ -96,7 +97,7 @@ void sciInit(void)
                   | (uint32)((uint32)1U << 1U);  /* asynchronous timing mode */
 
     /** - set baudrate */
-    sciREG->BRS = 48U;  /* baudrate */
+    sciREG->BRS = SCI_BRS_CONFIGVALUE;  /* baudrate */
 
     /** - transmission length */
     sciREG->FORMAT = 8U - 1U;  /* length */
@@ -192,7 +193,7 @@ void sciSetFunctional(sciBASE_t *sci, uint32 port)
 /* Requirements : HL_SR232 */
 void sciSetBaudrate(sciBASE_t *sci, uint32 baud)
 {
-    float64 vclk = 90.000 * 1000000.0;
+    float64 vclk = (float64)VCLK1_FREQ * 1000000.0;
     uint32 f = ((sci->GCR1 & 2U) == 2U) ? 16U : 1U;
 	uint32 temp;
 	float64 temp2;

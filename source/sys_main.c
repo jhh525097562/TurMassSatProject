@@ -26,8 +26,10 @@
 #include "spi_flash.h"
 #include "system.h"
 #include "tk8710_sat_payload_app.h"
-#if defined(TK8710_REGISTER_RW_TEST)
+#if !defined(FPGA_PROTOCOL_SELF_TEST)
 #include "tk8710_register_test.h"
+#include "driver/tk8710_log.h"
+#include "reg_mibspi.h"
 #endif
 
 #define SAT_MAIN_STAGE_PORT_FAIL 1U
@@ -535,6 +537,9 @@ static void SatMainPrintHelp(void)
     SatMainLog("  AT+ACM\r\n");
     SatMainLog("  AT+RREG=<addr>\r\n");
     SatMainLog("  AT+WREG=<addr>,<value>\r\n");
+#if !defined(FPGA_PROTOCOL_SELF_TEST)
+    SatMainLog("  AT+REGTEST (run TK8710 diagnostics after AT+STOP)\r\n");
+#endif
     SatMainLog("  AT+RRF=<rfmask>,<addr>\r\n");
     SatMainLog("  AT+WRF=<rfmask>,<addr>,<value>\r\n");
     SatMainLog("  AT+SETTXDC=<antenna>,<i16>,<q16>\r\n");
@@ -1929,6 +1934,31 @@ static int SatMainHandleCommand(char *line)
         SatMainPrintResult(result);
         return (result >= SAT_PAYLOAD_OK) ? 0 : -1;
     }
+#if !defined(FPGA_PROTOCOL_SELF_TEST)
+    if (strcmp(line, "AT+REGTEST") == 0)
+    {
+        TK8710LogLevel previousLevel;
+        uint32 previousMask;
+        int testResult;
+
+        if (SatPayloadApp_GetState() != SAT_PAYLOAD_STATE_CONTROL_READY)
+        {
+            SatMainLog("ERROR run AT+STOP before AT+REGTEST\r\n");
+            return -1;
+        }
+
+        previousLevel = TK8710LogGetLevel();
+        previousMask = TK8710LogGetModuleMask();
+        SatMainLog("SPI3 FMT0=");
+        SatMainLogHex32(mibspiREG3->FMT0);
+        SatMainLog("\r\n");
+        testResult = TK8710RegisterTest_Execute();
+        TK8710LogSetLevel(previousLevel);
+        TK8710LogSetModuleMask(previousMask);
+        SatMainPrintResult(testResult == TK8710_OK ? SAT_PAYLOAD_OK : SAT_PAYLOAD_ERR_DRIVER);
+        return testResult == TK8710_OK ? 0 : -1;
+    }
+#endif
     if (strncmp(line, "AT+RREG=", 8) == 0)
     {
         return SatMainHandleRegisterCommand(line + 8,

@@ -48,12 +48,12 @@
 /* USER CODE BEGIN (1) */
 /* TMS570LS31 HDK uses an 8 MB, 16-bit SDR SDRAM on EMIF CS0.
  * These values follow the TRM 64 Mbit x16 SDRAM example, with refresh
- * refresh values recomputed for VCLK3/EMIF_CLK at 90 MHz.
+ * refresh values recomputed for VCLK3/EMIF_CLK at 80 MHz.
  */
 #define EMIF_SDRAM_SDTIMR_VALUE      0x31114610U
 #define EMIF_SDRAM_SDSRETR_VALUE     0x00000006U
-#define EMIF_SDRAM_INIT_SDRCR_VALUE  0x00004650U
-#define EMIF_SDRAM_RUN_SDRCR_VALUE   0x0000057EU
+#define EMIF_SDRAM_INIT_SDRCR_VALUE  0x00003E80U
+#define EMIF_SDRAM_RUN_SDRCR_VALUE   0x000004E2U
 #define EMIF_SDRAM_SDCR_VALUE        0x00004720U
 /* USER CODE END */
 

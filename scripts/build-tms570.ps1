@@ -214,6 +214,7 @@ if (Test-Path -LiteralPath $projectFile) {
 }
 
 $sourceFiles = @(
+    'source/tk8710_register_test.c',
     'rk3506_8710/port/tk8710_tms570.c',
     'rk3506_8710/src/driver/tk8710_config.c',
     'rk3506_8710/src/driver/tk8710_core.c',
@@ -340,7 +341,6 @@ if ($DataTransferSpi2SlaveTest) {
 if ($RegisterRwTest) {
     $projectName = 'tms570_register_rw_test'
     $commonArgs += '--define=TK8710_REGISTER_RW_TEST'
-    $sourceFiles += 'source/tk8710_register_test.c'
 }
 $objects = @()
 foreach ($relativeSource in $sourceFiles) {

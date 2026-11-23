@@ -76,7 +76,7 @@
 #define TK8710_TMS570_RTI_TICKS_PER_US 10U
 #endif
 
-#define TK8710_TMS570_SCILIN_VCLK_HZ 90000000UL
+#define TK8710_TMS570_SCILIN_VCLK_HZ 80000000UL
 #define TK8710_TMS570_SCILIN_BRS \
     (((TK8710_TMS570_SCILIN_VCLK_HZ + (TK8710_TMS570_UART_BAUD * 8UL)) / \
       (TK8710_TMS570_UART_BAUD * 16UL)) - 1UL)
@@ -87,8 +87,8 @@
      ((uint32)0U << 22U) | \
      ((uint32)0U << 21U) | \
      ((uint32)0U << 20U) | \
-     ((uint32)1U << 17U) | \
-     ((uint32)0U << 16U) | \
+     ((uint32)0U << 17U) | \
+     ((uint32)1U << 16U) | \
      ((uint32)TK8710_TMS570_SPI_PRESCALE << 8U) | \
      ((uint32)TK8710_TMS570_SPI_BITS << 0U))
 

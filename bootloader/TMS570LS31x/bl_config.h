@@ -75,8 +75,8 @@
 
 #define   TMS570LS31
 
-/* 180MHz is used in this example. If you like to use different speed, please change the PLL configuration in HALCoGen*/
-#define SYS_CLK_FREQ            180            //MHz
+/* 160MHz is used in this example. If you like to use different speed, please change the PLL configuration in HALCoGen*/
+#define SYS_CLK_FREQ            160            //MHz
 
 //*****************************************************************************
 // Selects the UART as the port for communicating with the boot loader.

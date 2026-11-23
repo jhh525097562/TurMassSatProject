@@ -15,11 +15,11 @@ extern "C" {
 #endif
 
 #define TK8710_TMS570_SPI_BITS         8U
-/* TI POLARITY=1 / PHASE=0 is standard CPOL=1 / CPHA=1 (mode 3). */
-#define TK8710_TMS570_SPI_MODE         3U
-/* 90 MHz / (119 + 1) = 750 kHz for production and register-test firmware. */
-#define TK8710_TMS570_SPI_PRESCALE     119U
-#define TK8710_TMS570_SPI_SPEED_HZ     (90000000UL / (TK8710_TMS570_SPI_PRESCALE + 1U))
+/* TI POLARITY=0 / PHASE=1 is standard CPOL=0 / CPHA=0 (mode 0). */
+#define TK8710_TMS570_SPI_MODE         0U
+/* 80 MHz / (4 + 1) = 16 MHz. */
+#define TK8710_TMS570_SPI_PRESCALE     4U
+#define TK8710_TMS570_SPI_SPEED_HZ     (80000000UL / (TK8710_TMS570_SPI_PRESCALE + 1U))
 #if TK8710_TMS570_SPI_SPEED_HZ > 16000000UL
 #error TK8710 SPI clock must not exceed 16 MHz
 #endif

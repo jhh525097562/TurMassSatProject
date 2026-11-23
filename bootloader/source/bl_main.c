@@ -159,7 +159,7 @@ static void ConfigureDebugUart(void)
                     | (uint32)((uint32)1U << 5U)
                     | (uint32)((uint32)(1U - 1U) << 4U)
                     | (uint32)((uint32)1U << 1U);
-    scilinREG->BRS = 48U;
+    scilinREG->BRS = SCI_BRS_CONFIGVALUE;
     scilinREG->FORMAT = 8U - 1U;
     scilinREG->PIO0 = (uint32)((uint32)1U << 2U)
                     | (uint32)((uint32)1U << 1U);
@@ -193,7 +193,7 @@ void main(void)
     uint32_t fnRetValue = 0;
     uint8_t bootFlag;
 
-    /* SCILIN is the board debug UART: 90 MHz VCLK, 115200 baud, 8N1. */
+    /* SCILIN is the board debug UART: 80 MHz VCLK, 115200 baud, 8N1. */
     ConfigureDebugUart();
 
     /* Copy the flash APIs to SRAM*/

@@ -45,6 +45,7 @@
 
 #include "i2c.h"
 #include "sys_vim.h"
+#include "system.h"
 
 /* USER CODE BEGIN (1) */
 /* USER CODE END */
@@ -112,8 +113,8 @@ void i2cInit(void)
     i2cREG1->PSC = 9U;
 
     /** - set clock rate */
-    i2cREG1->CKH = 40U;
-    i2cREG1->CKL = 40U;
+    i2cREG1->CKH = I2C_CLKH_CONFIGVALUE;
+    i2cREG1->CKL = I2C_CLKL_CONFIGVALUE;
 
     /** - set i2c pins functional mode */
     i2cREG1->PFNC = (0U);
@@ -202,7 +203,7 @@ void i2cSetBaudrate(i2cBASE_t *i2c, uint32 baud)
     uint32 prescale;
     uint32 d;
     uint32 ck;
-    float64 vclk = 90.000F * 1000000.0F;
+    float64 vclk = (float64)VCLK1_FREQ * 1000000.0F;
     float64 divider= 0.0F;
     uint32 temp = 0U;
 
