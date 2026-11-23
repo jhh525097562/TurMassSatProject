@@ -7,6 +7,7 @@
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 #include "mibspi.h"
 #include "spi.h"
+#include "tk8710_tms570.h"
 #endif
 
 #define SPI_FLASH_CMD_WRITE_ENABLE 0x06U
@@ -282,9 +283,13 @@ static int SpiFlash_WaitReady(void)
 
 int SpiFlash_Init(void)
 {
-    mibspiREG5->GCR0 = 0U;
+    /* Keep the nCS1 reset output and nCS2 IRQ input driven across Flash setup. */
     mibspiREG5->GCR0 = 1U;
+    mibspiREG5->GCR1 &= 0xFEFFFFFFU;
     mibspiREG5->MIBSPIE = 0U;
+    mibspiREG5->INT0 = 0U;
+    (void)mibspiREG5->BUF;
+    mibspiREG5->FLG = 0xFFU;
     mibspiREG5->GCR1 = (mibspiREG5->GCR1 & 0xFFFFFFFCU) |
                        ((uint32_t)1U << 1U) | 1U;
     mibspiREG5->DELAY = SPI_FLASH_DELAY_VALUE;
@@ -293,8 +298,9 @@ int SpiFlash_Init(void)
     mibspiREG5->FMT2 = SPI_FLASH_FMT0_VALUE;
     mibspiREG5->FMT3 = SPI_FLASH_FMT0_VALUE;
     mibspiREG5->DEF = CS_NONE;
-    mibspiREG5->PC3 = (uint32_t)1U << 0U;
+    mibspiREG5->PC4 = (uint32_t)1U << 0U;
     mibspiREG5->PC1 = ((uint32_t)1U << 0U) |
+                      ((uint32_t)1U << TK8710_TMS570_RST_GPIO_BIT) |
                       ((uint32_t)1U << 9U) |
                       ((uint32_t)1U << 10U);
     mibspiREG5->PC0 = ((uint32_t)1U << 0U) |

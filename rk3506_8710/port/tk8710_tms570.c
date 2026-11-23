@@ -53,6 +53,8 @@
 #define TK8710_MIBSPI3_SIMO_MASK    ((uint32)1U << PIN_SIMO)
 #define TK8710_MIBSPI3_SOMI_MASK    ((uint32)1U << PIN_SOMI)
 #define TK8710_GIO_HIGH_CHANNEL     9U
+#define TK8710_IRQ_STATUS_POLL_MS   1U
+#define TK8710_IRQ_STATUS_MASK      (0x7FFU & ~(1U << TK8710_IRQ_ACM))
 
 #define TK8710_CAPTURE_ANTENNAS             8U
 #define TK8710_CAPTURE_BANKS                2U
@@ -188,8 +190,12 @@ static TK8710CaptureContext g_captureContext;
 
 static TK8710GpioIrqCallback g_irqCallback = NULL;
 static void* g_irqUser = NULL;
-static gioPORT_t* g_irqPort = gioPORTA;
-static uint32_t g_irqBit = TK8710_TMS570_IRQ_PIN_DEFAULT;
+static gioPORT_t* g_irqPort = mibspiPORT5;
+static uint32_t g_irqBit = TK8710_TMS570_IRQ_GPIO_BIT;
+static uint8_t g_mibspiIrqEnabled;
+static uint8_t g_mibspiIrqLastLevel;
+static TK8710GpioEdge g_mibspiIrqEdge;
+static uint32_t g_mibspiIrqLastPollMs;
 
 static uint32_t gio_interrupt_mask(gioPORT_t* port, uint32_t bit);
 static void configure_mibspi3(void);
@@ -812,9 +818,14 @@ void TK8710PortLogWrite(const char* text, size_t len)
 
 static gioPORT_t* gpio_port_from_pin(int pin, uint32_t* bit)
 {
-    if (pin < 0) {
-        *bit = TK8710_TMS570_IRQ_PIN_DEFAULT;
-        return gioPORTA;
+    if (pin <= TK8710_TMS570_IRQ_PIN_DEFAULT) {
+        *bit = TK8710_TMS570_IRQ_GPIO_BIT;
+        return mibspiPORT5;
+    }
+
+    if (pin == TK8710_TMS570_RST_PIN_DEFAULT) {
+        *bit = TK8710_TMS570_RST_GPIO_BIT;
+        return mibspiPORT5;
     }
 
     if (pin < 8) {
@@ -828,12 +839,12 @@ static gioPORT_t* gpio_port_from_pin(int pin, uint32_t* bit)
 
 static gioPORT_t* irq_port_from_pin(int pin, uint32_t* bit)
 {
-    if (pin <= 0) {
-        *bit = TK8710_TMS570_IRQ_PIN_DEFAULT;
-        return gioPORTA;
+    if (pin <= TK8710_TMS570_IRQ_PIN_DEFAULT) {
+        return gpio_port_from_pin(pin, bit);
     }
 
-    return gpio_port_from_pin(pin, bit);
+    *bit = (uint32_t)((pin < 8) ? pin : (pin - 8));
+    return (pin < 8) ? gioPORTA : gioPORTB;
 }
 
 static uint32_t gio_interrupt_mask(gioPORT_t* port, uint32_t bit)
@@ -1334,8 +1345,14 @@ int TK8710GpioInit(int pin, TK8710GpioEdge edge, TK8710GpioIrqCallback cb, void*
     g_irqCallback = cb;
     g_irqUser = user;
     g_irqPending = 0U;
+    g_mibspiIrqEnabled = 0U;
 
     g_irqPort->DIR &= ~((uint32)1U << g_irqBit);
+    if (g_irqPort == mibspiPORT5) {
+        g_mibspiIrqEdge = edge;
+        return 0;
+    }
+
     mask = gio_interrupt_mask(g_irqPort, g_irqBit);
     gioREG->ENACLR = mask;
     gioREG->FLG = mask;
@@ -1369,6 +1386,13 @@ int TK8710GpioIrqEnable(uint8_t gpioPin, uint8_t enable)
         bit = g_irqBit;
     }
 
+    if (port == mibspiPORT5) {
+        g_mibspiIrqEnabled = (enable != 0U) ? 1U : 0U;
+        g_mibspiIrqLastLevel = (uint8_t)gioGetBit(port, bit);
+        g_mibspiIrqLastPollMs = TK8710GetTickMs();
+        return 0;
+    }
+
     if (enable != 0U) {
         gioEnableNotification(port, bit);
     } else {
@@ -1383,11 +1407,12 @@ void TK8710GpioWrite(int pin, uint8_t level)
     uint32_t bit;
     gioPORT_t* port = gpio_port_from_pin(pin, &bit);
 
-    port->DIR |= ((uint32)1U << bit);
+    if (port == mibspiPORT5 && bit == TK8710_TMS570_IRQ_GPIO_BIT) {
+        return;
+    }
     gioSetBit(port, bit, (level != 0U) ? 1U : 0U);
-    if ((port == gioPORTA) &&
-        (bit == (uint32_t)TK8710_TMS570_RST_PIN_DEFAULT) &&
-        (level == 0U)) {
+    port->DIR |= ((uint32)1U << bit);
+    if (pin == TK8710_TMS570_RST_PIN_DEFAULT && level == 0U) {
         g_resetDriveLowCount++;
     }
 }
@@ -1481,11 +1506,57 @@ void gioNotification(gioPORT_t *port, uint32 bit)
     }
 }
 
+static void poll_mibspi_irq(void)
+{
+    uint8_t level;
+    uint32_t now;
+    uint32_t status;
+    uint32_t mask;
+
+    if (g_mibspiIrqEnabled == 0U || g_irqCallback == NULL) {
+        return;
+    }
+
+    level = (uint8_t)gioGetBit(mibspiPORT5, TK8710_TMS570_IRQ_GPIO_BIT);
+    if (level != g_mibspiIrqLastLevel) {
+        g_mibspiIrqLastLevel = level;
+        if (g_mibspiIrqEdge == TK8710_GPIO_EDGE_BOTH ||
+            (level != 0U && g_mibspiIrqEdge == TK8710_GPIO_EDGE_RISING) ||
+            (level == 0U && g_mibspiIrqEdge == TK8710_GPIO_EDGE_FALLING)) {
+            g_irqCount++;
+            g_irqEdgeCount++;
+            g_irqCallback(g_irqUser);
+            return;
+        }
+    }
+
+    /* W6 cannot trigger GIO IRQ. Recover short assertions from latched status.
+     * Masked sources and ACM (owned by the calibration flow) cannot trigger it. */
+    now = TK8710GetTickMs();
+    if ((uint32_t)(now - g_mibspiIrqLastPollMs) < TK8710_IRQ_STATUS_POLL_MS) {
+        return;
+    }
+    g_mibspiIrqLastPollMs = now;
+    status = TK8710GetIrqStatus() & TK8710_IRQ_STATUS_MASK;
+    if (status != 0U &&
+        TK8710ReadReg(TK8710_REG_TYPE_GLOBAL, MAC_BASE + offsetof(struct mac, irq_ctrl0),
+                      &mask) == TK8710_OK && (status & ~mask) != 0U) {
+        g_irqCount++;
+        g_irqStatusPollCount++;
+        g_irqCallback(g_irqUser);
+    }
+}
+
 void TK8710Tms570PollIrq(void)
 {
     uint32_t pending;
     TK8710GpioIrqCallback callback;
     void* user;
+
+    if (g_irqPort == mibspiPORT5) {
+        poll_mibspi_irq();
+        return;
+    }
 
     TK8710EnterCritical();
     pending = g_irqPending;
@@ -1849,15 +1920,15 @@ void TK8710Tms570GetStats(TK8710Tms570Stats* stats)
     stats->reset_pin_low_count = g_resetPinLowCount;
     stats->port_init_count = g_portInitCount;
     stats->spi_init_count = g_spiInitCount;
-    stats->reset_gio_dout = gioPORTA->DOUT;
-    stats->reset_gio_dir = gioPORTA->DIR;
+    stats->reset_gio_dout = mibspiPORT5->DOUT;
+    stats->reset_gio_dir = mibspiPORT5->DIR;
     stats->gio_din = g_irqPort->DIN;
     stats->gio_flg = gioREG->FLG;
     stats->gio_enaset = gioREG->ENASET;
     stats->vim_reqmask0 = vimREG->REQMASKSET0;
     stats->irq_pin_level = (uint8_t)gioGetBit(g_irqPort, g_irqBit);
     stats->reset_pin_level = (uint8_t)gioGetBit(
-        gioPORTA, TK8710_TMS570_RST_PIN_DEFAULT);
+        mibspiPORT5, TK8710_TMS570_RST_GPIO_BIT);
     stats->irq_callback_configured = (g_irqCallback != NULL) ? 1U : 0U;
     stats->sdram_available = g_sdramAvailable;
 }

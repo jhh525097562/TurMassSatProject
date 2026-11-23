@@ -18,8 +18,7 @@
 #include <string.h>
 #if defined(PLATFORM_TMS570) || defined(TK8710_REGISTER_RW_TEST)
 #include "external_watchdog.h"
-#endif
-#if defined(TK8710_REGISTER_RW_TEST)
+/* Both the AT command and the standalone diagnostic run synchronously. */
 #define REG_TEST_FEED() ExternalWatchdog_Process(TK8710GetTickMs())
 #else
 #define REG_TEST_FEED() ((void)0)

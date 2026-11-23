@@ -3,13 +3,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include "mibspi.h"
+#include "reg_rti.h"
 
 static mibspiBASE_t registers;
 static mibspiRAM_t ram;
+static gioPORT_t mibspi_gpio;
+static rtiBASE_t rti;
 #undef mibspiREG3
 #undef mibspiRAM3
+#undef mibspiPORT5
+#undef rtiREG1
 #define mibspiREG3 (&registers)
 #define mibspiRAM3 (&ram)
+#define mibspiPORT5 (&mibspi_gpio)
+#define rtiREG1 (&rti)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunknown-pragmas"
 #include "../rk3506_8710/port/tk8710_tms570.c"
@@ -20,6 +27,82 @@ static mibspiRAM_t ram;
 
 static unsigned transferred, bank_calls;
 static int force_timeout;
+static uint32 irq_status, irq_mask;
+static unsigned irq_calls;
+
+uint32 _getCPSRValue_(void) { return 0U; }
+void _disable_IRQ_interrupt_(void) {}
+void _enable_interrupt_(void) {}
+
+uint32 gioGetBit(gioPORT_t* port, uint32 bit)
+{
+    return (port->DIN >> bit) & 1U;
+}
+
+void gioSetBit(gioPORT_t* port, uint32 bit, uint32 value)
+{
+    if (value != 0U) port->DSET = 1U << bit;
+    else port->DCLR = 1U << bit;
+}
+
+uint32_t TK8710GetIrqStatus(void) { return irq_status; }
+
+int TK8710ReadReg(uint8_t regType, uint16_t addr, uint32_t* value)
+{
+    CHECK(regType == TK8710_REG_TYPE_GLOBAL);
+    CHECK(addr == MAC_BASE + offsetof(struct mac, irq_ctrl0));
+    *value = irq_mask;
+    return TK8710_OK;
+}
+
+static void count_irq(void* user)
+{
+    CHECK(user == &irq_calls);
+    irq_calls++;
+}
+
+static void test_turmass_pins(void)
+{
+    uint32 bit;
+    CHECK(irq_port_from_pin(0, &bit) == mibspiPORT5 && bit == PIN_CS2);
+    CHECK(gpio_port_from_pin(1, &bit) == mibspiPORT5 && bit == PIN_CS1);
+    CHECK((MIBSPI5_PCDIR_CONFIGVALUE & (1U << PIN_CS2)) == 0U);
+    CHECK((MIBSPI5_PCPSL_CONFIGVALUE & (1U << PIN_CS2)) == 0U);
+    TK8710GpioWrite(1, 0U);
+    CHECK(mibspi_gpio.DCLR == (1U << PIN_CS1));
+    TK8710GpioWrite(1, 1U);
+    CHECK(mibspi_gpio.DSET == (1U << PIN_CS1));
+    CHECK(mibspi_gpio.DIR == (1U << PIN_CS1));
+
+    g_irqCallback = count_irq;
+    g_irqUser = &irq_calls;
+    g_mibspiIrqEdge = TK8710_GPIO_EDGE_RISING;
+    mibspi_gpio.DIN = 1U << PIN_CS2;
+    poll_mibspi_irq();
+    CHECK(irq_calls == 0U);
+    g_mibspiIrqEnabled = 1U;
+    poll_mibspi_irq();
+    poll_mibspi_irq();
+    CHECK(irq_calls == 1U && g_irqEdgeCount == 1U);
+    mibspi_gpio.DIN = 0U;
+    poll_mibspi_irq();
+
+    irq_status = 1U << TK8710_IRQ_MD_DATA;
+    irq_mask = irq_status;
+    rti.CNT[0].FRCx = 10000U;
+    poll_mibspi_irq();
+    rti.CNT[0].FRCx += 10000U;
+    poll_mibspi_irq();
+    CHECK(irq_calls == 1U);
+    irq_mask = 0U;
+    rti.CNT[0].FRCx += 10000U;
+    poll_mibspi_irq();
+    CHECK(irq_calls == 2U && g_irqStatusPollCount == 1U);
+    irq_status = 1U << TK8710_IRQ_ACM;
+    rti.CNT[0].FRCx += 10000U;
+    poll_mibspi_irq();
+    CHECK(irq_calls == 2U);
+}
 
 void mibspiInit(void)
 {
@@ -101,5 +184,7 @@ int main(void)
     CHECK(transfer_ping_pong(tx, rx, 8U) == TK8710_MIBSPI3_STATUS_TIMEOUT);
     CHECK(registers.PC4 == (1U << PIN_CS1));
     puts("SPI3_CS PASS: CS1 selection, bank boundaries, large GetInfo, timeout release, Mode 0 at 16 MHz");
+    test_turmass_pins();
+    puts("TURMASS_GPIO PASS: B6 reset, W6 IRQ, short pulse recovery and masks");
     return 0;
 }
