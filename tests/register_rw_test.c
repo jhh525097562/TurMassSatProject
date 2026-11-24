@@ -3,6 +3,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <setjmp.h>
+#include <stdint.h>
+int TK8710Tms570SetSpiSpeed(uint32_t speed_hz);
+uint32_t TK8710Tms570GetSpiSpeed(void);
 #include "../rk3506_8710/src/driver/tk8710_config.c"
 #include "../source/tk8710_register_test.c"
 
@@ -16,6 +20,11 @@ static int fault;
 static int reset_fail, setup_fail;
 static unsigned reset_calls, setup_calls, gpio_pulses, delay_ms;
 static char last_result[96];
+static void reset_model(void);
+static jmp_buf loop_exit;
+static unsigned loop_round, loop_active, virtual_ms, total_feeds;
+static unsigned result_ms, result_feeds;
+static uint32_t spi_speed = TK8710_TMS570_SPI_SPEED_HZ;
 enum { NONE, GLOBAL_WRITE, GLOBAL_READ, GLOBAL_MISMATCH,
        RF_WRITE, RF_READ, RF_MISMATCH, RF_TYPE_READ, GLOBAL_HIGH_MISMATCH };
 
@@ -60,7 +69,7 @@ int tk8710_rf_read(uint8_t channel, uint16_t addr, uint32_t *value)
     return TK8710_OK;
 }
 
-void ExternalWatchdog_Process(uint32_t now) { (void)now; feeds++; }
+void ExternalWatchdog_Process(uint32_t now) { (void)now; feeds++; total_feeds++; }
 uint32_t TK8710GetTickMs(void) { return feeds; }
 TK8710LogLevel TK8710LogGetLevel(void) { return TK8710_LOG_INFO; }
 uint32_t TK8710LogGetModuleMask(void) { return TK8710_LOG_MODULE_ALL; }
@@ -68,11 +77,43 @@ void TK8710LogOutput(TK8710LogLevel level, TK8710LogModule module,
                     const char *file, int line, const char *func, const char *fmt, ...)
 {
     (void)level; (void)module; (void)file; (void)line; (void)func;
+    if (loop_active && strstr(fmt, "REGTEST START") != NULL) {
+        static const uint32_t expected_speeds[] = {
+            8000000U, 8000000U, 4000000U, 4000000U,
+            2000000U, 1000000U, 1000000U, 1000000U
+        };
+        static const int faults[] = {
+            NONE, GLOBAL_HIGH_MISMATCH, NONE, RF_MISMATCH,
+            GLOBAL_READ, NONE, RF_MISMATCH, NONE
+        };
+        unsigned cs, mode;
+        unsigned long logged_speed;
+        va_list args;
+        if (loop_round == sizeof(expected_speeds) / sizeof(expected_speeds[0])) {
+            longjmp(loop_exit, 1);
+        }
+        va_start(args, fmt);
+        cs = va_arg(args, unsigned);
+        mode = va_arg(args, unsigned);
+        logged_speed = va_arg(args, unsigned long);
+        va_end(args);
+        CHECK(cs == 1U && mode == 0U);
+        CHECK(logged_speed == expected_speeds[loop_round]);
+        CHECK(spi_speed == expected_speeds[loop_round]);
+        if (loop_round != 0U) {
+            CHECK(virtual_ms - result_ms == 10000U);
+            CHECK(total_feeds - result_feeds >= 10000U);
+        }
+        reset_model();
+        fault = faults[loop_round++];
+    }
     if (strstr(fmt, "REGTEST RESULT") != NULL) {
         va_list args;
         va_start(args, fmt);
         vsnprintf(last_result, sizeof(last_result), fmt, args);
         va_end(args);
+        result_ms = virtual_ms;
+        result_feeds = total_feeds;
     }
 }
 
@@ -82,7 +123,18 @@ int TK8710LogConfig(TK8710LogLevel level, uint32_t mask, uint8_t files)
     return 0;
 }
 
-void TK8710DelayMs(uint32_t ms) { delay_ms += ms; }
+void TK8710DelayMs(uint32_t ms) { delay_ms += ms; virtual_ms += ms; }
+int TK8710Tms570SetSpiSpeed(uint32_t speed_hz)
+{
+    CHECK(speed_hz == 8000000U || speed_hz == 4000000U ||
+          speed_hz == 2000000U || speed_hz == 1000000U);
+    if (loop_active && loop_round != 0U) {
+        CHECK(virtual_ms - result_ms == 10000U);
+    }
+    spi_speed = speed_hz;
+    return 0;
+}
+uint32_t TK8710Tms570GetSpiSpeed(void) { return spi_speed; }
 void TK8710GpioWrite(int pin, uint8_t level)
 {
     CHECK(pin == TK8710_TMS570_RST_PIN_DEFAULT);
@@ -180,5 +232,11 @@ int main(void)
     puts("REGISTER_RW PASS: 1400 baseband pairs, 4800 RF reads, all RF types, errors propagate, watchdog serviced");
     puts("REGISTER_BOOT PASS: reset, version gate, RF setup, final reset, failure summaries");
     puts("MAC32 PASS: full-width and walking patterns; 0x12345678 -> 0x1B3E7678 fault cannot pass diagnostic");
+    loop_active = 1U;
+    loop_round = 0U;
+    if (setjmp(loop_exit) == 0) TK8710RegisterTest_Run();
+    loop_active = 0U;
+    CHECK(loop_round == 8U);
+    puts("REGISTER_SPEED PASS: 8/8/4/4/2/1/1/1 MHz; failures downshift, passes hold, 10-second delay and watchdog");
     return 0;
 }

@@ -297,13 +297,19 @@ $factoryFlashHex = Join-Path $outDir 'tms570_factory_flash.hex'
 Require-File $objcopy
 Require-File $bootOut
 Require-File $appOut
+$python = Get-Command python.exe -ErrorAction SilentlyContinue
+if (-not $python) { $python = Get-Command python -ErrorAction SilentlyContinue }
+if (-not $python) { throw 'Python 3 is required to export the complete APP load image.' }
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
 & $objcopy -O ihex $bootOut $bootHex
 if ($LASTEXITCODE -ne 0) { throw 'armobjcopy failed for bootloader' }
 
-& $objcopy -O ihex $appOut $appHex
-if ($LASTEXITCODE -ne 0) { throw 'armobjcopy failed for app' }
+# Export ELF load segments, including alignment bytes omitted by armobjcopy's
+# section export. This keeps APP-only and combined images byte/CRC identical.
+& $python.Source -B (Join-Path $PSScriptRoot 'export-app-image.py') $appOut
+if ($LASTEXITCODE -ne 0) { throw 'APP load image export failed' }
+Copy-Item -LiteralPath ([System.IO.Path]::ChangeExtension($appOut, '.hex')) -Destination $appHex
 
 $bootSegments = Get-IHexSegments $bootHex
 $appSegments = Get-IHexSegments $appHex

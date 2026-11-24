@@ -24,7 +24,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configurati
 
 现有 build-combined-image.ps1 仍将 Debug 下的正常 APP 同时用作出厂回滚副本，不会自动读取本次独立的 1.0.1 回滚镜像。不能用其 tms570_factory_flash.hex 代替本次独立回滚 HEX。FPGA 负责的正式启动方案按其交付的元数据和镜像装载规则使用 BIN/HEX。
 
-正式固件（已连接 TK8710，SPI1 从机、SPI2 主机、SPI3 主机使用 CS1）：
+正式固件（已连接 TK8710，SPI1 从机、SPI2 主机、SPI3 主机使用 CS1、Mode 0、8 MHz）：
 
 powershell -ExecutionPolicy Bypass -File .\scripts\build-bootloader.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configuration Debug
@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configurati
 
 两种测试固件也按上面的顺序构建合并镜像、烧录。-FpgaSelfTest 跳过 TK8710；-DataTransferSpi2SlaveTest 将 TMS570 SPI2 改为从机，仅供 PC/JTOOL 测试。正式固件不要使用这两个开关。
 
-build-combined-image.ps1 读取 bootloader\Debug 和 Debug 下的编译结果，生成 combined\tms570_boot_app_flash.hex。flash-tms570.ps1 使用 UniFlash 烧录并校验合并镜像，同时指定 FlashEraseSelection=1，避免默认整片擦除影响 Bank7 运行时数据。
+build-combined-image.ps1 读取 bootloader\Debug 和 Debug 下的编译结果，生成 combined\tms570_boot_app_flash.hex。合并需要 Python 3，通过 export-app-image.py 保留 APP 的全部 ELF 加载字节（含对齐填充），使独立 APP 与合并镜像中的 APP 内容、CRC 一致。flash-tms570.ps1 使用 UniFlash 烧录并校验合并镜像，同时指定 FlashEraseSelection=1，避免默认整片擦除影响 Bank7 运行时数据。
 
 若 Debug\makefile 已存在，build-tms570.ps1 会走 CCS 生成的 makefile；两个测试开关只支持没有该 makefile 时的直接 armcl 构建。使用 CCS 构建测试固件时，需在 CCS 中配置对应的编译宏。
 
@@ -67,3 +67,11 @@ python -B .\scripts\export-app-image.py .\Debug\tms570ls3137_halcogen_base_570RA
 powershell -ExecutionPolicy Bypass -File .\scripts\build-tms570.ps1 -Configuration Debug -RegisterRwTest
 
 输出 Diagnostics\RegisterRwTest\Debug\tms570_register_rw_test.out/.hex/.bin/.json/.map，自动导出并校验 HEX/BIN，不覆盖正常 APP。此模式需要连接 8710，SPI3 使用 CS1，不能叠加 -FpgaSelfTest、-DataTransferSpi2SlaveTest 或 -RollbackVersion。测试流程、串口结果和烧录注意事项见《TK8710寄存器读写测试固件说明.md》。正常 APP 编译不带 -RegisterRwTest。
+
+2026-11-24，正式 APP v1.0.2 的 SPI3 改为固定 8 MHz：
+
+PRESCALE=9，80 MHz / (9 + 1) = 8 MHz，FMT0～FMT3=0x00010908，CS1、标准 Mode 0。使用上面的普通 APP 编译命令，启用真实 TK8710，SPI1 从机、SPI2 主机；寄存器测试的自动降速循环仅由 -RegisterRwTest 开关启用。
+
+本次 APP 输出 Debug\tms570ls3137_halcogen_base_570RAM.hex/.bin，长度234552字节，CRC32=0x842DA002，BIN装载地址0x00180000。配套合并文件为 combined\tms570_boot_app_spi3_8mhz_20261124.hex（含Boot、APP与匹配的Sector0长度/CRC）。
+
+合并脚本的APP导出改为保留全部ELF加载内容，修复本次发现的0x001B9304～0x001B9307四字节对齐填充被遗漏、导致独立APP与合并包CRC不同的问题。

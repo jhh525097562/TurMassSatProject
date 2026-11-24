@@ -1284,6 +1284,47 @@ int TK8710Tms570Init(void)
     return 0;
 }
 
+#if defined(TK8710_REGISTER_RW_TEST)
+int TK8710Tms570SetSpiSpeed(uint32_t speed_hz)
+{
+    uint32 prescale;
+    uint32 enabled;
+
+    if ((g_spiInitialized == 0U) ||
+        ((speed_hz != 8000000U) && (speed_hz != 4000000U) &&
+         (speed_hz != 2000000U) && (speed_hz != 1000000U))) {
+        return -1;
+    }
+    prescale = (80000000U / speed_hz) - 1U;
+    /* No transactions are active between diagnostic rounds. Also disarm groups
+     * left enabled by a timed-out transfer before changing the format registers. */
+    mibspiREG3->PC4 = TK8710_MIBSPI3_CS_MASK;
+    mibspiREG3->TGCTRL[TK8710_MIBSPI3_BANK_A_TG] &= 0x7FFFFFFFU;
+    mibspiREG3->TGCTRL[TK8710_MIBSPI3_BANK_B_TG] &= 0x7FFFFFFFU;
+    enabled = mibspiREG3->GCR1 & 0x01000000U;
+    mibspiREG3->GCR1 &= 0xFEFFFFFFU;
+    mibspiREG3->FMT0 = (mibspiREG3->FMT0 & ~0x0000FF00U) | (prescale << 8U);
+    mibspiREG3->FMT1 = (mibspiREG3->FMT1 & ~0x0000FF00U) | (prescale << 8U);
+    mibspiREG3->FMT2 = (mibspiREG3->FMT2 & ~0x0000FF00U) | (prescale << 8U);
+    mibspiREG3->FMT3 = (mibspiREG3->FMT3 & ~0x0000FF00U) | (prescale << 8U);
+    mibspiREG3->TGINTFLG = (1U << (16U + TK8710_MIBSPI3_BANK_A_TG)) |
+                          (1U << (16U + TK8710_MIBSPI3_BANK_B_TG));
+    mibspiREG3->GCR1 |= enabled;
+    if ((((mibspiREG3->FMT0 >> 8U) & 0xFFU) != prescale) ||
+        (((mibspiREG3->FMT1 >> 8U) & 0xFFU) != prescale) ||
+        (((mibspiREG3->FMT2 >> 8U) & 0xFFU) != prescale) ||
+        (((mibspiREG3->FMT3 >> 8U) & 0xFFU) != prescale)) {
+        return -1;
+    }
+    return 0;
+}
+
+uint32_t TK8710Tms570GetSpiSpeed(void)
+{
+    return 80000000U / (((mibspiREG3->FMT0 >> 8U) & 0xFFU) + 1U);
+}
+#endif
+
 int TK8710SpiInit(const SpiConfig* cfg)
 {
     /* This port uses the fixed board configuration above, including software CS1. */

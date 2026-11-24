@@ -17,8 +17,8 @@ extern "C" {
 #define TK8710_TMS570_SPI_BITS         8U
 /* TI POLARITY=0 / PHASE=1 is standard CPOL=0 / CPHA=0 (mode 0). */
 #define TK8710_TMS570_SPI_MODE         0U
-/* 80 MHz / (4 + 1) = 16 MHz. */
-#define TK8710_TMS570_SPI_PRESCALE     4U
+/* 80 MHz / (9 + 1) = 8 MHz. Diagnostics may reduce this between rounds. */
+#define TK8710_TMS570_SPI_PRESCALE     9U
 #define TK8710_TMS570_SPI_SPEED_HZ     (80000000UL / (TK8710_TMS570_SPI_PRESCALE + 1U))
 #if TK8710_TMS570_SPI_SPEED_HZ > 16000000UL
 #error TK8710 SPI clock must not exceed 16 MHz
@@ -86,6 +86,11 @@ typedef struct {
 } TK8710Tms570EmifDiag;
 
 int TK8710Tms570Init(void);
+#if defined(TK8710_REGISTER_RW_TEST)
+/* Diagnostic only: call between completed rounds, with no concurrent SPI users. */
+int TK8710Tms570SetSpiSpeed(uint32_t speed_hz);
+uint32_t TK8710Tms570GetSpiSpeed(void);
+#endif
 void TK8710Tms570PollIrq(void);
 int TK8710Tms570SdramRecoverAtLowClock(void);
 int TK8710Tms570SdramSelfTest(uint32_t base, uint32_t bytes);

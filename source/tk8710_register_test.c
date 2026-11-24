@@ -94,12 +94,16 @@ static int RegisterTestMac32(void)
 int TK8710RegisterTest_Execute(void)
 {
     uint32_t version = 0U;
+    uint32_t speedHz = TK8710_TMS570_SPI_SPEED_HZ;
     int ret;
     int cleanup;
+#if defined(TK8710_REGISTER_RW_TEST)
+    speedHz = TK8710Tms570GetSpiSpeed();
+#endif
     (void)TK8710LogConfig(TK8710_LOG_INFO, TK8710_LOG_MODULE_ALL, 0U);
     TK8710_LOG_CORE_INFO("REGTEST START SPI3 CS%u mode=%u speed=%luHz",
         (unsigned)TK8710_TMS570_SPI_CS_INDEX, (unsigned)TK8710_TMS570_SPI_MODE,
-        (unsigned long)TK8710_TMS570_SPI_SPEED_HZ);
+        (unsigned long)speedHz);
     TK8710_LOG_CORE_INFO("REGTEST basic register/RF init; SDRAM and ACM calibration are not required");
 
     TK8710GpioWrite(TK8710_TMS570_RST_PIN_DEFAULT, 0U);
@@ -146,9 +150,34 @@ done:
 #if defined(TK8710_REGISTER_RW_TEST)
 void TK8710RegisterTest_Run(void)
 {
-    (void)TK8710RegisterTest_Execute();
-    TK8710_LOG_CORE_INFO("REGTEST DONE; halted with watchdog service. Power cycle to repeat.");
-    for (;;) RegisterTestDelay(10U);
+    uint32_t speedHz = TK8710_TMS570_SPI_SPEED_HZ;
+    uint32_t nextSpeedHz;
+    int ret;
+
+    for (;;) {
+        ret = TK8710Tms570SetSpiSpeed(speedHz);
+        if (ret == 0) {
+            ret = TK8710RegisterTest_Execute();
+        } else {
+            g_tk8710RegisterTestResult = TK8710_ERR;
+            TK8710_LOG_CORE_ERROR("REGTEST RESULT FAIL; SPI3 speed setup failed requested=%luHz ret=%d",
+                                 (unsigned long)speedHz, ret);
+        }
+        nextSpeedHz = speedHz;
+        if ((ret != TK8710_OK) && (speedHz > 1000000U)) {
+            nextSpeedHz = speedHz / 2U;
+        }
+        TK8710_LOG_CORE_INFO(
+            "REGTEST DONE result=%s speed=%luHz next=%luHz; waiting 10 seconds with watchdog service.",
+            ret == TK8710_OK ? "PASS" : "FAIL",
+            (unsigned long)speedHz, (unsigned long)nextSpeedHz);
+        RegisterTestDelay(10000U);
+        if (nextSpeedHz != speedHz) {
+            TK8710_LOG_CORE_INFO("REGTEST SPI3 downshift %luHz -> %luHz",
+                                (unsigned long)speedHz, (unsigned long)nextSpeedHz);
+        }
+        speedHz = nextSpeedHz;
+    }
 }
 #endif
 #endif

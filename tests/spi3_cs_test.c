@@ -162,11 +162,47 @@ int main(void)
     CHECK((registers.PC0 & (1U << PIN_CS1)) == 0U);
     /* Decode the programmed divider, not just the advertised speed. */
     CHECK(80000000UL / (((registers.FMT0 >> 8U) & 0xFFU) + 1U) <= 16000000UL);
-    CHECK(registers.FMT0 == 0x00010408U); /* Mode 0, 8 bits, divide by 5. */
+    CHECK(registers.FMT0 == 0x00010908U); /* Mode 0, 8 bits, divide by 10. */
+    CHECK(TK8710_TMS570_SPI_SPEED_HZ == 8000000UL);
     CHECK(registers.FMT1 == registers.FMT0 && registers.FMT2 == registers.FMT0 &&
           registers.FMT3 == registers.FMT0);
     CHECK(TK8710_TMS570_SPI_MODE == 0U);
-    CHECK(TK8710_TMS570_SPI_SPEED_HZ == 16000000UL);
+#if defined(TK8710_REGISTER_RW_TEST)
+    {
+        static const uint32_t speeds[] = {8000000U, 4000000U, 2000000U, 1000000U};
+        static const uint32_t formats[] = {0x10908U, 0x11308U, 0x12708U, 0x14F08U};
+        uint32 saved_gcr1 = registers.GCR1;
+        uint32 saved_pc0 = registers.PC0;
+        uint32 saved_pc1 = registers.PC1;
+        CHECK(TK8710Tms570SetSpiSpeed(8000000U) != 0); /* Uninitialized port. */
+        g_spiInitialized = 1U;
+        for (i = 0U; i < sizeof(speeds) / sizeof(speeds[0]); i++) {
+            registers.TGCTRL[0] |= 0x80000000U;
+            registers.TGCTRL[7] |= 0x80000000U;
+            CHECK(TK8710Tms570SetSpiSpeed(speeds[i]) == 0);
+            CHECK(TK8710Tms570GetSpiSpeed() == speeds[i]);
+            CHECK(registers.FMT0 == formats[i] && registers.FMT1 == formats[i] &&
+                  registers.FMT2 == formats[i] && registers.FMT3 == formats[i]);
+            CHECK(registers.GCR1 == saved_gcr1);
+            CHECK(registers.PC0 == saved_pc0 && registers.PC1 == saved_pc1);
+            CHECK(registers.PC4 == (1U << PIN_CS1));
+            CHECK((registers.TGCTRL[0] & 0x80000000U) == 0U);
+            CHECK((registers.TGCTRL[7] & 0x80000000U) == 0U);
+            reset_transfer();
+            CHECK(transfer_ping_pong(tx, rx, 129U) == 0U);
+            CHECK(transferred == 129U && bank_calls == 3U);
+            for (j = 0U; j < 129U; j++) CHECK(rx[j] == (uint8_t)j);
+            CHECK(registers.FMT0 == formats[i]);
+        }
+        CHECK(TK8710Tms570SetSpiSpeed(0U) != 0);
+        CHECK(TK8710Tms570SetSpiSpeed(500000U) != 0);
+        CHECK(TK8710Tms570SetSpiSpeed(3000000U) != 0);
+        CHECK(TK8710Tms570SetSpiSpeed(16000000U) != 0);
+        CHECK(TK8710Tms570GetSpiSpeed() == 1000000U);
+        CHECK(TK8710Tms570SetSpiSpeed(8000000U) == 0);
+        puts("SPI3_SPEED PASS: real divider fields for 8/4/2/1 MHz, CS1/mode preserved, invalid rates rejected");
+    }
+#endif
     for (i = 0U; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
         reset_transfer();
         CHECK(transfer_ping_pong(tx, rx, sizes[i]) == 0U);
@@ -183,7 +219,8 @@ int main(void)
     force_timeout = 1;
     CHECK(transfer_ping_pong(tx, rx, 8U) == TK8710_MIBSPI3_STATUS_TIMEOUT);
     CHECK(registers.PC4 == (1U << PIN_CS1));
-    puts("SPI3_CS PASS: CS1 selection, bank boundaries, large GetInfo, timeout release, Mode 0 at 16 MHz");
+    printf("SPI3_CS PASS: CS1 selection, bank boundaries, large GetInfo, timeout release, Mode 0 at %lu Hz\n",
+           (unsigned long)TK8710_TMS570_SPI_SPEED_HZ);
     test_turmass_pins();
     puts("TURMASS_GPIO PASS: B6 reset, W6 IRQ, short pulse recovery and masks");
     return 0;
