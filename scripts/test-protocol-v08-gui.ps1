@@ -166,8 +166,8 @@ try {
         $matches=[regex]::Matches($text,'TM: ([0-9A-Fa-f ]+)')
         if(!$matches.Count){throw 'No GUI telemetry'}
         [byte[]]$tm=($matches[$matches.Count-1].Groups[1].Value.Trim() -split ' +') | ForEach-Object {[Convert]::ToByte($_,16)}
-        $sum=0; for($j=2;$j -lt 143;$j++){$sum+=$tm[$j]}
-        if($tm.Length -ne 144 -or $tm[0] -ne 235 -or $tm[1] -ne 144 -or $tm[143] -ne ($sum -band 255)){throw 'Telemetry length/header/checksum'}
+        $sum=0; for($j=2;$j -lt 119;$j++){$sum+=$tm[$j]}
+        if($tm.Length -ne 120 -or $tm[0] -ne 144 -or $tm[1] -ne 235 -or $tm[119] -ne ($sum -band 255)){throw 'Telemetry length/header/checksum'}
         return ,$tm
     }
     function Check([bool]$condition,[string]$message) {if(!$condition){throw $message};$log.WriteLine('PASS '+$message)}
@@ -240,7 +240,7 @@ try {
         foreach($cmd in @(8,12)){Send $cmd @(0xC0,0x20,0x12,0x34,0x56,0x78) 'RC ERR unsupported'}
         Write-Output 'SKIP CMD_0A register write/readback: requires TK8710 and production firmware'
         $after=Tm
-        Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[44] -eq $after[44]) 'retired APP 08/0C preserve config and reset count'
+        Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[110] -eq $after[110]) 'retired APP 08/0C preserve config and reset count'
         for($n=0;$n -le 7;$n++){Send 1 @($n);$tm=Tm;Check ($tm[20] -eq $n) ('mode '+$n)}
         foreach($n in @(8,255)){Send 1 @($n) 'RC ERR range'}
         $tm=Tm;Check ($tm[20] -eq 7) 'invalid modes preserve value'
@@ -258,7 +258,7 @@ try {
         Send 14 @(9,0,0,0,0,0) 'RC ERR range'
         Send 13 @(1,2,3,4)
         $utc=At 'AT+FPGATM';Check ($utc -match 'utcTime=2009-07-15 16:57:4') 'UTC big-endian known value'
-        Check (($tm[18]*256+$tm[19]) -eq 0 -and $tm[57] -eq 0) 'idle sweep/rx telemetry zero without radio'
+        Check (($tm[18]*256+$tm[19]) -eq 0 -and $tm[56] -eq 0) 'idle sweep/rx telemetry zero without radio'
         [void](At 'AT+SETTXDC=0,300,400')
         Send 6 @(254)
         Write-Output 'COMMANDS PASS; final DC antenna1=300,400, rfMask=254; inspect Bank7 for persistence'
@@ -273,17 +273,17 @@ try {
             }
         }
         $after=Tm
-        Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[44] -eq $after[44]) '42 malformed frames preserve work config and reset count'
-        Check (($before[63..70] -join ',') -eq ($after[63..70] -join ',')) 'malformed register commands preserve telemetry cache'
+        Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[110] -eq $after[110]) '42 malformed frames preserve work config and reset count'
+        Check (($before[62..69] -join ',') -eq ($after[62..69] -join ',')) 'malformed register commands preserve telemetry cache'
         foreach($code in @(0,15,255)){Send $code @(1,2,3,4,5,6) 'RC ERR unsupported'}
         Send 10 @(0x12,0x34,0x89,0xAB,0xCD,0xEF) 'RC ERR unsupported'
         Send 11 @(0,0,0x12,0x34) 'RC ERR unsupported'
         $after=Tm
-        Check (($before[63..70] -join ',') -eq ($after[63..70] -join ',')) 'no-radio read/write reports unavailable and preserves register cache'
-        Check (($after[49..52] -join ',') -eq '0,0,0,8') 'unavailable register access sets communication alarm bit3'
+        Check (($before[62..69] -join ',') -eq ($after[62..69] -join ',')) 'no-radio read/write reports unavailable and preserves register cache'
+        Check (($after[115..118] -join ',') -eq '0,0,0,8') 'unavailable register access sets communication alarm bit3'
         $self=At 'AT+SELFTEST';Check ($self -match 'faults=0x00000008') 'communication alarm stays latched'
         Send 7 @() 'RC OK CMD_07';Start-Sleep -Seconds 4;[void](At 'AT')
-        $after=Tm;Check (($after[49..52] -join ',') -eq '0,0,0,0') 'reset clears previous communication alarm'
+        $after=Tm;Check (($after[115..118] -join ',') -eq '0,0,0,0') 'reset clears previous communication alarm'
         foreach($value in @(1,255)){Send 3 @($value);$tm=Tm;Check ($tm[22] -eq $value) ('slot boundary '+$value)}
         foreach($value in @(0,255,4)){Send 4 @($value);$tm=Tm;Check ($tm[23] -eq $value) ('power boundary '+$value)}
         $priorFreq=$tm[24..27];Send 5 @(0,0,0,0) 'RC ERR range';$tm=Tm
@@ -339,7 +339,7 @@ try {
         }
         $after=Tm
         Check (($after[20..28] -join ',') -eq ($before[20..28] -join ',')) 'stress original configuration preserved'
-        Check ($after[44] -eq $before[44]) 'stress no reset'
+        Check ($after[110] -eq $before[110]) 'stress no reset'
         Write-Output ('STRESS PASS cycles='+$cycles+' commands='+($cycles*7)+' seconds='+[int]$watch.Elapsed.TotalSeconds)
     } elseif($Phase -eq 'Burst') {
         $control=[GuiControl]::GetDlgItem($window,1007)
@@ -395,7 +395,7 @@ try {
             $frames=[regex]::Matches($text,'TM: ([0-9A-Fa-f ]+)')
             if(!$frames.Count){throw 'No concurrent telemetry'}
             [byte[]]$tm=($frames[$frames.Count-1].Groups[1].Value.Trim() -split ' +')|ForEach-Object {[Convert]::ToByte($_,16)}
-            Check ($tm.Length -eq 144 -and $tm[23] -eq $value) ('concurrent telemetry reflects changed power '+$value)
+            Check ($tm.Length -eq 120 -and $tm[23] -eq $value) ('concurrent telemetry reflects changed power '+$value)
         }
         $restore=Get-Content (Join-Path $evidence 'original_params.json') -Raw | ConvertFrom-Json
         foreach($pair in @(@(-32768,32767),@(123,-456),@([int]$restore.dcI[0],[int]$restore.dcQ[0]))){
@@ -409,13 +409,13 @@ try {
         Write-Output 'CONCURRENT PASS active SPI1 monitor receives changed work/DC config; original values restored'
     } elseif($Phase -eq 'Framing') {
         [byte[]]$command=0x76,0x25,1,5,0xAA,0xAA,0xAA,0xAA,0xAA,0x58
-        Raw ($command+([byte[]](,(0xA5)*134))) 'RC OK CMD_01'
-        $tm=Tm;Check ($tm[20] -eq 5) '144-byte transfer with noisy tail executes its first RC only'
+        Raw ($command+([byte[]](,(0xA5)*110))) 'RC OK CMD_01'
+        $tm=Tm;Check ($tm[20] -eq 5) '120-byte transfer with noisy tail executes its first RC only'
         [byte[]]$second=0x76,0x25,1,6,0xAA,0xAA,0xAA,0xAA,0xAA,0x59
         Raw ($command+$second) 'RC OK CMD_01'
         $tm=Tm;Check ($tm[20] -eq 5) 'second RC in same transfer is ignored'
         Raw $command[0..8] 'RC ERR checksum'
-        $tm=Tm;Check ($tm[20] -eq 5) '9-byte GUI payload padded to 144 rejects missing checksum'
+        $tm=Tm;Check ($tm[20] -eq 5) '9-byte GUI payload padded to 120 rejects missing checksum'
         Write-Output 'FRAMING PASS; physical short CS/clock interruption not generated by this GUI'
     } elseif($Phase -eq 'Transfer') {
         [void](At 'AT+DTCLEAR');Send 9 @(1);Start-Sleep -Milliseconds 200
@@ -473,8 +473,8 @@ try {
         }
         $log.WriteLine((Get-Text ([GuiControl]::GetDlgItem($window,1015))))
         $after=Tm
-        Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[44] -eq $after[44]) 'soak no reset and config unchanged'
-        Check (($after[49..52] -join ',') -eq '0,0,0,0') 'soak no fault bitmap'
+        Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[110] -eq $after[110]) 'soak no reset and config unchanged'
+        Check (($after[115..118] -join ',') -eq '0,0,0,0') 'soak no fault bitmap'
         [void](At 'AT+TM');[void](At 'AT+SELFTEST')
         Write-Output ('SOAK PASS seconds='+[int]$watch.Elapsed.TotalSeconds+' cycles='+$cycles)
     } elseif($Phase -eq 'Same') {
@@ -488,7 +488,7 @@ try {
         [void](At 'AT')
         $tm=Tm
         Check (($before[20..28] -join ',') -eq ($tm[20..28] -join ',')) 'config survives reset'
-        Check ($tm[44] -eq (($before[44]+1) -band 255)) 'reset counter increments once'
+        Check ($tm[110] -eq (($before[110]+1) -band 255)) 'reset counter increments once'
         Write-Output 'RESET PASS; inspect Bank7 DC and reset counter'
     } else {
         [byte[]]$original=[IO.File]::ReadAllBytes((Join-Path $evidence 'original_tm.bin'))

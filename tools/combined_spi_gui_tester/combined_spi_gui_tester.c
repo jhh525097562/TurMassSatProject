@@ -39,7 +39,7 @@
 #define SPI2_REPORT_SKIP_REASON "ROOT SPI2 report/long-run scenarios are not implemented for DMA capture; use ROOT test monitor/DTFILL64K verification. UART QUEUE is not wire evidence."
 #define RC_LEN 10U
 #define SPI1_TRANSFER_LEN TM_LEN
-#define TM_LEN 144U
+#define TM_LEN 120U
 #define SPI1_POLL_INTERVAL_MS 1000U
 #define SPI1_WORKER_TICK_MS 5U
 #define DT_FRAME_SYNC 0x1ACFFC1DUL
@@ -1179,7 +1179,7 @@ static int ReportWriteMarkdown(const char* path, const ReportTable* table,
     (void)fprintf(file, "| 测试工具版本号 | %s |\r\n", REPORT_TOOL_VERSION);
     (void)fprintf(file, "| 测试开始时间 | %s |\r\n", config->startTime[0] != '\0' ? config->startTime : "未记录");
     (void)fprintf(file, "| 测试结束时间 | %s |\r\n", config->endTime[0] != '\0' ? config->endTime : "未记录");
-    (void)fprintf(file, "| 测试环境 | APP 1.0.2: SPI1 SLAVE mode 0, continuous 144-byte transfers; LIN UART 8N1 |\r\n");
+    (void)fprintf(file, "| 测试环境 | APP 1.0.3: SPI1 SLAVE mode 0, continuous 120-byte transfers; LIN UART 8N1 |\r\n");
     (void)fprintf(file, "| ROOT profile | %s |\r\n", config->rootProfile == ROOT_PROFILE_TEST ? "ROOT test (SPI2 SLAVE)" : "ROOT production (SPI2 MASTER)");
     (void)fprintf(file, "| 测试环境与真实环境差异 | %s |\r\n", SPI2_REPORT_SKIP_REASON);
     (void)fprintf(file, "| 测试依据 | `载荷基带软件测试方案_v0.5.md`、`TMS570L与FPGA接口和协议定义_v0.7.md`、`AT指令.md` |\r\n");
@@ -1820,7 +1820,7 @@ static int ReportReadUartUntilContains(HANDLE serial, const char* expected,
 
 static void BuildSpi1TelemetryRequest(uint8_t* tx)
 {
-    /* Ten-byte trigger (header + eight zeros), then 134 padding bytes. */
+    /* Ten-byte trigger (header + eight zeros), then 110 padding bytes. */
     memset(tx, 0, SPI1_TRANSFER_LEN);
     tx[0] = 0x76U;
     tx[1] = 0x25U;
@@ -1831,11 +1831,11 @@ static int ReportReadTelemetryWithHandle(void* dev, uint8_t* tm, char* detail, s
     uint8_t tx[SPI1_TRANSFER_LEN];
     BuildSpi1TelemetryRequest(tx);
     if (SpiWriteReadLocked(dev, FIXED_SPI1_MODE, ENDIAN_MSB, SPI1_TRANSFER_LEN, tx, tm) != ErrNone) {
-        (void)snprintf(detail, detailSize, "SPI1读取144字节遥测失败");
+        (void)snprintf(detail, detailSize, "SPI1读取120字节遥测失败");
         return -1;
     }
     if (ValidateTelemetry(tm) == 0) return 0;
-    (void)snprintf(detail, detailSize, "本次144字节收发未收到有效预装遥测；不追加补零事务");
+    (void)snprintf(detail, detailSize, "本次120字节收发未收到有效预装遥测；不追加补零事务");
     return -1;
 }
 
@@ -2407,9 +2407,9 @@ static void ReportAddRcErrorRows(ReportTable* table)
     ReportTableAddIfMissing(table, "RC-ERR-01", "遥控帧头错误", "SKIP/人工测试",
                             "需通过Manual原始帧下发错误帧并确认DUT不执行命令、状态不变化");
     ReportTableAddIfMissing(table, "RC-ERR-02", "Malformed page contents (short input)", "SKIP/人工测试",
-                            "Full 144-byte wire transfer; malformed contents from short input");
+                            "Full 120-byte wire transfer; malformed contents from short input");
     ReportTableAddIfMissing(table, "RC-ERR-03", "Malformed page contents (long input)", "SKIP/人工测试",
-                            "Full 144-byte wire transfer; malformed contents from long input");
+                            "Full 120-byte wire transfer; malformed contents from long input");
     ReportTableAddIfMissing(table, "RC-ERR-04", "遥控校验错误", "SKIP/人工测试",
                             "需通过Manual原始帧破坏Byte9校验并确认DUT不执行命令、状态不变化");
     ReportTableAddIfMissing(table, "RC-ERR-05", "遥控参数异常", "SKIP/人工测试",
@@ -2429,7 +2429,7 @@ static void ReportAddMissingV01Rows(ReportTable* table)
     ReportTableAddIfMissing(table, "TC-13", "UTC时间", "SKIP/人工测试",
                             "需下发UTC后写入数传数据并通过SPI2记录时间戳确认");
     ReportTableAddIfMissing(table, "TC-14", "直流参数配置", "SKIP/人工测试",
-                            "协议参数范围为天线1..8；当前144字节SPI1遥测未定义DC回读字段，需串口/TK8710寄存器或新增遥测字段确认遍历结果");
+                            "协议参数范围为天线1..8；当前120字节SPI1遥测未定义DC回读字段，需串口/TK8710寄存器或新增遥测字段确认遍历结果");
 
     ReportTableAddIfMissing(table, "DT-02", "hex格式不满512字节包", "SKIP/人工测试",
                             "需通过AT+DTWRITE注入hex短包，并用SPI2捕获解析record内容");
@@ -2591,7 +2591,7 @@ static void ReportRunTelemetryRead(ReportTable* table, const ReportRunConfig* co
     CloseSpiDevice(dev);
     if (result == 0) {
         (void)snprintf(detail, sizeof(detail), "工作模式=%u 速率=%u 异常=0x%08lX",
-                       tm[20], tm[21], (unsigned long)ReadBe32(&tm[49]));
+                       tm[20], tm[21], (unsigned long)ReadBe32(&tm[115]));
     }
     ReportTableAdd(table, "TM-01", "SPI1遥测读取", result == 0 ? "PASS" : "FAILED", detail);
 }
@@ -3086,7 +3086,7 @@ static const char* GetCommandHint(uint8_t command)
         case 0x0CU: return "rollback: 6 raw hex bytes, e.g. 01 02 03 04 05 06";
         case 0x0DU: return "UTC seconds since 2009-01-01: decimal/0x u32, e.g. 556369297";
         case 0x0EU: return "DC: antenna iDc qDc, e.g. 1 0x0010 0xFFF0";
-        case GUI_COMMAND_MANUAL_RAW: return "1..144 hex bytes; zero-pad to 144; keep supplied bytes/checksum";
+        case GUI_COMMAND_MANUAL_RAW: return "1..120 hex bytes; zero-pad to 120; keep supplied bytes/checksum";
         default: return "";
     }
 }
@@ -3423,8 +3423,8 @@ static int TakeSpi1Command(Spi1CommandQueue* queue, uint8_t* tx,
 
 static int ValidateTelemetry(const uint8_t* rx)
 {
-    return ((rx[0] == 0xEBU) && (rx[1] == 0x90U) &&
-            (Checksum8(rx, 2U, 142U) == rx[143])) ? 0 : -1;
+    return ((rx[0] == 0x90U) && (rx[1] == 0xEBU) &&
+            (Checksum8(rx, 2U, 118U) == rx[119])) ? 0 : -1;
 }
 
 static void FormatTelemetry(const uint8_t* rx, char* out, size_t outSize)
@@ -3437,7 +3437,9 @@ static void FormatTelemetry(const uint8_t* rx, char* out, size_t outSize)
                    "param mode=%u rate=%u slotConfig=%u txPower=%u freqHz=%lu rfMask=%u\r\n"
                    "ver=%u.%u.%u uptime=%lu rxCount=%lu txCount=%lu resetCount=%u resetType=%u\r\n"
                    "reg device=0x%04X addr=0x%04X value=0x%08lX\r\n"
-                   "sweepIndex=%u rxFrame=%u adcTemp=%d,%d voltageMv=%u,%u\r\nTM: %s",
+                   "sweepIndex=%u rxFrame=%u adcTemp=%d,%d voltageMv=%u,%u\r\n"
+                   "load ram=%u flash=%u cpu=%u faults=0x%08lX\r\n"
+                   "ACM4..8 I/Q=%08lX/%08lX %08lX/%08lX %08lX/%08lX %08lX/%08lX %08lX/%08lX\r\nTM: %s",
                    ((double)ReadS16Be(&rx[2])) / 128.0,
                    ((double)ReadS16Be(&rx[4])) / 128.0,
                    ((double)ReadS16Be(&rx[6])) / 128.0,
@@ -3452,10 +3454,16 @@ static void FormatTelemetry(const uint8_t* rx, char* out, size_t outSize)
                    (unsigned long)ReadBe32(&rx[32]),
                    (unsigned long)ReadBe32(&rx[36]),
                    (unsigned long)ReadBe32(&rx[40]),
-                   rx[44], rx[45], ReadBe16(&rx[63]), ReadBe16(&rx[65]),
-                   (unsigned long)ReadBe32(&rx[67]), ReadBe16(&rx[18]), rx[57],
-                   ReadS16Be(&rx[135]), ReadS16Be(&rx[137]),
-                   ReadBe16(&rx[139]), ReadBe16(&rx[141]), hex);
+                   rx[110], rx[111], ReadBe16(&rx[62]), ReadBe16(&rx[64]),
+                   (unsigned long)ReadBe32(&rx[66]), ReadBe16(&rx[18]), rx[56],
+                   ReadS16Be(&rx[44]), ReadS16Be(&rx[46]),
+                   ReadBe16(&rx[48]), ReadBe16(&rx[50]),
+                   rx[112], rx[113], rx[114], (unsigned long)ReadBe32(&rx[115]),
+                   (unsigned long)ReadBe32(&rx[70]), (unsigned long)ReadBe32(&rx[74]),
+                   (unsigned long)ReadBe32(&rx[78]), (unsigned long)ReadBe32(&rx[82]),
+                   (unsigned long)ReadBe32(&rx[86]), (unsigned long)ReadBe32(&rx[90]),
+                   (unsigned long)ReadBe32(&rx[94]), (unsigned long)ReadBe32(&rx[98]),
+                   (unsigned long)ReadBe32(&rx[102]), (unsigned long)ReadBe32(&rx[106]), hex);
 }
 
 static int ValidateDtFrame(const uint8_t* frame, uint16_t* seq, uint16_t* length,
@@ -4175,7 +4183,7 @@ static int Spi1ExchangeFrame(Spi1PollState* state, void* dev, uint8_t* tx,
     return 1;
 }
 
-/* One request = one full-duplex 144-byte SDK call, with no follow-up clocks. */
+/* One request = one full-duplex 120-byte SDK call, with no follow-up clocks. */
 static int Spi1MonitorStep(Spi1PollState* state, void* dev)
 {
     uint8_t tx[TM_LEN] = {0};
@@ -4207,7 +4215,7 @@ static DWORD WINAPI Spi1MonitorThread(LPVOID param)
         return 1;
     }
     state.lastRequestMs = TickMs();
-    PostLog(WM_APP_LOG_SPI1, "SPI1 full-duplex monitor started selection=%d %s mode=%d idle=%ums, one 144-byte transfer per request",
+    PostLog(WM_APP_LOG_SPI1, "SPI1 full-duplex monitor started selection=%d %s mode=%d idle=%ums, one 120-byte transfer per request",
             deviceIndex,
             ((deviceIndex >= 0) && (deviceIndex < g_app.deviceCount)) ? g_app.devices[deviceIndex].label : "",
             (int)FIXED_SPI1_MODE, SPI1_POLL_INTERVAL_MS);
@@ -4839,7 +4847,7 @@ static void CreateMainControls(HWND hwnd)
     FillCombo(g_app.rootProfile, profiles, 2, ROOT_PROFILE_PRODUCTION);
     g_app.queueRead = AddControl(hwnd, "BUTTON", "Read DT Queue (UART)", BS_PUSHBUTTON, 340, 90, 185, 26, IDC_QUEUE_READ);
     g_app.verifyPattern = AddControl(hwnd, "BUTTON", "Verify DTFILL64K payload", BS_AUTOCHECKBOX, 540, 90, 200, 26, IDC_VERIFY_PATTERN);
-    AddControl(hwnd, "STATIC", "LIN UART 115200 | SPI1 SLAVE mode 0 / 144 bytes", 0, 750, 94, 440, 20, 0);
+    AddControl(hwnd, "STATIC", "LIN UART 115200 | SPI1 SLAVE mode 0 / 120 bytes", 0, 750, 94, 440, 20, 0);
     AddTooltip(hwnd, g_app.queueRead, "Read stopped queued records over LIN UART in either ROOT profile. Queue data cannot prove SPI2 delivery.");
     AddTooltip(hwnd, g_app.verifyPattern, "Prepare AT+DTFILL64K explicitly before capture. Require 128 binary type-0x7E records and all 65536 A..Z bytes on SPI2, starting at sequence 0.");
     SendMessageA(g_app.rootProfile, WM_SETFONT, (WPARAM)font, TRUE);
@@ -4972,12 +4980,12 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                     return 0;
                 case IDC_TOOL_HELP:
                     MessageBoxA(hwnd,
-                        "ROOT protocol 1.0.1\r\n"
-                        "SPI1: MCU SLAVE mode 0. JTOOL sends one continuous 144-byte transfer per CS.\r\n"
-                        "Telemetry: preloaded snapshot, 144 bytes in the SAME CS transaction.\r\n"
-                        "Idle poll: 76 25 + eight zeros every 1s, padded to 144 bytes.\r\n"
-                        "Command/poll + 134 zeros on MOSI; 144-byte snapshot on MISO, simultaneously.\r\n"
-                        "Manual input: 1..144 hex bytes, zero-padded; checksum is preserved.\r\n\r\n"
+                        "ROOT telemetry 2026-11-24 section 1.2\r\n"
+                        "SPI1: MCU SLAVE mode 0. JTOOL sends one continuous 120-byte transfer per CS.\r\n"
+                        "Telemetry: preloaded snapshot, 120 bytes in the SAME CS transaction.\r\n"
+                        "Idle poll: 76 25 + eight zeros every 1s, padded to 120 bytes.\r\n"
+                        "Command/poll + 110 zeros on MOSI; 120-byte snapshot on MISO, simultaneously.\r\n"
+                        "Manual input: 1..120 hex bytes, zero-padded; checksum is preserved.\r\n\r\n"
                         "ROOT production: SPI2 MASTER mode 1; JTOOL capture is blocked.\r\n"
                         "ROOT test: SPI2 SLAVE mode 1; JTOOL clocks 512-byte DMA frames.\r\n"
                         "SPI2 capture limit: 180 seconds, with >=100 ms CS-high gaps.\r\n"
@@ -5497,7 +5505,7 @@ static int RunSelftest(void)
                                "%s%02lX", (manualIndex == 0U) ? "" : " ",
                                (unsigned long)(manualIndex & 0xFFU));
         if ((written < 0) || ((size_t)written >= (sizeof(manualFullText) - manualTextUsed))) {
-            printf("SELFTEST FAIL manual 144-byte text build\n");
+            printf("SELFTEST FAIL manual 120-byte text build\n");
             return 1;
         }
         manualTextUsed += (size_t)written;
@@ -5506,8 +5514,8 @@ static int RunSelftest(void)
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
         (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
-        (tx[0] != 0x00U) || (tx[SPI1_TRANSFER_LEN - 1U] != 0x8FU)) {
-        printf("SELFTEST FAIL manual 144-byte raw frame packing\n");
+        (tx[0] != 0x00U) || (tx[SPI1_TRANSFER_LEN - 1U] != 0x77U)) {
+        printf("SELFTEST FAIL manual 120-byte raw frame packing\n");
         return 1;
     }
     manualTextUsed = 0U;
@@ -5873,20 +5881,52 @@ static int RunSelftest(void)
         return 1;
     }
     (void)memset(tm, 0, sizeof(tm));
-    tm[0] = 0xEBU;
-    tm[1] = 0x90U;
+    tm[0] = 0x90U;
+    tm[1] = 0xEBU;
     tm[19] = 32U;
     tm[20] = 3U;
     tm[21] = 2U;
-    tm[143] = Checksum8(tm, 2U, 142U);
+    WriteBe16(&tm[44], (uint16_t)-40);
+    WriteBe16(&tm[46], 30U);
+    WriteBe16(&tm[48], 3300U);
+    WriteBe16(&tm[50], 1200U);
+    tm[56] = 42U;
+    WriteBe16(&tm[62], 0x1234U);
+    WriteBe16(&tm[64], 0xC020U);
+    WriteBe32(&tm[66], 0x89ABCDEFUL);
+    WriteBe32(&tm[70], 0x04030201UL);
+    WriteBe32(&tm[74], 0x08070605UL);
+    WriteBe32(&tm[102], 0xAABBCCDDUL);
+    WriteBe32(&tm[106], 0x11223344UL);
+    tm[110] = 123U;
+    tm[111] = 2U;
+    tm[112] = 99U;
+    WriteBe32(&tm[115], 0x80000001UL);
+    tm[119] = Checksum8(tm, 2U, 118U);
     if (ValidateTelemetry(tm) != 0) {
         printf("SELFTEST FAIL telemetry checksum\n");
         return 1;
     }
     FormatTelemetry(tm, formatted, sizeof(formatted));
     if (strstr(formatted, "mode=3") == NULL || strstr(formatted, "rate=2") == NULL ||
-        strstr(formatted, "sweepIndex=32 ") == NULL) {
+        strstr(formatted, "sweepIndex=32 rxFrame=42 adcTemp=-40,30 voltageMv=3300,1200") == NULL ||
+        strstr(formatted, "resetCount=123 resetType=2") == NULL ||
+        strstr(formatted, "device=0x1234 addr=0xC020 value=0x89ABCDEF") == NULL ||
+        strstr(formatted, "load ram=99 flash=0 cpu=0 faults=0x80000001") == NULL ||
+        strstr(formatted, "ACM4..8 I/Q=04030201/08070605") == NULL ||
+        strstr(formatted, "AABBCCDD/11223344") == NULL) {
         printf("SELFTEST FAIL telemetry format\n");
+        return 1;
+    }
+    tm[118] ^= 1U;
+    if (ValidateTelemetry(tm) == 0) {
+        printf("SELFTEST FAIL telemetry final data byte excluded from checksum\n");
+        return 1;
+    }
+    tm[118] ^= 1U;
+    tm[0] = 0xEBU; tm[1] = 0x90U;
+    if (ValidateTelemetry(tm) == 0) {
+        printf("SELFTEST FAIL legacy telemetry header accepted\n");
         return 1;
     }
     free(records.data);
