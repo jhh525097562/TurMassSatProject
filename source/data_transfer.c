@@ -75,6 +75,7 @@ typedef struct
     uint8_t transmitActive;
     uint8_t utcValid;
     uint8_t flashAvailable;
+    uint8_t storageBlocked; /* Uncertain flash state: require explicit ClearPending. */
     uint8_t ram[DATA_TRANSFER_RAM_CAPACITY];
     uint8_t txRam[DATA_TRANSFER_RAM_CAPACITY];
     uint8_t txFrame[DATA_TRANSFER_FRAME_LEN];
@@ -112,11 +113,10 @@ typedef struct
 #endif
 } DataTransferContext;
 
-#if !defined(FPGA_PROTOCOL_HOST_TEST) && defined(__TI_COMPILER_VERSION__)
-#pragma DATA_SECTION(g_dataTransfer, ".tk8710_sdram")
-#endif
+/* Keep the complete queue context, buffers and DMA words in internal .bss.
+ * Data transfer must remain usable when the external SDRAM self-test fails. */
 static DataTransferContext g_dataTransfer;
-/* C runtime clears this .bss guard each boot; the SDRAM context is NOINIT. */
+/* The C runtime clears both the context and this guard on every boot. */
 static uint8_t g_dataTransferInitialized;
 
 #if defined(__TI_COMPILER_VERSION__)
@@ -321,47 +321,83 @@ static void DataTransferLoadMetadata(void)
 {
     uint8_t record[DATA_TRANSFER_METADATA_LEN];
     uint32_t offset;
-    uint8_t found = 0U;
 
     DataTransferSetEmptyState();
     for (offset = DATA_TRANSFER_FLASH_METADATA_START;
-         (offset + DATA_TRANSFER_METADATA_LEN) <= DATA_TRANSFER_FLASH_SECTOR_SIZE;
+         (offset + DATA_TRANSFER_METADATA_LEN) <= DATA_TRANSFER_FLASH_METADATA_SIZE;
          offset += DATA_TRANSFER_FLASH_PAGE_SIZE)
     {
         if (SpiFlash_Read(offset, record, sizeof(record)) != 0)
         {
-            break;
+            g_dataTransfer.storageBlocked = 1U;
+            g_dataTransfer.flashLastError = 8U;
+            g_dataTransfer.flashLastOffset = offset;
+            return;
         }
         if (DataTransferMetadataIsBlank(record) != 0U)
         {
             g_dataTransfer.metadataNext = offset;
             return;
         }
+        /* Never program a partially written metadata page again. */
+        g_dataTransfer.metadataNext = offset + DATA_TRANSFER_FLASH_PAGE_SIZE;
         if (DataTransferMetadataIsValid(record) != 0U)
         {
             g_dataTransfer.metadataSequence = DataTransferReadBe32(&record[8]);
             g_dataTransfer.head = DataTransferReadBe32(&record[12]);
             g_dataTransfer.tail = DataTransferReadBe32(&record[16]);
-            g_dataTransfer.metadataNext = offset + DATA_TRANSFER_FLASH_PAGE_SIZE;
-            found = 1U;
+            /* A later committed record supersedes an earlier torn one. */
+            g_dataTransfer.storageBlocked = 0U;
+            g_dataTransfer.flashLastError = 0U;
+            g_dataTransfer.flashLastOffset = 0U;
         }
-    }
-    if (found == 0U)
-    {
-        DataTransferSetEmptyState();
+        else
+        {
+            g_dataTransfer.storageBlocked = 1U;
+            g_dataTransfer.flashLastError = 8U;
+            g_dataTransfer.flashLastOffset = offset;
+        }
     }
 }
 #endif
+
+static uint8_t DataTransferQueueIsValid(void)
+{
+    if (g_dataTransfer.ramLength > DATA_TRANSFER_RAM_CAPACITY)
+    {
+        return 0U;
+    }
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    if ((DataTransferAddressInDataRegion(g_dataTransfer.head) == 0U) ||
+        (DataTransferAddressInDataRegion(g_dataTransfer.tail) == 0U))
+    {
+        return 0U;
+    }
+#endif
+    return 1U;
+}
 
 static int DataTransferSaveMetadata(void)
 {
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
     uint8_t record[DATA_TRANSFER_METADATA_LEN];
+    uint8_t verify[DATA_TRANSFER_METADATA_LEN];
+    uint32_t address;
 
-    if ((g_dataTransfer.metadataNext + DATA_TRANSFER_METADATA_LEN) > DATA_TRANSFER_FLASH_SECTOR_SIZE)
+    if ((DataTransferQueueIsValid() == 0U) ||
+        (g_dataTransfer.metadataNext > DATA_TRANSFER_FLASH_METADATA_SIZE) ||
+        ((g_dataTransfer.metadataNext % DATA_TRANSFER_FLASH_PAGE_SIZE) != 0U))
+    {
+        g_dataTransfer.storageBlocked = 1U;
+        g_dataTransfer.flashLastError = 8U;
+        return -1;
+    }
+    if ((g_dataTransfer.metadataNext + DATA_TRANSFER_METADATA_LEN) > DATA_TRANSFER_FLASH_METADATA_SIZE)
     {
         if (SpiFlash_EraseSector(DATA_TRANSFER_FLASH_METADATA_START) != 0)
         {
+            g_dataTransfer.storageBlocked = 1U;
+            g_dataTransfer.flashLastError = 6U;
             return -1;
         }
         g_dataTransfer.metadataNext = DATA_TRANSFER_FLASH_METADATA_START;
@@ -369,11 +405,17 @@ static int DataTransferSaveMetadata(void)
     g_dataTransfer.metadataSequence++;
     DataTransferBuildMetadata(record, g_dataTransfer.metadataSequence,
                               g_dataTransfer.head, g_dataTransfer.tail);
-    if (SpiFlash_PageProgram(g_dataTransfer.metadataNext, record, sizeof(record)) != 0)
+    address = g_dataTransfer.metadataNext;
+    g_dataTransfer.metadataNext += DATA_TRANSFER_FLASH_PAGE_SIZE;
+    if ((SpiFlash_PageProgram(address, record, sizeof(record)) != 0) ||
+        (SpiFlash_Read(address, verify, sizeof(verify)) != 0) ||
+        (memcmp(record, verify, sizeof(record)) != 0))
     {
+        g_dataTransfer.storageBlocked = 1U;
+        g_dataTransfer.flashLastError = 6U;
         return -1;
     }
-    g_dataTransfer.metadataNext += DATA_TRANSFER_FLASH_PAGE_SIZE;
+    g_dataTransfer.storageBlocked = 0U;
 #endif
     return 0;
 }
@@ -403,7 +445,14 @@ static int DataTransferFlushSector(void)
     uint32_t chunk;
     uint32_t nextHead;
     uint32_t eraseAddress;
+    uint32_t oldHead;
+    uint32_t oldTail;
+    uint32_t i;
 
+    if ((DataTransferQueueIsValid() == 0U) || (g_dataTransfer.storageBlocked != 0U))
+    {
+        return -1;
+    }
     if (g_dataTransfer.ramLength != DATA_TRANSFER_FLASH_SECTOR_SIZE)
     {
         return 0;
@@ -416,11 +465,55 @@ static int DataTransferFlushSector(void)
         return -1;
     }
     eraseAddress = g_dataTransfer.head - (g_dataTransfer.head % DATA_TRANSFER_FLASH_ERASE_SIZE);
-    if (((g_dataTransfer.head % DATA_TRANSFER_FLASH_ERASE_SIZE) == 0U) &&
-        (SpiFlash_EraseSector(eraseAddress) != 0))
+    if ((g_dataTransfer.head % DATA_TRANSFER_FLASH_ERASE_SIZE) == 0U)
     {
-        g_dataTransfer.flashLastError = 2U;
-        return -1;
+        /* Ring wrap can leave older unread blocks in this physical sector.
+         * Retire ALL of them before erasing, not just one logical 8 KiB block.
+         * Persist this first so a reset cannot expose erased bytes as pending. */
+        if ((g_dataTransfer.head != g_dataTransfer.tail) &&
+            ((g_dataTransfer.tail / DATA_TRANSFER_FLASH_ERASE_SIZE) ==
+             (eraseAddress / DATA_TRANSFER_FLASH_ERASE_SIZE)))
+        {
+            uint32_t oldTail = g_dataTransfer.tail;
+            g_dataTransfer.tail = eraseAddress + DATA_TRANSFER_FLASH_ERASE_SIZE;
+            if (g_dataTransfer.tail >= DATA_TRANSFER_FLASH_TOTAL_SIZE)
+            {
+                g_dataTransfer.tail = DATA_TRANSFER_FLASH_DATA_START;
+            }
+            if (DataTransferSaveMetadata() != 0)
+            {
+                g_dataTransfer.tail = oldTail;
+                g_dataTransfer.flashLastError = 6U;
+                return -1;
+            }
+        }
+        if (SpiFlash_EraseSector(eraseAddress) != 0)
+        {
+            g_dataTransfer.flashLastError = 2U;
+            return -1;
+        }
+    }
+    /* A reset may leave data programmed at the old head without committed
+     * metadata. Do not write new data over it or erase neighbouring records.
+     * Fail closed; AT+DTCLEAR explicitly abandons the queue and restarts it. */
+    for (offset = 0U; offset < DATA_TRANSFER_FLASH_SECTOR_SIZE; offset += DATA_TRANSFER_FLASH_PAGE_SIZE)
+    {
+        if (SpiFlash_Read(g_dataTransfer.head + offset, verify, sizeof(verify)) != 0)
+        {
+            g_dataTransfer.flashLastError = 4U;
+            g_dataTransfer.flashLastOffset = offset;
+            return -1;
+        }
+        for (i = 0U; i < sizeof(verify); i++)
+        {
+            if (verify[i] != 0xFFU)
+            {
+                g_dataTransfer.storageBlocked = 1U;
+                g_dataTransfer.flashLastError = 7U;
+                g_dataTransfer.flashLastOffset = offset + i;
+                return -1;
+            }
+        }
     }
     for (offset = 0U; offset < DATA_TRANSFER_FLASH_SECTOR_SIZE; offset += DATA_TRANSFER_FLASH_PAGE_SIZE)
     {
@@ -449,18 +542,22 @@ static int DataTransferFlushSector(void)
             return -1;
         }
     }
+    oldHead = g_dataTransfer.head;
+    oldTail = g_dataTransfer.tail;
     nextHead = DataTransferAdvanceSector(g_dataTransfer.head);
     if (nextHead == g_dataTransfer.tail)
     {
         g_dataTransfer.tail = DataTransferAdvanceSector(g_dataTransfer.tail);
     }
     g_dataTransfer.head = nextHead;
-    g_dataTransfer.ramLength = 0U;
     if (DataTransferSaveMetadata() != 0)
     {
+        g_dataTransfer.head = oldHead;
+        g_dataTransfer.tail = oldTail;
         g_dataTransfer.flashLastError = 6U;
         return -1;
     }
+    g_dataTransfer.ramLength = 0U;
     return 0;
 }
 #endif
@@ -562,7 +659,20 @@ static int DataTransferReadTransmitBytes(uint8_t *dest, uint32_t capacity)
     uint32_t copied = 0U;
     uint32_t chunk;
 
+    if ((g_dataTransfer.txRamLength > DATA_TRANSFER_RAM_CAPACITY) ||
+        (g_dataTransfer.txRamRead > g_dataTransfer.txRamLength))
+    {
+        return -1;
+    }
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
+    if ((g_dataTransfer.txFlashRead != g_dataTransfer.txFlashEnd) &&
+        ((g_dataTransfer.txFlashRead < DATA_TRANSFER_FLASH_DATA_START) ||
+         (g_dataTransfer.txFlashRead >= DATA_TRANSFER_FLASH_TOTAL_SIZE) ||
+         (DataTransferAddressInDataRegion(g_dataTransfer.txFlashEnd) == 0U)))
+    {
+        return -1;
+    }
+
     while (copied < capacity)
     {
         chunk = DataTransferFlashBytesAvailable();
@@ -1249,6 +1359,7 @@ void DataTransfer_Init(void)
     g_dataTransfer.runtimeMagic = 0U;
     g_dataTransfer.initialized = 0U;
     g_dataTransfer.flashAvailable = 0U;
+    g_dataTransfer.storageBlocked = 0U;
     g_dataTransfer.flashLastError = 0U;
     g_dataTransfer.flashLastOffset = 0U;
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
@@ -1410,6 +1521,11 @@ static int DataTransferAppendRecord(uint8_t format, uint8_t type,
     }
     DataTransferEnsureInitialized();
     ramLimit = DataTransferRamLimit();
+    if ((DataTransferQueueIsValid() == 0U) ||
+        (g_dataTransfer.ramLength > ramLimit) || (g_dataTransfer.storageBlocked != 0U))
+    {
+        return -1;
+    }
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
     /* An exact fill would flush the RAM snapshot underneath TX cleanup. */
     if (((g_dataTransfer.flashAvailable == 0U) &&
@@ -1451,6 +1567,11 @@ static int DataTransferAppendStructuredHeader(uint8_t type, uint16_t length)
 
     DataTransferEnsureInitialized();
     ramLimit = DataTransferRamLimit();
+    if ((DataTransferQueueIsValid() == 0U) ||
+        (g_dataTransfer.ramLength > ramLimit) || (g_dataTransfer.storageBlocked != 0U))
+    {
+        return -1;
+    }
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
     if (((g_dataTransfer.flashAvailable == 0U) &&
          (recordLength > (ramLimit - g_dataTransfer.ramLength))) ||
@@ -1523,9 +1644,25 @@ int DataTransfer_ClearPending(void)
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
     if (g_dataTransfer.flashAvailable != 0U)
     {
-        return DataTransferSaveMetadata();
+        /* Explicit abandonment also cleans a partly erased/written journal.
+         * Otherwise an apparently blank first page could hide stale pages. */
+        if (SpiFlash_EraseSector(DATA_TRANSFER_FLASH_METADATA_START) != 0)
+        {
+            g_dataTransfer.storageBlocked = 1U;
+            g_dataTransfer.flashLastError = 6U;
+            return -1;
+        }
+        g_dataTransfer.metadataNext = DATA_TRANSFER_FLASH_METADATA_START;
+        g_dataTransfer.metadataSequence = 0U;
+        if (DataTransferSaveMetadata() != 0)
+        {
+            return -1;
+        }
     }
 #endif
+    g_dataTransfer.storageBlocked = 0U;
+    g_dataTransfer.flashLastError = 0U;
+    g_dataTransfer.flashLastOffset = 0U;
     return 0;
 }
 
@@ -1683,6 +1820,10 @@ int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk)
 int DataTransfer_StartTransmit(void)
 {
     DataTransferEnsureInitialized();
+    if ((DataTransferQueueIsValid() == 0U) || (g_dataTransfer.storageBlocked != 0U))
+    {
+        return -1;
+    }
     if (g_dataTransfer.transmitActive != 0U)
     {
         return 0;
@@ -1739,6 +1880,10 @@ void DataTransfer_SetUtcSeconds(uint32_t utcSeconds)
 uint32_t DataTransfer_GetPendingLength(void)
 {
     DataTransferEnsureInitialized();
+    if (DataTransferQueueIsValid() == 0U)
+    {
+        return 0U;
+    }
     return DataTransferPersistedLength() + g_dataTransfer.ramLength;
 }
 
@@ -1892,7 +2037,8 @@ void DataTransfer_TestReset(void)
 
 void DataTransfer_TestWarmReset(void)
 {
-    /* Model C-runtime/peripheral reset while retaining SDRAM and SPI flash. */
+    /* Model C-runtime/peripheral reset; only SPI flash retains queue data. */
+    (void)memset(&g_dataTransfer, 0, sizeof(g_dataTransfer));
     g_dataTransferInitialized = 0U;
     g_testTimestamp = 0U;
     (void)memset(&g_testSpi2, 0, sizeof(g_testSpi2));

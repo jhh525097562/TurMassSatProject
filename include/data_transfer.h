@@ -16,18 +16,18 @@ extern "C"
 #endif
 #endif
 
-#ifndef DATA_TRANSFER_FLASH_SECTOR_SIZE
-#define DATA_TRANSFER_FLASH_SECTOR_SIZE (64UL * 1024UL)
+/* Both staging buffers live in TMS570 internal SRAM. */
+#ifndef DATA_TRANSFER_RAM_CAPACITY
+#define DATA_TRANSFER_RAM_CAPACITY (8UL * 1024UL)
 #endif
 
-/*
- * SPI flash is optional at run time. Keep enough SDRAM-backed staging space
- * for one complete 8-antenna capture when the flash probe fails; mode 0
- * capture uses about 256 KiB before record headers are added.
- */
-#ifndef DATA_TRANSFER_RAM_CAPACITY
-#define DATA_TRANSFER_RAM_CAPACITY (512UL * 1024UL)
+/* Logical commit size, independent of the physical 256 KiB erase block. */
+#ifndef DATA_TRANSFER_FLASH_SECTOR_SIZE
+#define DATA_TRANSFER_FLASH_SECTOR_SIZE (8UL * 1024UL)
 #endif
+
+/* Preserve the original metadata log extent when reducing the data block. */
+#define DATA_TRANSFER_FLASH_METADATA_SIZE (64UL * 1024UL)
 
 #ifndef DATA_TRANSFER_FLASH_ERASE_SIZE
 #define DATA_TRANSFER_FLASH_ERASE_SIZE (256UL * 1024UL)
@@ -43,6 +43,13 @@ extern "C"
 #else
 #define DATA_TRANSFER_FLASH_TOTAL_SIZE (64UL * 1024UL * 1024UL)
 #endif
+#endif
+
+#if (DATA_TRANSFER_FLASH_SECTOR_SIZE == 0) || \
+    (DATA_TRANSFER_FLASH_SECTOR_SIZE > DATA_TRANSFER_RAM_CAPACITY) || \
+    ((DATA_TRANSFER_FLASH_SECTOR_SIZE % DATA_TRANSFER_FLASH_PAGE_SIZE) != 0) || \
+    ((DATA_TRANSFER_FLASH_ERASE_SIZE % DATA_TRANSFER_FLASH_SECTOR_SIZE) != 0)
+#error Invalid data-transfer staging/flash block sizes
 #endif
 
 #define DATA_TRANSFER_FLASH_METADATA_START 0UL
@@ -126,6 +133,9 @@ extern "C"
         uint32_t txFramesBuilt;
         uint32_t txFramesSent;
         uint32_t txSendErrors;
+        /* 0=none, 1=unavailable, 2=erase, 3=program, 4=read,
+         * 5=data verify, 6=metadata save, 7=nonblank target, 8=invalid state.
+         * 6/7/8 require ClearPending after the underlying fault is resolved. */
         uint32_t flashLastError;
         uint32_t flashLastOffset;
         int32_t lastBuildResult;
@@ -169,7 +179,9 @@ extern "C"
     void DataTransfer_LogPacketSent(uint16_t packetSeq);
     int DataTransfer_AppendBytes(uint8_t type, const uint8_t *data, uint16_t length);
     int DataTransfer_AppendAlphabetPattern64K(uint8_t type);
-    /* Stops TX and clears the queue; returns -1 if flash metadata save fails.
+    /* Stops TX, discards pending data and rebuilds the flash metadata journal.
+     * Clears a power-loss write block only after saving the empty state.
+     * Returns -1 if metadata erase/program/readback fails.
      * Slave test also returns -1 without clearing while DMA or CS is active.
      */
     int DataTransfer_ClearPending(void);

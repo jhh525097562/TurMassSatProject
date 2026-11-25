@@ -79,6 +79,309 @@ static void RetryAndAppend(void)
     puts("PASS packet log once per completed frame, matching wire sequence, no failed/idle logs");
     puts("PASS empty start, identical error retry, append during TX, stop/restart sequence");
 }
+static void ReadEquals(const uint8_t *expected, uint32_t length)
+{
+    uint8_t actual[509];
+    uint32_t offset = 0;
+    while (offset < length) {
+        uint32_t n = length-offset;
+        if (n > sizeof(actual)) n = sizeof(actual);
+        CHECK(DataTransfer_ReadPending(offset, actual, n) == n);
+        CHECK(!memcmp(actual, expected+offset, n));
+        offset += n;
+    }
+}
+static void SendEquals(const uint8_t *expected, uint32_t length)
+{
+    uint8_t frame[512];
+    uint32_t offset = 0, seq = 0;
+    CHECK(!DataTransfer_StartTransmit());
+    while (offset < length) {
+        uint16_t n;
+        Transfer(frame);
+        n = R16(frame+4);
+        CHECK(n && n <= 502 && offset+n <= length);
+        CHECK(R16(frame+6) == seq++);
+        CHECK(!memcmp(frame+8, expected+offset, n));
+        offset += n;
+    }
+    DataTransfer_Process();
+    CHECK(!DataTransfer_GetPendingLength());
+}
+static void InternalRamStorage(void)
+{
+    static uint8_t payload[8184], expected[8192];
+    DataTransferSnapshot s;
+    unsigned i;
+    for (i=0; i<sizeof(payload); ++i) payload[i]=(uint8_t)(i*17U);
+    memset(expected,0,8);
+    expected[4]=2; expected[5]=0x7E; expected[6]=0x1F; expected[7]=0xF8;
+    memcpy(expected+8,payload,sizeof(payload));
+    DataTransfer_TestReset();
+    CHECK(!DataTransfer_AppendBytes(0x7E,payload,sizeof(payload)));
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.ramLength == 0 && s.head == DATA_TRANSFER_FLASH_DATA_START+8192);
+    CHECK(DataTransfer_GetPendingLength() == 8192);
+    ReadEquals(expected,sizeof(expected));
+    DataTransfer_TestResetRuntimeOnly();
+    CHECK(DataTransfer_GetPendingLength() == 8192);
+    ReadEquals(expected,sizeof(expected));
+    SendEquals(expected,sizeof(expected));
+    DataTransfer_TestWarmReset();
+    CHECK(!DataTransfer_GetPendingLength());
+    puts("PASS 8 KiB flush, flash readback, reset recovery, SPI2 drain, consumed metadata");
+
+    DataTransfer_TestReset();
+    SpiFlash_TestSetInitResult(-1);
+    CHECK(!DataTransfer_AppendBytes(0x7E,payload,sizeof(payload)));
+    CHECK(DataTransfer_AppendBytes(1,payload,1) == -1);
+    CHECK(DataTransfer_GetPendingLength() == 8192);
+    CHECK(!SpiFlash_TestGetEraseCount() && !SpiFlash_TestGetProgramCount());
+    ReadEquals(expected,sizeof(expected));
+    SendEquals(expected,sizeof(expected));
+    CHECK(!DataTransfer_AppendBytes(1,payload,1));
+    puts("PASS unavailable flash: exact 8 KiB RAM limit, atomic overflow rejection, drain/reuse");
+}
+static void Pattern64K(void)
+{
+    static uint8_t expected[128*520];
+    DataTransferSnapshot s;
+    unsigned r,i;
+    for (r=0; r<128; ++r) {
+        uint8_t *p=expected+r*520;
+        memset(p,0,8); p[4]=2; p[5]=0x7E; p[6]=2;
+        for (i=0;i<512;++i) p[8+i]=(uint8_t)('A'+((r*512+i)%26));
+    }
+    DataTransfer_TestReset();
+    CHECK(!DataTransfer_AppendAlphabetPattern64K(0x7E));
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.head == DATA_TRANSFER_FLASH_DATA_START+65536 && s.ramLength == 1024);
+    CHECK(DataTransfer_GetPendingLength() == sizeof(expected));
+    ReadEquals(expected,sizeof(expected));
+    SendEquals(expected,sizeof(expected));
+    DataTransfer_TestReset();
+    CHECK(!DataTransfer_AppendAlphabetPattern64K(0x7E));
+    DataTransfer_TestResetRuntimeOnly();
+    CHECK(DataTransfer_GetPendingLength() == 65536);
+    ReadEquals(expected,65536); /* Only committed data survives power loss. */
+    puts("PASS AT 64 KiB payload: record boundaries, multi-block flash/RAM read and send, reset");
+}
+static void AppendWhileSendingLimit(void)
+{
+    static uint8_t payload[8184], expected[8191];
+    DataTransferSnapshot before,after;
+    memset(payload,0x57,sizeof(payload));
+    DataTransfer_TestReset();
+    CHECK(!DataTransfer_AppendBytes(2,payload,1));
+    CHECK(!DataTransfer_StartTransmit());
+    DataTransfer_GetSnapshot(&before);
+    CHECK(DataTransfer_AppendBytes(2,payload,8175) == -1); /* Would exactly fill 8192. */
+    DataTransfer_GetSnapshot(&after);
+    CHECK(after.ramLength == before.ramLength && after.head == before.head);
+    CHECK(!DataTransfer_AppendBytes(2,payload,8174)); /* One byte below flush boundary. */
+    CHECK(DataTransfer_ReadPending(0,expected,sizeof(expected)) == sizeof(expected));
+    DataTransfer_StopTransmit();
+    SendEquals(expected,sizeof(expected));
+    puts("PASS active TX rejects flush/overflow before appending a record; snapshot remains intact");
+}
+static void FlashWrap(void)
+{
+    static uint8_t payload[8184], expected[65*8192];
+    DataTransferSnapshot s;
+    unsigned record;
+    CHECK(DATA_TRANSFER_FLASH_TOTAL_SIZE == 4*DATA_TRANSFER_FLASH_ERASE_SIZE);
+    DataTransfer_TestReset();
+    for (record=0;record<97;++record) {
+        memset(payload,(uint8_t)record,sizeof(payload));
+        CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+        CHECK(SpiFlash_TestGetEraseCount() == 1U+record/32U);
+        if (record >= 32) {
+            uint8_t *p=expected+(record-32)*8192;
+            memset(p,0,8); p[4]=2;p[5]=2;p[6]=0x1F;p[7]=0xF8;
+            memcpy(p+8,payload,sizeof(payload));
+        }
+    }
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.tail == DATA_TRANSFER_FLASH_DATA_START+DATA_TRANSFER_FLASH_ERASE_SIZE);
+    CHECK(DataTransfer_GetPendingLength() == sizeof(expected));
+    ReadEquals(expected,sizeof(expected));
+    DataTransfer_TestResetRuntimeOnly();
+    CHECK(DataTransfer_GetPendingLength() == sizeof(expected));
+    ReadEquals(expected,sizeof(expected));
+    SendEquals(expected,sizeof(expected));
+    puts("PASS flash wrap discards the entire erased physical block; remaining FIFO survives reset");
+}
+static void W32(uint8_t *p, uint32_t value)
+{
+    p[0]=(uint8_t)(value>>24); p[1]=(uint8_t)(value>>16);
+    p[2]=(uint8_t)(value>>8); p[3]=(uint8_t)value;
+}
+static void LegacyMetadata(void)
+{
+    uint8_t record[24], page[256], actual[256];
+    uint32_t i,slot,sum;
+    DataTransferSnapshot s;
+    DataTransfer_TestReset();
+    memset(page,0xA9,sizeof(page));
+    for(i=0;i<65536;i+=256)
+        CHECK(!SpiFlash_PageProgram(DATA_TRANSFER_FLASH_DATA_START+i,page,sizeof(page)));
+    /* Old firmware used 64 KiB data blocks AND a 64 KiB metadata journal.
+       The latest valid entry is beyond the first 8 KiB of that journal. */
+    for(slot=0;slot<=40;++slot) {
+        memset(record,0,sizeof(record));
+        W32(record,0x44545846UL); record[5]=1; record[7]=24;
+        W32(record+8,slot+1);
+        W32(record+12,DATA_TRANSFER_FLASH_DATA_START+(slot==40 ? 65536:0));
+        W32(record+16,DATA_TRANSFER_FLASH_DATA_START);
+        sum=0;
+        for(i=0;i<20;++i) sum=sum*31U+record[i];
+        W32(record+20,~sum);
+        CHECK(!SpiFlash_PageProgram(slot*256,record,sizeof(record)));
+    }
+    CHECK(DataTransfer_GetPendingLength()==65536);
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.metadataSequence==41);
+    for(i=0;i<65536;i+=sizeof(page)) {
+        CHECK(DataTransfer_ReadPending(i,actual,sizeof(actual))==sizeof(actual));
+        CHECK(!memcmp(actual,page,sizeof(actual)));
+    }
+    CHECK(!DataTransfer_AppendBytes(2,page,1));
+    CHECK(DataTransfer_GetPendingLength()==65545);
+    DataTransfer_TestWarmReset();
+    CHECK(DataTransfer_GetPendingLength()==65536);
+    puts("PASS legacy 64 KiB blocks and metadata beyond 8 KiB remain readable after upgrade");
+}
+static void MetadataRolloverAndWriteFailure(void)
+{
+    static uint8_t payload[8184], expected[8192];
+    DataTransferSnapshot s;
+    unsigned i;
+    memset(payload,0x6D,sizeof(payload));
+    memset(expected,0,8);expected[4]=2;expected[5]=2;expected[6]=0x1F;expected[7]=0xF8;
+    memcpy(expected+8,payload,sizeof(payload));
+    DataTransfer_TestReset();
+    for(i=0;i<300;++i) {
+        CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+        if(i<299) SendEquals(expected,sizeof(expected));
+    }
+    DataTransfer_TestResetRuntimeOnly();
+    CHECK(DataTransfer_GetPendingLength()==8192);
+    ReadEquals(expected,sizeof(expected));
+    puts("PASS metadata journal rollover and reboot recovery after 599 updates");
+
+    DataTransfer_TestReset();
+    SpiFlash_TestSetProgramPersists(0);
+    CHECK(DataTransfer_AppendBytes(2,payload,sizeof(payload))==-1);
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.flashLastError==5 && s.flashLastOffset==0);
+    CHECK(s.head==DATA_TRANSFER_FLASH_DATA_START && s.ramLength==8192);
+    CHECK(DataTransfer_AppendBytes(2,payload,1)==-1);
+    CHECK(DataTransfer_GetPendingLength()==8192);
+    ReadEquals(expected,sizeof(expected));
+    SpiFlash_TestSetProgramPersists(1);
+    SendEquals(expected,sizeof(expected));
+    puts("PASS failed flash verification retains full RAM buffer, rejects overflow, can still send");
+}
+static void PowerLossSafety(void)
+{
+    static uint8_t payload[8184];
+    uint8_t record[24], existing[256];
+    DataTransferSnapshot s;
+    uint32_t writes,erases,i,sum;
+    memset(payload,0x6D,sizeof(payload));
+    DataTransfer_TestReset();
+    CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+    /* Data at head was programmed, but head's metadata was not committed. */
+    memset(existing,0x93,sizeof(existing));
+    CHECK(!SpiFlash_PageProgram(DATA_TRANSFER_FLASH_DATA_START+8192,existing,sizeof(existing)));
+    DataTransfer_TestWarmReset();
+    CHECK(DataTransfer_GetPendingLength()==8192);
+    writes=SpiFlash_TestGetProgramCount(); erases=SpiFlash_TestGetEraseCount();
+    CHECK(DataTransfer_AppendBytes(2,payload,sizeof(payload))==-1);
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.flashLastError==7 && s.head==DATA_TRANSFER_FLASH_DATA_START+8192);
+    CHECK(SpiFlash_TestGetProgramCount()==writes && SpiFlash_TestGetEraseCount()==erases);
+    CHECK(DataTransfer_StartTransmit()==-1);
+    CHECK(!DataTransfer_ClearPending());
+    CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+    CHECK(DataTransfer_GetPendingLength()==8192);
+
+    for(i=0;i<3;++i) {
+        DataTransfer_TestReset();
+        memset(record,0,sizeof(record));
+        W32(record,0x44545846UL); record[5]=1; record[7]=24;
+        W32(record+12,i==0 ? 0xFFFFFFFFUL:DATA_TRANSFER_FLASH_DATA_START+1);
+        W32(record+16,DATA_TRANSFER_FLASH_DATA_START);
+        sum=0;
+        { unsigned j; for(j=0;j<20;++j) sum=sum*31U+record[j]; }
+        W32(record+20,~sum);
+        if(i==2) record[20]^=1; /* torn/corrupt record checksum */
+        CHECK(!SpiFlash_PageProgram(0,record,sizeof(record)));
+        CHECK(!DataTransfer_GetPendingLength());
+        DataTransfer_GetSnapshot(&s);
+        CHECK(s.head==DATA_TRANSFER_FLASH_DATA_START && s.tail==s.head);
+        CHECK(s.flashLastError==8);
+        writes=SpiFlash_TestGetProgramCount();
+        CHECK(DataTransfer_AppendBytes(2,payload,1)==-1);
+        CHECK(SpiFlash_TestGetProgramCount()==writes);
+        CHECK(!DataTransfer_ReadPending(0xFFFFFFFFUL,existing,sizeof(existing)));
+        CHECK(!DataTransfer_ClearPending());
+        DataTransfer_TestWarmReset();
+        CHECK(!DataTransfer_GetPendingLength());
+        CHECK(!DataTransfer_AppendBytes(2,payload,1));
+    }
+    puts("PASS torn metadata, invalid/alignment pointers and orphan programmed block are bounded; clear resumes");
+}
+static void TornMetadataPrefixes(void)
+{
+    static uint8_t payload[8184];
+    uint8_t record[24];
+    DataTransferSnapshot s;
+    uint32_t cut,i,sum;
+    memset(payload,0x42,sizeof(payload));
+    memset(record,0,sizeof(record));
+    W32(record,0x44545846UL);record[5]=1;record[7]=24;
+    W32(record+8,2);W32(record+12,DATA_TRANSFER_FLASH_DATA_START+16384);
+    W32(record+16,DATA_TRANSFER_FLASH_DATA_START);
+    sum=0;for(i=0;i<20;++i)sum=sum*31U+record[i];W32(record+20,~sum);
+    for(cut=0;cut<=sizeof(record);++cut) {
+        DataTransfer_TestReset();
+        CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+        if(cut) CHECK(!SpiFlash_PageProgram(256,record,cut));
+        DataTransfer_TestWarmReset();
+        CHECK(DataTransfer_GetPendingLength()<DATA_TRANSFER_FLASH_TOTAL_SIZE);
+        DataTransfer_GetSnapshot(&s);
+        CHECK(s.head==DATA_TRANSFER_FLASH_DATA_START+(cut==24 ? 16384:8192));
+        CHECK(s.tail==DATA_TRANSFER_FLASH_DATA_START && !s.ramLength);
+        if(cut>0 && cut<24) {
+            CHECK(s.flashLastError==8);
+            CHECK(DataTransfer_AppendBytes(2,payload,1)==-1);
+            CHECK(DataTransfer_StartTransmit()==-1);
+        }
+        CHECK(!DataTransfer_ClearPending());
+        CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+        DataTransfer_TestWarmReset();
+        CHECK(DataTransfer_GetPendingLength()==8192);
+    }
+    /* Last metadata slot torn: clear must roll over, not reprogram that slot. */
+    DataTransfer_TestReset();
+    for(i=0;i<DATA_TRANSFER_FLASH_METADATA_SIZE;i+=256)
+        CHECK(!SpiFlash_PageProgram(i,record,i+256==DATA_TRANSFER_FLASH_METADATA_SIZE ? 12:24));
+    CHECK(DataTransfer_GetPendingLength()==16384);
+    DataTransfer_GetSnapshot(&s);CHECK(s.flashLastError==8);
+    CHECK(!DataTransfer_ClearPending());
+    DataTransfer_TestWarmReset();CHECK(!DataTransfer_GetPendingLength());
+    /* Erase interrupted after clearing the first journal page: old records
+       later in the sector must not be interpreted as RAM lengths/pointers. */
+    DataTransfer_TestReset();
+    CHECK(!SpiFlash_PageProgram(256,record,sizeof(record)));
+    CHECK(!DataTransfer_GetPendingLength());
+    CHECK(!DataTransfer_ClearPending());
+    CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+    DataTransfer_TestWarmReset();
+    CHECK(DataTransfer_GetPendingLength()==8192);
+    puts("PASS all 25 metadata prefix cuts, torn last slot and partial journal erase remain bounded");
+}
 int main(void)
 {
     const unsigned lengths[] = {1,2,493,494,502,503,1024};
@@ -114,6 +417,14 @@ int main(void)
         CHECK(!s.transmitActive && DataTransfer_GetPendingLength()==9); /* requires another CMD09 */
     }
     RetryAndAppend();
+    InternalRamStorage();
+    Pattern64K();
+    AppendWhileSendingLimit();
+    FlashWrap();
+    LegacyMetadata();
+    MetadataRolloverAndWriteFailure();
+    PowerLossSafety();
+    TornMetadataPrefixes();
     puts("DATA_TRANSFER_V08 PASS boundaries, padding, sequence, UTC, auto-stop and restart isolation");
     return 0;
 }

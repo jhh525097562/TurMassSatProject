@@ -24,18 +24,20 @@ AT+DTPRINT
 
 数传记录格式：
 timestamp[4] + format[1] + type[1] + length[2] + payload[length]
-format=0x01 表示字符串，format=0x02 表示 hex/二进制。SPI2 数传帧格式为 sync[4] + dataLength[2] + packetSeq[2] + data[0..501] + checksum[2]。单条记录可跨多个 512 字节 SPI2 帧；例如 512 字节 payload 加 8 字节记录头会拆为至少 2 包。中途停止、掉电或重启时，未确认清理的 pending 数据保留，允许重传和重复接收，但不允许丢失 pending 数据。
+format=0x01 表示字符串，format=0x02 表示 hex/二进制。SPI2 数传帧格式为 sync[4] + dataLength[2] + packetSeq[2] + data[0..501] + checksum[2]。单条记录可跨多个 512 字节 SPI2 帧；例如 512 字节 payload 加 8 字节记录头会拆为至少 2 包。中途停止允许重传和重复接收。正常提交到 Flash 的数据可在重启后读出；未写满 8KB 的 RAM 尾部以及掉电中断的写入允许丢失，不保证断电后的数据完整性。元数据只接受校验通过且地址合法、8KB 对齐的记录，异常时阻止继续写入，避免使用损坏的指针。
 
 数传64K测试数据写入：
 AT+DTFILL64K
 向数传 pending 区追加 65536 字节测试 payload。数据按英文大写字母 `A` 到 `Z` 循环生成，内部拆成 128 条 binary record，每条 payload 512 字节，record type 固定为 `0x7E`。执行成功打印：
 DTFILL64K OK bytes=65536 records=128
+两块数传缓存均位于片内 RAM，各为 8KB；每累计 8KB 就写入 Flash。同一 256KB 擦除块内依次写入 32 个 8KB，不会每写 8KB 就擦除整块。首次成功执行本命令时，65536 字节进入 Flash，另有 1024 字节记录尾部暂留 RAM。
 连续调用两次后，会追加 128KB 的 A-Z 循环 payload，可用 `AT+DTPRINT` 导出查看；导出内容中每 512 字节 payload 前仍包含正常的 8 字节 record header。
 
 数传pending清空：
 AT+DTCLEAR
 清空当前待数传 pending 数据和 metadata。做 64K/128K 测试前建议先执行一次，避免旧 metadata 指向的历史 flash 内容出现在 `AT+DTPRINT` 开头。执行成功打印：
 DTCLEAR OK
+这条指令会丢弃全部待数传数据，并擦除元数据所在的 256KB 扇区、重新保存空队列状态；数据区在后续重新使用时按 256KB 扇区擦除。
 
 SPI5 flash写读诊断：
 AT+DTFLASHTEST
@@ -64,7 +66,7 @@ DTFLASHSTAT SR1=00 SR2=00
 
 SPI5 flash固定地址dump：
 AT+DTFLASHDUMP
-读取 metadata 起始地址、data sector 0 起始地址、下一个 256KB 物理擦除块起始地址各 16 字节，用于对比擦写是否生效。当前 flash 按 256KB 物理块擦除，每个物理块内连续放置 4 个 64KB 逻辑数据块。输出示例：
+读取 metadata 起始地址、data sector 0 起始地址、下一个 256KB 物理擦除块起始地址各 16 字节，用于对比擦写是否生效。当前 flash 按 256KB 物理块擦除，每个物理块内连续放置 32 个 8KB 逻辑数据块。输出示例：
 addr=00000000 data=...
 addr=00040000 data=...
 addr=00080000 data=...
@@ -114,3 +116,7 @@ AT+SETPARAM=6,0,11776,0,0,0,0,22,69536,509100000,126,42,255,255
 AT+SETMODE=7
 AT+STATE
 AT+TM
+
+数传掉电保护（2026-11-25）：
+`AT+DTFILL64K` 返回 `flashErr=7` 表示下一写入位置不是空白，可能是上次掉电留下的未提交数据；`flashErr=8` 表示元数据读取失败、记录损坏或地址不合法；`flashErr=6` 表示元数据擦除、写入或读回校验失败。这些状态会阻止继续入队或开始新的数传发送，不使用异常指针访问内存。确认可以丢弃队列后，执行 `AT+DTCLEAR`；只有它成功返回后才重新写入。
+本保护允许丢失断电前的数据，不提供任意断电时刻的数据恢复保证。SDRAM 故障时数传本身不依赖它，但采集、扫频仍依赖 SDRAM。
