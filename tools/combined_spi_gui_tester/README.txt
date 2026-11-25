@@ -1,6 +1,6 @@
 TMS570 SPI1/SPI2 Combined GUI Tester v0.3
 
-ROOT APP 1.0.3 (2026-11-24, section 1.2, 120-byte telemetry)
+ROOT APP 1.0.3 (2026-11-25, section 1.3, 120-byte telemetry, EB 90 header)
 
   ROOT production: SPI1 SLAVE mode 0; SPI2 MASTER mode 1.
   ROOT test:       SPI1 SLAVE mode 0; SPI2 SLAVE mode 1.
@@ -209,7 +209,7 @@ Telemetry is DATA0..119 in one continuous CS-low transfer, without tail padding.
 The MCU uses 60 MSB-first 16-bit words (high byte first); the host sends 960
 clocks before releasing CS. There is no 20-ms wait inside those 120 bytes.
 The very first transaction must contain valid preloaded telemetry. The reader
-checks 90 EB and B119=sum(B2..B118) modulo 256 in the same transaction as the
+checks EB 90 and B119=sum(B2..B118) modulo 256 in the same transaction as the
 command/poll. ADC is B44..B51; only ACM channels 4..8 remain at B70..B109;
 reset/load/faults are B110..B118. Each valid response is logged; visible text is
 bounded. Daily logs use logs\spi1_YYYYMMDD.log and

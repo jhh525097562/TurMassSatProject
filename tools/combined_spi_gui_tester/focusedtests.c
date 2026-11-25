@@ -627,7 +627,7 @@ static int RunSpi1PollingTests(void)
     g_tickCount = MockTickCount;
     mock.transfers = mock.spi1Commands = mock.spi1Fail = mock.spi1Polls = 0U;
     memset(mock.telemetry, 0, sizeof(mock.telemetry));
-    mock.telemetry[0] = 0x90U; mock.telemetry[1] = 0xEBU;
+    mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U;
     mock.telemetry[23] = 17U;
     mock.telemetry[119] = Checksum8(mock.telemetry, 2U, 118U);
     InterlockedExchange(&g_app.spi1TelemetryEnabled, 1);
@@ -805,7 +805,7 @@ static int RunFocusedTests(void)
     InterlockedExchange(&g_app.spi1TelemetryEnabled, 1);
     mock.opens = mock.transfers = 0U;
     memset(mock.telemetry, 0, sizeof(mock.telemetry));
-    mock.telemetry[0] = 0x90U; mock.telemetry[1] = 0xEBU;
+    mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U;
     mock.telemetry[119] = Checksum8(mock.telemetry, 2U, 118U);
     mock.telemetryStep = 2U;
     SendSpi1Command();
@@ -823,7 +823,7 @@ static int RunFocusedTests(void)
     DestroyWindow(parent);
     g_app.spi1Device = g_app.cmdSelect = g_app.cmdParams = NULL;
     memset(mock.telemetry, 0, sizeof(mock.telemetry));
-    mock.telemetry[0] = 0x90U; mock.telemetry[1] = 0xEBU; mock.telemetry[20] = 7U;
+    mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U; mock.telemetry[20] = 7U;
     mock.telemetry[119] = Checksum8(mock.telemetry, 2U, 118U);
     mock.telemetryStep = 2U;
     mock.transfers = 0U;

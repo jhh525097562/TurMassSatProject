@@ -167,7 +167,7 @@ try {
         if(!$matches.Count){throw 'No GUI telemetry'}
         [byte[]]$tm=($matches[$matches.Count-1].Groups[1].Value.Trim() -split ' +') | ForEach-Object {[Convert]::ToByte($_,16)}
         $sum=0; for($j=2;$j -lt 119;$j++){$sum+=$tm[$j]}
-        if($tm.Length -ne 120 -or $tm[0] -ne 144 -or $tm[1] -ne 235 -or $tm[119] -ne ($sum -band 255)){throw 'Telemetry length/header/checksum'}
+        if($tm.Length -ne 120 -or $tm[0] -ne 235 -or $tm[1] -ne 144 -or $tm[119] -ne ($sum -band 255)){throw 'Telemetry length/header/checksum'}
         return ,$tm
     }
     function Check([bool]$condition,[string]$message) {if(!$condition){throw $message};$log.WriteLine('PASS '+$message)}

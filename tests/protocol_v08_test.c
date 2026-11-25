@@ -145,7 +145,7 @@ static void Telemetry(void)
         CHECK(tm[18] == (uint8_t)(indices[i] >> 8) && tm[19] == (uint8_t)indices[i]);
         CHECK(tm[119] == FpgaChecksum(tm, 2, 118));
     }
-    CHECK(tm[0] == 0x90U && tm[1] == 0xEBU);
+    CHECK(tm[0] == 0xEBU && tm[1] == 0x90U);
     CHECK(FpgaReadBe16(tm + 2) == (uint16_t)-1376);
     CHECK(FpgaReadBe16(tm + 4) == (uint16_t)-32640);
     CHECK(FpgaReadBe16(tm + 6) == 0U && FpgaReadBe16(tm + 16) == (uint16_t)-576);
@@ -177,7 +177,7 @@ static void Telemetry(void)
     g_hostTelemetry.heapPeak = 0U;
     FpgaProtocol_TestBuildTelemetry(tm);
     CHECK(tm[112] == 0U && tm[119] == FpgaChecksum(tm, 2, 118));
-    puts("PASS 120-byte telemetry: 90 EB, ADC, RX, ACM4..8, reset/load/faults, checksum, no trailing bytes");
+    puts("PASS 120-byte telemetry: EB 90, ADC, RX, ACM4..8, reset/load/faults, checksum, no trailing bytes");
 }
 
 static void BoundsAndPersistence(void)
@@ -323,7 +323,7 @@ static void ReceiveTriggersTelemetry(void)
     memcpy(saved, g_fpga.txFrame, sizeof(saved));
 
     /* Nothing on MOSI is needed to make the very first telemetry available. */
-    CHECK(saved[0] == 0x90U && saved[1] == 0xEBU);
+    CHECK(saved[0] == 0xEBU && saved[1] == 0x90U);
     CHECK(saved[119] == FpgaChecksum(saved, 2, 118));
     ExchangePreloadedFrame(poll, tx);
     CHECK(memcmp(tx, saved, sizeof(tx)) == 0);
@@ -350,14 +350,14 @@ static void ReceiveTriggersTelemetry(void)
     FpgaProtocol_Process();
     CHECK(g_fpga.rxFrameCount == 1U && g_fpga.spiTransferNeedsRearm == 0U);
     ExchangePreloadedFrame(poll, tx);
-    CHECK(tx[0] == 0x90U && tx[23] == 17U);
+    CHECK(tx[0] == 0xEBU && tx[23] == 17U);
     CHECK(tx[119] == FpgaChecksum(tx, 2, 118));
     FpgaProtocol_Process();
 
     /* Clocking zeros also shifts out preloaded data, without RC side effects. */
     ops = FlashTxn_TestOperations();
     ExchangePreloadedFrame((uint8_t[10]){0}, tx);
-    CHECK(tx[0] == 0x90U && tx[23] == 17U);
+    CHECK(tx[0] == 0xEBU && tx[23] == 17U);
     FpgaProtocol_Process();
     CHECK(g_fpga.rxFrameCount == 1U && FlashTxn_TestOperations() == ops);
     puts("PASS preloaded full-duplex snapshot: first CS, immutable in flight, command effects next CS, no dummy transfers");
@@ -383,7 +383,7 @@ static void TelemetryOnlyRequest(void)
     for (i = 0; i < 100U; ++i) {
         ExchangePreloadedFrame(poll, tx);
         CHECK(g_spiRx.head == g_spiRx.tail && g_spiRx.overflows == 0U);
-        CHECK(tx[0] == 0x90U && tx[1] == 0xEBU && tx[23] == 17U);
+        CHECK(tx[0] == 0xEBU && tx[1] == 0x90U && tx[23] == 17U);
         CHECK(tx[119] == FpgaChecksum(tx, 2, 118));
         FpgaProtocol_Process();
         CHECK(g_fpga.spiTransferNeedsRearm == 0U);

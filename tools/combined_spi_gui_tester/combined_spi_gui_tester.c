@@ -3423,7 +3423,7 @@ static int TakeSpi1Command(Spi1CommandQueue* queue, uint8_t* tx,
 
 static int ValidateTelemetry(const uint8_t* rx)
 {
-    return ((rx[0] == 0x90U) && (rx[1] == 0xEBU) &&
+    return ((rx[0] == 0xEBU) && (rx[1] == 0x90U) &&
             (Checksum8(rx, 2U, 118U) == rx[119])) ? 0 : -1;
 }
 
@@ -5881,8 +5881,8 @@ static int RunSelftest(void)
         return 1;
     }
     (void)memset(tm, 0, sizeof(tm));
-    tm[0] = 0x90U;
-    tm[1] = 0xEBU;
+    tm[0] = 0xEBU;
+    tm[1] = 0x90U;
     tm[19] = 32U;
     tm[20] = 3U;
     tm[21] = 2U;
@@ -5924,9 +5924,9 @@ static int RunSelftest(void)
         return 1;
     }
     tm[118] ^= 1U;
-    tm[0] = 0xEBU; tm[1] = 0x90U;
+    tm[0] = 0x90U; tm[1] = 0xEBU;
     if (ValidateTelemetry(tm) == 0) {
-        printf("SELFTEST FAIL legacy telemetry header accepted\n");
+        printf("SELFTEST FAIL reversed telemetry header accepted\n");
         return 1;
     }
     free(records.data);
