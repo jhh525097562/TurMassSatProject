@@ -155,10 +155,11 @@ typedef struct {
     TRM_AcmCalibResult acmResult;
     SatPayloadLastRx lastRx;
     TK8710CaptureInfo capture;
-    int16_t adcBasebandTempC;
-    int16_t adcRfTempC;
-    uint16_t adcRf3v3Mv;
-    uint16_t adcRf1v2Mv;
+    int16_t adcArmTempC; /* ADC1 / AD1IN0 */
+    int16_t adcPaTempC; /* ADC2 / AD1IN1 */
+    uint16_t adcRf3v3Mv; /* ADC3 / AD1IN2 */
+    uint16_t adcRf1v2Mv; /* ADC4 / AD1IN3 */
+    uint16_t adcPaMv; /* ADC5 / AD1IN4, PA supply mV */
     TRM_SweepResultInfo sweep;
     uint16_t sweepFrequencyIndex; /* zero-based current point; zero when idle */
 } SatPayloadTelemetry;

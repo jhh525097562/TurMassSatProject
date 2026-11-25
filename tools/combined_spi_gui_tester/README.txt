@@ -1,10 +1,10 @@
 TMS570 SPI1/SPI2 Combined GUI Tester v0.3
 
-ROOT APP 1.0.3 (2026-11-25, section 1.3, 120-byte telemetry, EB 90 header)
+ROOT APP 1.0.3 (2026-11-25, section 1.3, 122-byte telemetry, EB 90 header)
 
   ROOT production: SPI1 SLAVE mode 0; SPI2 MASTER mode 1.
   ROOT test:       SPI1 SLAVE mode 0; SPI2 SLAVE mode 1.
-  Both profiles:   continuous 120-byte SPI1 transfers; full 512-byte SPI2 frames;
+  Both profiles:   continuous 122-byte SPI1 transfers; full 512-byte SPI2 frames;
                    8-bit MSB first; LIN UART, COM6 / 115200 / 8N1 by default.
                    Flow control, DTR and RTS are off.
   ROOT test uses SPI2 DMA; production retains the SPI2 master transport.
@@ -164,7 +164,7 @@ The parent must validate firmware/port/wiring before driving these controls.
 SPI1 commands and telemetry
 
 Start SPI1 TM opens one adapter handle. Each request makes exactly ONE
-120-byte SPIWriteRead call: MOSI carries a 10-byte command/poll plus 110 zeros;
+122-byte SPIWriteRead call: MOSI carries a 10-byte command/poll plus 112 zeros;
 MISO simultaneously carries the full preloaded telemetry snapshot, from byte 0.
 No extra zero transactions, 20/50-ms response gaps or 2-second read loop remain.
 The MCU preloads its first snapshot at initialization. After a completed
@@ -175,7 +175,7 @@ After a long idle, the first frame still contains the previously loaded snapshot
 
 With TM RX on, the first idle poll starts after 1000 ms; later polls start
 1000 ms after the previous request START. Commands reset that timer. An idle
-poll is 76 25 00 00 00 00 00 00 00 00 plus 110 zeros. It has no RC queue,
+poll is 76 25 00 00 00 00 00 00 00 00 plus 112 zeros. It has no RC queue,
 counter/log or Flash side effects; physical RX is counted. Zero/FF input also
 shifts out preloaded telemetry but does not execute a command.
 Report telemetry reads use the same single-call contract. Bad checksum/header
@@ -192,26 +192,26 @@ submissions and real adapter clock continuity still need hardware validation.
 CMD_09 does not suspend SPI1 telemetry or automatically start a USB capture;
 SPI2 operates independently. Params 1 starts DT and Params 0 stops DT.
 
-Every normal or manual SPI1 command transfers one 120-byte transaction. The normal
+Every normal or manual SPI1 command transfers one 122-byte transaction. The normal
 builder puts its 10-byte command at the beginning and zero-fills the remainder.
-Manual raw SPI1 frame accepts 1..120 hex bytes and zero-pads to 120 bytes without
-altering any supplied byte or checksum. Empty input and more than 120 bytes are
+Manual raw SPI1 frame accepts 1..122 hex bytes and zero-pads to 122 bytes without
+altering any supplied byte or checksum. Empty input and more than 122 bytes are
 rejected. Manual report sends follow the same transfer contract.
 
   Manual short contents: 76 25 09
   Manual CMD_09:          76 25 09 01 00 00 00 00 00 0A
   Manual long contents:  76 25 09 01 00 00 00 00 00 0A AA BB
 
-All three examples generate 120 wire bytes. Short/long negative report cases
+All three examples generate 122 wire bytes. Short/long negative report cases
 describe malformed transfer contents, not physically short/long SPI transfers.
 
-Telemetry is DATA0..119 in one continuous CS-low transfer, without tail padding.
-The MCU uses 60 MSB-first 16-bit words (high byte first); the host sends 960
-clocks before releasing CS. There is no 20-ms wait inside those 120 bytes.
+Telemetry is DATA0..121 in one continuous CS-low transfer, without tail padding.
+The MCU uses 61 MSB-first 16-bit words (high byte first); the host sends 976
+clocks before releasing CS. There is no 20-ms wait inside those 122 bytes.
 The very first transaction must contain valid preloaded telemetry. The reader
-checks EB 90 and B119=sum(B2..B118) modulo 256 in the same transaction as the
-command/poll. ADC is B44..B51; only ACM channels 4..8 remain at B70..B109;
-reset/load/faults are B110..B118. Each valid response is logged; visible text is
+checks EB 90 and B121=sum(B2..B120) modulo 256 in the same transaction as the
+command/poll. ADC is B44..B53; only ACM channels 4..8 remain at B72..B111;
+reset/load/faults are B112..B120. Each valid response is logged; visible text is
 bounded. Daily logs use logs\spi1_YYYYMMDD.log and
 logs\spi2_YYYYMMDD.log under the working directory.
 
@@ -318,3 +318,16 @@ SKIP reasons. The separate ROOT test monitor/DTFILL64K verification provides
 wire checks without promoting these incomplete report scenarios to PASS.
 TC-12 rollback is manual-only because it writes the boot flag and resets the
 board; verify and clear that flag as part of a dedicated rollback test.
+
+ADC channel mapping (2026-11-25 protocol section 1.3)
+---------------------------------------------------
+The document names inputs ADC0..ADC4; the board names them ADC1..ADC5.
+B44..B45: ADC1 / AD1IN0 / W14, ARM temperature, signed degrees C.
+B46..B47: ADC2 / AD1IN1 / V17, PA temperature, signed degrees C.
+B48..B49: ADC3 / AD1IN2 / V18, RF 3.3 V, unsigned mV.
+B50..B51: ADC4 / AD1IN3 / T17, RF 1.2 V, unsigned mV.
+B52..B53: ADC5 / AD1IN4 / U18, PA voltage, unsigned mV.
+All five values are big-endian 16-bit. Voltage inputs use 1/2 dividers.
+RX status is B54..B61, with B59..B61 reserved zero.
+Firmware UART prints only DT TX seq=<wire packet number> for each completed
+SPI2 data frame. It does not enqueue these diagnostics as new data records.

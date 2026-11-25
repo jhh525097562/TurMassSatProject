@@ -9,11 +9,11 @@ extern "C"
 #endif
 
 #define FPGA_PROTOCOL_RC_FRAME_LEN 10U
-/* Telemetry poll: 76 25 00 00 00 00 00 00 00 00, padded to 120.
- * Every transaction simultaneously shifts out a preloaded 120-byte snapshot.
+/* Telemetry poll: 76 25 00 00 00 00 00 00 00 00, padded to 122.
+ * Every transaction simultaneously shifts out a preloaded 122-byte snapshot.
  * Command effects appear in the next snapshot, after foreground processing. */
-#define FPGA_PROTOCOL_TM_FRAME_LEN 120U
-/* One CS-low transaction: 60 MSB-first 16-bit words, 120 wire bytes. */
+#define FPGA_PROTOCOL_TM_FRAME_LEN 122U
+/* One CS-low transaction: 61 MSB-first 16-bit words, 122 wire bytes. */
 #define FPGA_PROTOCOL_SPI_TRANSFER_LEN FPGA_PROTOCOL_TM_FRAME_LEN
 #define FPGA_PROTOCOL_SPI_WORD_COUNT (FPGA_PROTOCOL_SPI_TRANSFER_LEN / 2U)
 

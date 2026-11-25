@@ -1068,10 +1068,11 @@ static void SatPayloadUpdateTelemetry(void)
     }
 #endif
     if (AdcTelemetry_Read(&adcValues) == 0) {
-        next.adcBasebandTempC = adcValues.basebandTempC;
-        next.adcRfTempC = adcValues.rfTempC;
+        next.adcArmTempC = adcValues.armTempC;
+        next.adcPaTempC = adcValues.paTempC;
         next.adcRf3v3Mv = adcValues.rf3v3Mv;
         next.adcRf1v2Mv = adcValues.rf1v2Mv;
+        next.adcPaMv = adcValues.paMv;
     } else {
         AppFaults_Set(APP_FAULT_ADC1);
         AppFaults_Set(APP_FAULT_ADC2);

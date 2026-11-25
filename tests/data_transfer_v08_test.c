@@ -5,8 +5,16 @@
 #include <string.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
 static uint16_t R16(const uint8_t *p) { return (uint16_t)((p[0]<<8)|p[1]); }
+static uint32_t sentLogCount;
+static uint16_t lastLoggedPacket;
+void DataTransfer_LogPacketSent(uint16_t packetSeq)
+{
+    ++sentLogCount;
+    lastLoggedPacket = packetSeq;
+}
 static void Transfer(uint8_t *frame)
 {
+    uint32_t logsBefore = sentLogCount;
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
     CHECK(DataTransfer_TestCopyArmedFrame(frame) == 1);
     DataTransfer_TestSetSpi2Status(512, 12, 0, 0, 0);
@@ -15,16 +23,20 @@ static void Transfer(uint8_t *frame)
     DataTransfer_Process();
     CHECK(DataTransfer_TestCopyLastFrame(frame) == 1);
 #endif
+    CHECK(sentLogCount == logsBefore + 1U);
+    CHECK(lastLoggedPacket == R16(frame + 6));
 }
 static void RetryAndAppend(void)
 {
     uint8_t data[1000], frame[512], retry[512];
     DataTransferSnapshot s;
+    uint32_t logsBefore = sentLogCount;
     memset(data,0x37,sizeof(data));
     DataTransfer_TestReset();
     CHECK(!DataTransfer_StartTransmit());
     DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
     CHECK(!s.transmitActive); /* starting an empty queue stops */
+    CHECK(sentLogCount == logsBefore);
     CHECK(!DataTransfer_AppendBytes(2,data,sizeof(data)));
     CHECK(!DataTransfer_StartTransmit());
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
@@ -41,6 +53,7 @@ static void RetryAndAppend(void)
     DataTransfer_TestSetSendResult(0);
 #endif
     CHECK(!memcmp(frame,retry,512));
+    CHECK(sentLogCount == logsBefore); /* no success log for a failed/partial frame */
     CHECK(DataTransfer_GetPendingLength() == 1008);
     Transfer(frame);
     CHECK(R16(frame+6) == 0);
@@ -60,6 +73,10 @@ static void RetryAndAppend(void)
     Transfer(frame); CHECK(R16(frame+6) == 0 && R16(frame+4) == 28);
     DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
     CHECK(!s.transmitActive && !DataTransfer_GetPendingLength());
+    logsBefore = sentLogCount;
+    DataTransfer_Process();
+    CHECK(sentLogCount == logsBefore); /* idle calls never repeat the last log */
+    puts("PASS packet log once per completed frame, matching wire sequence, no failed/idle logs");
     puts("PASS empty start, identical error retry, append during TX, stop/restart sequence");
 }
 int main(void)

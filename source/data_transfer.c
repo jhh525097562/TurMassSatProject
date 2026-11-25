@@ -118,6 +118,18 @@ typedef struct
 static DataTransferContext g_dataTransfer;
 /* C runtime clears this .bss guard each boot; the SDRAM context is NOINIT. */
 static uint8_t g_dataTransferInitialized;
+
+#if defined(__TI_COMPILER_VERSION__)
+#pragma WEAK(DataTransfer_LogPacketSent)
+void DataTransfer_LogPacketSent(uint16_t packetSeq)
+#elif defined(__GNUC__)
+__attribute__((weak)) void DataTransfer_LogPacketSent(uint16_t packetSeq)
+#else
+void DataTransfer_LogPacketSent(uint16_t packetSeq)
+#endif
+{
+    (void)packetSeq;
+}
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
 /* Only the ESM callback advances this counter; foreground never clears it. */
 static volatile uint32_t g_dataTransferDmaErrorEpoch;
@@ -1326,8 +1338,18 @@ void DataTransfer_Init(void)
 void DataTransfer_Process(void)
 {
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    uint32_t sentBefore;
+    uint16_t packetSeq;
+
     DataTransferEnsureInitialized();
+    sentBefore = g_dataTransfer.txFramesSent;
+    packetSeq = g_dataTransfer.txPacketSeq;
     DataTransferProcessSpi2Slave();
+    /* Rearm first; printing must not delay preparation of the next DMA frame. */
+    if (g_dataTransfer.txFramesSent != sentBefore)
+    {
+        DataTransfer_LogPacketSent(packetSeq);
+    }
 #else
     int result;
 
@@ -1355,6 +1377,7 @@ void DataTransfer_Process(void)
     g_dataTransfer.txFramesSent++;
     g_dataTransfer.txPacketSeq++;
     g_dataTransfer.txFramePending = 0U;
+    DataTransfer_LogPacketSent(g_dataTransfer.lastPacketSeq);
     if ((g_dataTransfer.txFlashRead == g_dataTransfer.txFlashEnd) &&
         (g_dataTransfer.txRamRead == g_dataTransfer.txRamLength))
     {

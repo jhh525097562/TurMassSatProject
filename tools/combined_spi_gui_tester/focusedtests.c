@@ -88,7 +88,7 @@ static ErrorType MockTransfer(void* dev, SPICK_TYPE mode, SPIFIRSTBIT_TYPE bit,
     else if (tx[0] == 0x76U && tx[1] == 0x25U) mock.spi1Commands++;
     if (mock.spi1Fail) return ErrTimeOut;
     /* New wire contract: a complete reply fits in one SDK transfer. */
-    if (length != 120U || bit != ENDIAN_MSB) return ErrParam;
+    if (length != 122U || bit != ENDIAN_MSB) return ErrParam;
     if (mock.telemetryStep != 0U) {
         if (mock.telemetryStep == 2U) memcpy(rx, mock.telemetry, TM_LEN);
         mock.telemetryStep++;
@@ -617,7 +617,7 @@ static int RunRootProfileTests(void)
 static int RunSpi1PollingTests(void)
 {
     Spi1PollState state = {0};
-    const uint8_t poll[120] = {0x76U, 0x25U};
+    const uint8_t poll[122] = {0x76U, 0x25U};
     uint8_t tx[TM_LEN], request;
     uint32_t length, transfers, commands;
     char detail[128];
@@ -629,14 +629,14 @@ static int RunSpi1PollingTests(void)
     memset(mock.telemetry, 0, sizeof(mock.telemetry));
     mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U;
     mock.telemetry[23] = 17U;
-    mock.telemetry[119] = Checksum8(mock.telemetry, 2U, 118U);
+    mock.telemetry[121] = Checksum8(mock.telemetry, 2U, 120U);
     InterlockedExchange(&g_app.spi1TelemetryEnabled, 1);
     state.lastRequestMs = 100U;
     mock.elapsedMs = 1099U;
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == 0U);
     mock.elapsedMs = 1100U; mock.telemetryStep = 2U;
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.transfers == 1U);
-    CHECK_TEST(mock.length == 120U && memcmp(mock.tx, poll, 120) == 0);
+    CHECK_TEST(mock.length == 122U && memcmp(mock.tx, poll, 122) == 0);
     CHECK_TEST(!memcmp(state.telemetry, mock.telemetry, TM_LEN) && state.frameCount == 1U);
     CHECK_TEST(mock.spi1Polls == 1U && mock.spi1Commands == 0U);
     mock.elapsedMs = 1120U;
@@ -646,13 +646,13 @@ static int RunSpi1PollingTests(void)
     CHECK_TEST(QueueSpi1Command(&g_app.spi1Queue, tx, length, 0U, request) == 0);
     mock.elapsedMs = 1500U; mock.telemetryStep = 2U;
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.spi1Commands == 1U);
-    CHECK_TEST(state.lastRequestMs == 1500U && memcmp(mock.tx, tx, 120) == 0);
+    CHECK_TEST(state.lastRequestMs == 1500U && memcmp(mock.tx, tx, 122) == 0);
     CHECK_TEST(mock.transfers == 2U && state.frameCount == 2U);
     mock.elapsedMs = 2499U;
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == 2U);
     mock.elapsedMs = 2500U; mock.telemetryStep = 2U;
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.transfers == 3U);
-    CHECK_TEST(memcmp(mock.tx, poll, 120) == 0 && mock.spi1Polls == 2U);
+    CHECK_TEST(memcmp(mock.tx, poll, 122) == 0 && mock.spi1Polls == 2U);
 
     InterlockedExchange(&g_app.spi1TelemetryEnabled, 0);
     mock.elapsedMs = 5000U;
@@ -664,9 +664,9 @@ static int RunSpi1PollingTests(void)
     /* Corrupt or absent snapshot ends the transaction: never send dummy reads
      * and never replay a command that the board may already have executed. */
     CHECK_TEST(QueueSpi1Command(&g_app.spi1Queue, tx, length, 0U, request) == 0);
-    mock.telemetryStep = 2U; mock.telemetry[119] ^= 1U;
+    mock.telemetryStep = 2U; mock.telemetry[121] ^= 1U;
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == -1);
-    mock.telemetry[119] ^= 1U;
+    mock.telemetry[121] ^= 1U;
     commands = mock.spi1Commands; transfers = mock.transfers;
     mock.elapsedMs += 20U;
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0);
@@ -693,12 +693,12 @@ static int RunSpi1PollingTests(void)
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 0 && mock.transfers == transfers);
     mock.elapsedMs++; mock.telemetryStep = 2U;
     CHECK_TEST(Spi1MonitorStep(&state, (void*)1) == 1 && mock.transfers == transfers + 1U);
-    CHECK_TEST(memcmp(mock.tx, poll, 120) == 0);
+    CHECK_TEST(memcmp(mock.tx, poll, 122) == 0);
     g_tickCount = GetTickCount;
     mock.telemetryStep = 0U;
     DeleteCriticalSection(&g_app.spi1QueueLock);
     g_app.spi1QueueLockReady = 0;
-    printf("FOCUSED PASS SPI1 single 120-byte exchange: preloaded TM, 1s poll, timer reset, TM toggle, checksum/SDK failure, no dummy clocks/replay, timer wrap\n");
+    printf("FOCUSED PASS SPI1 single 122-byte exchange: preloaded TM, 1s poll, timer reset, TM toggle, checksum/SDK failure, no dummy clocks/replay, timer wrap\n");
     return 0;
 }
 
@@ -806,7 +806,7 @@ static int RunFocusedTests(void)
     mock.opens = mock.transfers = 0U;
     memset(mock.telemetry, 0, sizeof(mock.telemetry));
     mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U;
-    mock.telemetry[119] = Checksum8(mock.telemetry, 2U, 118U);
+    mock.telemetry[121] = Checksum8(mock.telemetry, 2U, 120U);
     mock.telemetryStep = 2U;
     SendSpi1Command();
     CHECK_TEST(mock.opens == 1U && mock.transfers == 1U && mock.length == SPI1_TRANSFER_LEN && mock.tx[2] == 0x09U);
@@ -824,18 +824,18 @@ static int RunFocusedTests(void)
     g_app.spi1Device = g_app.cmdSelect = g_app.cmdParams = NULL;
     memset(mock.telemetry, 0, sizeof(mock.telemetry));
     mock.telemetry[0] = 0xEBU; mock.telemetry[1] = 0x90U; mock.telemetry[20] = 7U;
-    mock.telemetry[119] = Checksum8(mock.telemetry, 2U, 118U);
+    mock.telemetry[121] = Checksum8(mock.telemetry, 2U, 120U);
     mock.telemetryStep = 2U;
     mock.transfers = 0U;
     count = mock.spi1Polls;
     CHECK_TEST(ReportReadTelemetryWithHandle((void*)1, tx, detail, sizeof(detail)) == 0);
     CHECK_TEST(mock.transfers == 1U && memcmp(tx, mock.telemetry, TM_LEN) == 0);
-    CHECK_TEST(mock.spi1Polls == count + 1U && memcmp(mock.tx, (uint8_t[120]){0x76U, 0x25U}, 120) == 0);
+    CHECK_TEST(mock.spi1Polls == count + 1U && memcmp(mock.tx, (uint8_t[122]){0x76U, 0x25U}, 122) == 0);
     mock.telemetryStep = 0U;
     count = mock.transfers;
     CHECK_TEST(ReportReadTelemetryWithHandle((void*)1, tx, detail, sizeof(detail)) < 0);
     CHECK_TEST(mock.transfers == count + 1U);
-    printf("FOCUSED PASS manual 1..120 transfer padding/checksum, CMD_09 independence, idle/single-transfer telemetry, 2009 UTC bounds\n");
+    printf("FOCUSED PASS manual 1..122 transfer padding/checksum, CMD_09 independence, idle/single-transfer telemetry, 2009 UTC bounds\n");
 
     mock.fixedReply = "echo OK text\r\nO";
     CHECK_TEST(ReportSendAtAndWaitOk((HANDLE)1, "AT", detail, sizeof(detail)) < 0);

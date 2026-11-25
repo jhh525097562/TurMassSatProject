@@ -164,6 +164,9 @@ extern "C"
      * DATA_TRANSFER_SPI2_SLAVE_TEST instead services the asynchronous DMA slave.
      */
     void DataTransfer_Process(void);
+    /* Foreground callback after one complete successful SPI2 frame. The seq is
+     * the on-wire B6..B7 value; do not append this log to the data queue. */
+    void DataTransfer_LogPacketSent(uint16_t packetSeq);
     int DataTransfer_AppendBytes(uint8_t type, const uint8_t *data, uint16_t length);
     int DataTransfer_AppendAlphabetPattern64K(uint8_t type);
     /* Stops TX and clears the queue; returns -1 if flash metadata save fails.

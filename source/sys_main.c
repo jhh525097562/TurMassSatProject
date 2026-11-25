@@ -284,6 +284,14 @@ static void SatMainLog(const char *text)
     }
 }
 
+void DataTransfer_LogPacketSent(uint16_t packetSeq)
+{
+    /* UART only: routing this through runtime logging would enqueue more data. */
+    SatMainLog("DT TX seq=");
+    SatMainLogU32(packetSeq);
+    SatMainLog("\r\n");
+}
+
 void FpgaProtocol_Log(const char *text)
 {
     uint32 guard = SAT_MAIN_SCI_FLUSH_GUARD;
@@ -770,6 +778,16 @@ static void SatMainPrintTelemetry(void)
     {
         SatMainLogU32((uint32)tm.lastResult);
     }
+    SatMainLog("\r\nADC1_ARM_C=");
+    SatMainLogS32(tm.adcArmTempC);
+    SatMainLog(" ADC2_PA_C=");
+    SatMainLogS32(tm.adcPaTempC);
+    SatMainLog(" ADC3_RF3V3_mV=");
+    SatMainLogU32(tm.adcRf3v3Mv);
+    SatMainLog(" ADC4_RF1V2_mV=");
+    SatMainLogU32(tm.adcRf1v2Mv);
+    SatMainLog(" ADC5_PA_mV=");
+    SatMainLogU32(tm.adcPaMv);
     SatMainLog("\r\nTRM tx=");
     SatMainLogU32(tm.txCount);
     SatMainLog(" txOk=");

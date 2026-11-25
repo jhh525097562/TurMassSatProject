@@ -86,7 +86,7 @@ static void ReadRegisterFailure(void)
     static const SatPayloadResult failures[] = {
         SAT_PAYLOAD_ERR_DRIVER, SAT_PAYLOAD_ERR_UNSUPPORTED
     };
-    uint8_t before[120], after[120];
+    uint8_t before[122], after[122];
     uint32_t ops;
     unsigned i;
     FpgaProtocol_TestReset();
@@ -100,16 +100,16 @@ static void ReadRegisterFailure(void)
         CHECK(g_hostLastTelecommand.commandId == SAT_PAYLOAD_TC_READ_REG);
         CHECK(g_hostLastTelecommand.payload.reg.address == 0xEF01U);
         FpgaProtocol_TestBuildTelemetry(after);
-        CHECK(!memcmp(before + 62, after + 62, 8));
+        CHECK(!memcmp(before + 64, after + 64, 8));
         CHECK((AppFaults_GetBitmap() & (1UL << APP_FAULT_TK8710_COMM)) != 0U);
         CHECK(FlashTxn_TestOperations() == ops);
     }
     g_hostTelecommandResult = SAT_PAYLOAD_OK;
     CHECK(!Send(0x0B,0xAB,0xCD,0xEF,0x01,0,0));
     FpgaProtocol_TestBuildTelemetry(after);
-    CHECK(FpgaReadBe16(after + 62) == 0xABCDU);
-    CHECK(FpgaReadBe16(after + 64) == 0xEF01U);
-    CHECK(FpgaReadBe32(after + 66) == 0x12345678UL);
+    CHECK(FpgaReadBe16(after + 64) == 0xABCDU);
+    CHECK(FpgaReadBe16(after + 66) == 0xEF01U);
+    CHECK(FpgaReadBe32(after + 68) == 0x12345678UL);
     CHECK(FlashTxn_TestOperations() == ops);
     puts("PASS 0B failed read preserves complete last successful telemetry; recovery updates all fields");
 }
@@ -120,7 +120,7 @@ static void Telemetry(void)
     uint8_t storage[146], *tm = storage + 1;
     unsigned i;
     FpgaProtocol_TestReset();
-    CHECK(FPGA_PROTOCOL_TM_FRAME_LEN == 120U);
+    CHECK(FPGA_PROTOCOL_TM_FRAME_LEN == 122U);
     memset(storage, 0xCD, sizeof(storage));
     g_fpga.resetCount = 123U;
     g_fpga.resetType = 2U;
@@ -128,22 +128,29 @@ static void Telemetry(void)
     g_hostTelemetry.lastRx.frameNo = 0x42;
     FpgaProtocol_TestBuildTelemetry(tm);
     CHECK(FpgaReadBe16(tm + 18) == 0U); /* idle, independent of generation 0x5678 */
-    CHECK(tm[56] == 0x42); /* RF frame number, not local receipt counter */
-    CHECK(tm[119] == FpgaChecksum(tm, 2, 118));
+    CHECK(tm[58] == 0x42); /* RF frame number, not local receipt counter */
+    CHECK(tm[121] == FpgaChecksum(tm, 2, 120));
     CHECK(FpgaReadBe16(tm + 48) == 3300 && FpgaReadBe16(tm + 50) == 1200);
-    g_hostTelemetry.adcBasebandTempC = -40;
-    g_hostTelemetry.adcRfTempC = -128;
+    g_hostTelemetry.adcArmTempC = -40;
+    g_hostTelemetry.adcPaTempC = -128;
     FpgaProtocol_TestBuildTelemetry(tm);
     CHECK(FpgaReadBe16(tm + 44) == 0xFFD8U);
     CHECK(FpgaReadBe16(tm + 46) == 0xFF80U);
     CHECK(FpgaReadBe16(tm + 48) == 3300 && FpgaReadBe16(tm + 50) == 1200);
+    g_hostTelemetry.adcPaMv = 0x1234U;
+    FpgaProtocol_TestBuildTelemetry(tm);
+    CHECK(FpgaReadBe16(tm + 52) == 0x1234U && tm[61] == 0U);
+    CHECK(tm[54] == (uint8_t)-42 && tm[55] == 0x25 && FpgaReadBe16(tm + 56) == 0x3456);
+    CHECK(tm[58] == 0x42 && FpgaReadBe16(tm + 62) == 0x1234U);
+    CHECK(tm[121] == FpgaChecksum(tm, 2, 120));
+    g_hostTelemetry.adcPaMv = 5000U;
     g_hostTelemetry.lastRx.frameNo = 0x1FE;
     for (i = 0; i < sizeof(indices) / sizeof(indices[0]); ++i) {
         g_hostTelemetry.sweepFrequencyIndex = indices[i];
         FpgaProtocol_TestBuildTelemetry(tm);
-        CHECK(FpgaReadBe16(tm + 18) == indices[i] && tm[56] == 0xFE);
+        CHECK(FpgaReadBe16(tm + 18) == indices[i] && tm[58] == 0xFE);
         CHECK(tm[18] == (uint8_t)(indices[i] >> 8) && tm[19] == (uint8_t)indices[i]);
-        CHECK(tm[119] == FpgaChecksum(tm, 2, 118));
+        CHECK(tm[121] == FpgaChecksum(tm, 2, 120));
     }
     CHECK(tm[0] == 0xEBU && tm[1] == 0x90U);
     CHECK(FpgaReadBe16(tm + 2) == (uint16_t)-1376);
@@ -153,31 +160,31 @@ static void Telemetry(void)
           tm[31] == FPGA_PROTOCOL_VERSION_PATCH);
     CHECK(FpgaReadBe32(tm + 32) == 123U && FpgaReadBe32(tm + 36) == 7U &&
           FpgaReadBe32(tm + 40) == 9U);
-    CHECK(tm[52] == (uint8_t)-42 && tm[53] == 0x25 && FpgaReadBe16(tm + 54) == 0x3456);
-    CHECK(tm[57] == 0U && tm[58] == 0U && tm[59] == 0U);
-    CHECK(FpgaReadBe16(tm + 60) == 0x1234U);
+    CHECK(tm[54] == (uint8_t)-42 && tm[55] == 0x25 && FpgaReadBe16(tm + 56) == 0x3456);
+    CHECK(FpgaReadBe16(tm + 52) == 5000U && tm[59] == 0U && tm[60] == 0U && tm[61] == 0U);
+    CHECK(FpgaReadBe16(tm + 62) == 0x1234U);
     /* Five ACM pairs are channels 4..8, not the first five channels. */
     for (i = 0; i < 5; ++i) {
-        CHECK(FpgaReadBe32(tm + 70 + 8*i) == 0x01020307UL + i);
-        CHECK(FpgaReadBe32(tm + 74 + 8*i) == 0x11223347UL + i);
+        CHECK(FpgaReadBe32(tm + 72 + 8*i) == 0x01020307UL + i);
+        CHECK(FpgaReadBe32(tm + 76 + 8*i) == 0x11223347UL + i);
     }
-    CHECK(tm[110] == 123U && tm[111] == 2U);
-    CHECK(tm[112] == 25U && tm[113] == 0U && tm[114] == 0U);
-    CHECK(FpgaReadBe32(tm + 115) == AppFaults_GetBitmap());
+    CHECK(tm[112] == 123U && tm[113] == 2U);
+    CHECK(tm[114] == 25U && tm[115] == 0U && tm[116] == 0U);
+    CHECK(FpgaReadBe32(tm + 117) == AppFaults_GetBitmap());
     CHECK(storage[0] == 0xCDU);
-    for (i = 121; i < sizeof(storage); ++i) CHECK(storage[i] == 0xCDU);
+    for (i = 123; i < sizeof(storage); ++i) CHECK(storage[i] == 0xCDU);
     g_hostTelemetry.heapUsed = g_hostTelemetry.heapPeak;
     g_fpga.resetCount = 256U;
     FpgaProtocol_TestBuildTelemetry(tm);
-    CHECK(tm[112] == 99U && tm[110] == 255U);
+    CHECK(tm[114] == 99U && tm[112] == 255U);
     g_hostTelemetry.heapUsed = UINT32_MAX;
     g_hostTelemetry.heapPeak = UINT32_MAX;
     FpgaProtocol_TestBuildTelemetry(tm);
-    CHECK(tm[112] == 99U);
+    CHECK(tm[114] == 99U);
     g_hostTelemetry.heapPeak = 0U;
     FpgaProtocol_TestBuildTelemetry(tm);
-    CHECK(tm[112] == 0U && tm[119] == FpgaChecksum(tm, 2, 118));
-    puts("PASS 120-byte telemetry: EB 90, ADC, RX, ACM4..8, reset/load/faults, checksum, no trailing bytes");
+    CHECK(tm[114] == 0U && tm[121] == FpgaChecksum(tm, 2, 120));
+    puts("PASS 122-byte telemetry: EB 90, ADC, RX, ACM4..8, reset/load/faults, checksum, no trailing bytes");
 }
 
 static void BoundsAndPersistence(void)
@@ -223,7 +230,7 @@ static void BoundsAndPersistence(void)
 static void ErrorsAndAlerts(void)
 {
     uint8_t bad[10] = {0x76,0x25,1,7,0,0,0,0,0,0};
-    uint8_t tm[120];
+    uint8_t tm[122];
     uint32_t ops;
     unsigned i;
     FpgaProtocol_TestReset();
@@ -244,7 +251,7 @@ static void ErrorsAndAlerts(void)
     for (i = 0; i < 4; ++i) AppSelfTest_TestInjectAdcFault(i,0);
     CHECK(AppSelfTest_Run() != 0); /* latched after fault removed */
     FpgaProtocol_TestBuildTelemetry(tm);
-    CHECK(FpgaReadBe32(tm+ 115) == AppFaults_GetBitmap());
+    CHECK(FpgaReadBe32(tm+ 117) == AppFaults_GetBitmap());
     CHECK(FlashTxn_TestOperations() == ops);
     AppFaults_Init();
     CHECK(AppSelfTest_Run() == 0);
@@ -315,7 +322,7 @@ static void ReceiveTriggersTelemetry(void)
 {
     const uint8_t poll[10] = {0x76, 0x25};
     uint8_t command[10] = {0x76, 0x25, 0x04, 17, 0, 0, 0, 0, 0, 0};
-    uint8_t tx[120], saved[120];
+    uint8_t tx[122], saved[122];
     uint32_t ops;
     FpgaProtocol_TestReset();
     FpgaProtocol_Init();
@@ -324,7 +331,7 @@ static void ReceiveTriggersTelemetry(void)
 
     /* Nothing on MOSI is needed to make the very first telemetry available. */
     CHECK(saved[0] == 0xEBU && saved[1] == 0x90U);
-    CHECK(saved[119] == FpgaChecksum(saved, 2, 118));
+    CHECK(saved[121] == FpgaChecksum(saved, 2, 120));
     ExchangePreloadedFrame(poll, tx);
     CHECK(memcmp(tx, saved, sizeof(tx)) == 0);
     CHECK(g_fpga.spiTransferNeedsRearm == 1U);
@@ -332,7 +339,7 @@ static void ReceiveTriggersTelemetry(void)
     CHECK(g_fpga.spiTransferNeedsRearm == 0U);
     CHECK(FlashTxn_TestOperations() == ops && g_fpga.rxFrameCount == 0U);
 
-    /* Freeze all 120 bytes even when live state changes mid-transaction. */
+    /* Freeze all 122 bytes even when live state changes mid-transaction. */
     memcpy(saved, g_fpga.txFrame, sizeof(saved));
     memcpy(tx, g_fpga.txFrame, 10U);
     g_fpga.txPower = 42U;
@@ -351,7 +358,7 @@ static void ReceiveTriggersTelemetry(void)
     CHECK(g_fpga.rxFrameCount == 1U && g_fpga.spiTransferNeedsRearm == 0U);
     ExchangePreloadedFrame(poll, tx);
     CHECK(tx[0] == 0xEBU && tx[23] == 17U);
-    CHECK(tx[119] == FpgaChecksum(tx, 2, 118));
+    CHECK(tx[121] == FpgaChecksum(tx, 2, 120));
     FpgaProtocol_Process();
 
     /* Clocking zeros also shifts out preloaded data, without RC side effects. */
@@ -366,7 +373,7 @@ static void ReceiveTriggersTelemetry(void)
 static void TelemetryOnlyRequest(void)
 {
     const uint8_t poll[10] = {0x76,0x25,0,0,0,0,0,0,0,0};
-    uint8_t frame[10], tx[120];
+    uint8_t frame[10], tx[122];
     FpgaProtocolSnapshot before, after;
     uint32_t ops;
     unsigned i;
@@ -384,7 +391,7 @@ static void TelemetryOnlyRequest(void)
         ExchangePreloadedFrame(poll, tx);
         CHECK(g_spiRx.head == g_spiRx.tail && g_spiRx.overflows == 0U);
         CHECK(tx[0] == 0xEBU && tx[1] == 0x90U && tx[23] == 17U);
-        CHECK(tx[119] == FpgaChecksum(tx, 2, 118));
+        CHECK(tx[121] == FpgaChecksum(tx, 2, 120));
         FpgaProtocol_Process();
         CHECK(g_fpga.spiTransferNeedsRearm == 0U);
     }
@@ -418,18 +425,18 @@ static void TelemetryOnlyRequest(void)
 
 static void SpiWordOrder(void)
 {
-    uint8_t tx[120], command[10] = {0x76,0x25,0x0D,0x12,0x34,0x56,0x78,0,0,0};
+    uint8_t tx[122], command[10] = {0x76,0x25,0x0D,0x12,0x34,0x56,0x78,0,0,0};
     uint16_t words[FPGA_PROTOCOL_SPI_WORD_COUNT + 1U];
     unsigned i;
-    CHECK(FPGA_PROTOCOL_SPI_TRANSFER_LEN == 120U && FPGA_PROTOCOL_SPI_WORD_COUNT == 60U);
+    CHECK(FPGA_PROTOCOL_SPI_TRANSFER_LEN == 122U && FPGA_PROTOCOL_SPI_WORD_COUNT == 61U);
     for (i = 0; i < sizeof(tx); ++i) tx[i] = (uint8_t)(i ^ 0xA5U);
-    words[60] = 0xDEADU;
+    words[61] = 0xDEADU;
     FpgaProtocol_TestPackSpiWords(tx, words);
-    for (i = 0; i < 60; ++i) {
+    for (i = 0; i < 61; ++i) {
         CHECK((words[i] >> 8) == tx[2*i]);
         CHECK((words[i] & 255U) == tx[2*i+1]);
     }
-    CHECK(words[60] == 0xDEADU); /* Exactly 60 words; no legacy trailing words written. */
+    CHECK(words[61] == 0xDEADU); /* Exactly 61 words; no legacy trailing words written. */
     FpgaProtocol_TestReset();
     g_fpga.initialized = 1U;
     command[9] = FpgaChecksum(command, 2, 8);
@@ -440,12 +447,12 @@ static void SpiWordOrder(void)
     FpgaProtocol_Process();
     CHECK(g_fpga.utcSeconds == 0x12345678U && g_fpga.rxFrameCount == 1U);
     for (i = 0; i < sizeof(command); ++i) CHECK(g_spiRx.lastFrame[i] == command[i]);
-    puts("PASS 60 MSB-first TX words, RX command byte order and TX buffer boundary");
+    puts("PASS 61 MSB-first TX words, RX command byte order and TX buffer boundary");
 }
 
 static void SingleTransferTelemetry(void)
 {
-    uint8_t expected[120], wire[120];
+    uint8_t expected[122], wire[122];
     FpgaProtocol_TestReset();
     FpgaProtocol_Init();
     FpgaProtocol_TestBuildTelemetry(expected);
@@ -453,7 +460,7 @@ static void SingleTransferTelemetry(void)
     /* First transaction must already have a complete snapshot before RX. */
     memcpy(wire, g_fpga.txFrame, sizeof(wire));
     CHECK(memcmp(wire, expected, sizeof(wire)) == 0);
-    puts("PASS all 120 telemetry bytes, including checksum, in one transfer");
+    puts("PASS all 122 telemetry bytes, including checksum, in one transfer");
 }
 
 int main(int argc, char **argv)

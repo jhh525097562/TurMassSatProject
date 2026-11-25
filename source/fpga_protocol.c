@@ -1321,33 +1321,34 @@ static void FpgaBuildTelemetry(uint8_t *frame)
     FpgaWriteBe32(&frame[32], telemetry.uptimeMs / 1000U);
     FpgaWriteBe32(&frame[36], telemetry.rxCount);
     FpgaWriteBe32(&frame[40], telemetry.txCount);
-    FpgaWriteBe16(&frame[44], (uint16_t)telemetry.adcBasebandTempC);
-    FpgaWriteBe16(&frame[46], (uint16_t)telemetry.adcRfTempC);
+    FpgaWriteBe16(&frame[44], (uint16_t)telemetry.adcArmTempC);
+    FpgaWriteBe16(&frame[46], (uint16_t)telemetry.adcPaTempC);
     FpgaWriteBe16(&frame[48], telemetry.adcRf3v3Mv);
     FpgaWriteBe16(&frame[50], telemetry.adcRf1v2Mv);
+    FpgaWriteBe16(&frame[52], telemetry.adcPaMv);
 
-    frame[52] = (uint8_t)telemetry.lastRx.rssi;
-    frame[53] = telemetry.lastRx.snr;
-    FpgaWriteBe16(&frame[54], (uint16_t)telemetry.lastRx.freqOffset);
-    frame[56] = (uint8_t)telemetry.lastRx.frameNo;
-    /* B57..B59 are reserved and remain zero. */
-    FpgaWriteBe16(&frame[60], (uint16_t)telemetry.gpioIrqCount);
-    FpgaWriteBe16(&frame[62], g_fpga.lastRegDevice);
-    FpgaWriteBe16(&frame[64], g_fpga.lastRegAddress);
-    FpgaWriteBe32(&frame[66], g_fpga.lastRegValue);
+    frame[54] = (uint8_t)telemetry.lastRx.rssi;
+    frame[55] = telemetry.lastRx.snr;
+    FpgaWriteBe16(&frame[56], (uint16_t)telemetry.lastRx.freqOffset);
+    frame[58] = (uint8_t)telemetry.lastRx.frameNo;
+    /* B59..B61 remain reserved and zero. */
+    FpgaWriteBe16(&frame[62], (uint16_t)telemetry.gpioIrqCount);
+    FpgaWriteBe16(&frame[64], g_fpga.lastRegDevice);
+    FpgaWriteBe16(&frame[66], g_fpga.lastRegAddress);
+    FpgaWriteBe32(&frame[68], g_fpga.lastRegValue);
 
-    /* 2026-11-24 section 1.2: only ACM channels 4..8 are on the wire.
+    /* 2026-11-25 section 1.3: only ACM channels 4..8 are on the wire.
      * The eight noise channels above are retained. */
     for (antenna = 3U; antenna < 8U; antenna++)
     {
-        FpgaWriteBe32(&frame[70U + ((antenna - 3U) * 8U)],
+        FpgaWriteBe32(&frame[72U + ((antenna - 3U) * 8U)],
                       telemetry.acmResult.iFactor[antenna]);
-        FpgaWriteBe32(&frame[74U + ((antenna - 3U) * 8U)],
+        FpgaWriteBe32(&frame[76U + ((antenna - 3U) * 8U)],
                       telemetry.acmResult.qFactor[antenna]);
     }
 
-    frame[110] = (g_fpga.resetCount > 255U) ? 255U : (uint8_t)g_fpga.resetCount;
-    frame[111] = g_fpga.resetType;
+    frame[112] = (g_fpga.resetCount > 255U) ? 255U : (uint8_t)g_fpga.resetCount;
+    frame[113] = g_fpga.resetType;
 
     heapPercent = 0U;
     if (telemetry.heapPeak != 0U)
@@ -1355,12 +1356,12 @@ static void FpgaBuildTelemetry(uint8_t *frame)
         heapPercent = (telemetry.heapUsed >= telemetry.heapPeak) ? 99U :
                       (uint32_t)(((uint64_t)telemetry.heapUsed * 100U) / telemetry.heapPeak);
     }
-    frame[112] = (uint8_t)heapPercent;
-    frame[113] = 0U;
-    frame[114] = 0U;
-    FpgaWriteBe32(&frame[115], AppFaults_GetBitmap());
+    frame[114] = (uint8_t)heapPercent;
+    frame[115] = 0U;
+    frame[116] = 0U;
+    FpgaWriteBe32(&frame[117], AppFaults_GetBitmap());
 
-    frame[119] = FpgaChecksum(frame, 2U, 118U);
+    frame[121] = FpgaChecksum(frame, 2U, 120U);
 }
 
 static uint16_t FpgaPackSpiWord(const uint8_t *frame, uint32_t wordIndex)
@@ -1575,7 +1576,7 @@ void FpgaProtocol_Init(void)
     vimChannelMap(FPGA_SPI_VIM_CHANNEL, FPGA_SPI_VIM_CHANNEL, &FpgaSpi1Interrupt);
     mibspiEnableGroupNotification(FPGA_MIBSPI_REG, FPGA_SPI_GROUP, 0U);
 #endif
-    /* The very first CS already has a full 120-byte telemetry frame to send. */
+    /* The very first CS already has a full 122-byte telemetry frame to send. */
     g_fpga.spiTransferNeedsRearm = 1U;
     FpgaPrepareNextTransfer();
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
@@ -1610,7 +1611,7 @@ void FpgaProtocol_Process(void)
     }
 
     /* Command effects belong to the next transaction's snapshot. Rearm before
-     * flushing the UART log; no foreground work delays the 120 bytes on wire. */
+     * flushing the UART log; no foreground work delays the 122 bytes on wire. */
     FpgaPrepareNextTransfer();
     FpgaFlushPendingRcLog();
 }
@@ -1800,10 +1801,11 @@ void FpgaProtocol_TestReset(void)
         g_hostTelemetry.acmResult.iFactor[i] = 0x01020304UL + i;
         g_hostTelemetry.acmResult.qFactor[i] = 0x11223344UL + i;
     }
-    g_hostTelemetry.adcBasebandTempC = 25;
-    g_hostTelemetry.adcRfTempC = 30;
+    g_hostTelemetry.adcArmTempC = 25;
+    g_hostTelemetry.adcPaTempC = 30;
     g_hostTelemetry.adcRf3v3Mv = 3300U;
     g_hostTelemetry.adcRf1v2Mv = 1200U;
+    g_hostTelemetry.adcPaMv = 5000U;
     g_hostAppliedRateMode = 0U;
     g_hostResetRequestCount = 0U;
     (void)memset(g_hostLastRcLog, 0, sizeof(g_hostLastRcLog));

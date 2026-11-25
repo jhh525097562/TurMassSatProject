@@ -14,9 +14,8 @@
 #define ADC_TELEMETRY_PRIVATE static
 #endif
 
-#define ADC_TELEMETRY_CHANNEL_COUNT 4U
-#define ADC_TELEMETRY_NORMAL_CHANNEL_COUNT 4U
-#define ADC_TELEMETRY_CHANNEL_MASK 0x0000000FU
+#define ADC_TELEMETRY_CHANNEL_COUNT 5U
+#define ADC_TELEMETRY_CHANNEL_MASK 0x0000001FU /* AD1IN0..AD1IN4 */
 #define ADC_TELEMETRY_CHANNEL_ID_ENABLE 0x00000010U
 #define ADC_TELEMETRY_GROUP1_FIFO_SIZE 16U
 #define ADC_TELEMETRY_SAMPLE_WINDOW 64U
@@ -120,7 +119,7 @@ static void AdcTelemetry_LogReadFailure(const char *reason,
         return;
     }
 
-    TRM_LOG_WARN("ADC telemetry %s: count=%lu seen=0x%02X raw=[%u,%u,%u,%u] G1SR=0x%08lX INTFLG=0x%08lX INTCR=0x%08lX SEL=0x%08lX",
+    TRM_LOG_WARN("ADC telemetry %s: count=%lu seen=0x%02X raw=[%u,%u,%u,%u,%u] G1SR=0x%08lX INTFLG=0x%08lX INTCR=0x%08lX SEL=0x%08lX",
                  reason,
                  (unsigned long)count,
                  (unsigned int)seenMask,
@@ -128,6 +127,7 @@ static void AdcTelemetry_LogReadFailure(const char *reason,
                  (unsigned int)raw[1],
                  (unsigned int)raw[2],
                  (unsigned int)raw[3],
+                 (unsigned int)raw[4],
                  (unsigned long)adcREG1->G1SR,
                  (unsigned long)adcREG1->GxINTFLG[adcGROUP1],
                  (unsigned long)adcREG1->GxINTCR[adcGROUP1],
@@ -143,7 +143,7 @@ void AdcTelemetry_Init(void)
 int AdcTelemetry_Read(AdcTelemetryValues *values)
 {
     adcData_t samples[ADC_TELEMETRY_GROUP1_FIFO_SIZE];
-    uint16_t raw[ADC_TELEMETRY_CHANNEL_COUNT] = {0U, 0U, 0U, 0U};
+    uint16_t raw[ADC_TELEMETRY_CHANNEL_COUNT] = {0U};
     uint8_t seenMask = 0U;
     uint32_t count;
     uint32_t i;
@@ -175,7 +175,7 @@ int AdcTelemetry_Read(AdcTelemetryValues *values)
 
     count = adcGetData(adcREG1, adcGROUP1, samples);
     adcStopConversion(adcREG1, adcGROUP1);
-    if (count < ADC_TELEMETRY_NORMAL_CHANNEL_COUNT)
+    if (count < ADC_TELEMETRY_CHANNEL_COUNT)
     {
         AdcTelemetry_LogReadFailure("short", count, seenMask, raw);
         return -1;
@@ -187,10 +187,12 @@ int AdcTelemetry_Read(AdcTelemetryValues *values)
         seenMask = (uint8_t)(seenMask | (uint8_t)(1U << i));
     }
 
-    values->basebandTempC = AdcTelemetry_RawToThermistorC(raw[0]);
-    values->rfTempC = AdcTelemetry_RawToThermistorC(raw[1]);
-    values->rf3v3Mv = AdcTelemetry_RawToDividedSupplyMv(raw[2]);
-    values->rf1v2Mv = AdcTelemetry_RawToDividedSupplyMv(raw[3]);
+    values->armTempC = AdcTelemetry_RawToThermistorC(raw[ADC_TELEMETRY_ARM_TEMP_INPUT]);
+    values->paTempC = AdcTelemetry_RawToThermistorC(raw[ADC_TELEMETRY_PA_TEMP_INPUT]);
+    values->rf3v3Mv = AdcTelemetry_RawToDividedSupplyMv(raw[ADC_TELEMETRY_RF3V3_INPUT]);
+    values->rf1v2Mv = AdcTelemetry_RawToDividedSupplyMv(raw[ADC_TELEMETRY_RF1V2_INPUT]);
+    /* PA also uses a 1/2 divider. Its range is not limited to a 5 V rail. */
+    values->paMv = (uint16_t)(AdcTelemetry_RawToPinMv(raw[ADC_TELEMETRY_PA_VOLTAGE_INPUT]) * 2U);
     return 0;
 }
 #endif
