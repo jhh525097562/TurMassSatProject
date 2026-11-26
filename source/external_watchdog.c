@@ -1,4 +1,5 @@
 #include "external_watchdog.h"
+#include "resource_usage.h"
 
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 #include "gio.h"
@@ -38,6 +39,7 @@ void ExternalWatchdog_Init(void)
 void ExternalWatchdog_Process(uint32_t nowMs)
 {
     (void)nowMs;
+    ResourceUsage_BeginBusy();
 
     if (g_externalWatchdogInitialized == 0U)
     {
@@ -49,6 +51,7 @@ void ExternalWatchdog_Process(uint32_t nowMs)
 #if defined(FPGA_PROTOCOL_HOST_TEST)
     g_externalWatchdogFeedCount++;
 #endif
+    ResourceUsage_EndBusy();
 }
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)

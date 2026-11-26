@@ -1,3 +1,9 @@
+#if defined(PLATFORM_TMS570)
+#include "resource_usage.h"
+#else
+#define ResourceUsage_BeginBusy() ((void)0)
+#define ResourceUsage_EndBusy() ((void)0)
+#endif
 #include "tk8710_sat_payload_app.h"
 
 #include <stddef.h>
@@ -522,7 +528,7 @@ static void SatPayloadBeginCaptureStore(const TK8710CaptureInfo* info)
     g_satPayload.captureStorePending = 1U;
 }
 
-static void SatPayloadProcessCaptureStore(void)
+static void SatPayloadProcessCaptureStoreWork(void)
 {
     uint8_t data[SAT_PAYLOAD_CAPTURE_STORE_CHUNK_BYTES];
     DataTransferCaptureChunk chunk;
@@ -582,6 +588,14 @@ static void SatPayloadProcessCaptureStore(void)
                          (unsigned long)g_satPayload.captureStoreBytesPerAntenna);
         }
     }
+}
+
+static void SatPayloadProcessCaptureStore(void)
+{
+    int busy = (g_satPayload.captureStorePending != 0U);
+    if (busy) ResourceUsage_BeginBusy();
+    SatPayloadProcessCaptureStoreWork();
+    if (busy) ResourceUsage_EndBusy();
 }
 
 static int SatPayloadStoreSweepRound(const TRM_SweepResultInfo* info)
@@ -1003,6 +1017,7 @@ static void SatPayloadUpdateTelemetry(void)
     AdcTelemetryValues adcValues;
     uint32_t now = TK8710GetTickMs();
 
+    ResourceUsage_BeginBusy();
     (void)memset(&next, 0, sizeof(next));
     (void)memset(&portStats, 0, sizeof(portStats));
 #if !defined(FPGA_PROTOCOL_SELF_TEST)
@@ -1112,6 +1127,7 @@ static void SatPayloadUpdateTelemetry(void)
     next.lastRx = g_satPayload.lastRx;
     g_satPayload.telemetry = next;
     TK8710ExitCritical();
+    ResourceUsage_EndBusy();
 }
 
 void SatPayloadApp_Init(void)
@@ -1149,9 +1165,11 @@ void SatPayloadApp_Process(void)
             (void)memset(&request, 0, sizeof(request));
             request.calibCount = g_satPayload.activeParams.acmCalibCount;
             request.snrThreshold = g_satPayload.activeParams.acmSnrThreshold;
+            ResourceUsage_BeginBusy();
             if (TRM_RequestAcmCalibration(&request) == TRM_OK) {
                 g_satPayload.lastCalibrationS0Count = s0Count;
             }
+            ResourceUsage_EndBusy();
         }
     }
 
@@ -1168,29 +1186,35 @@ void SatPayloadApp_Process(void)
             (void)memset(&request, 0, sizeof(request));
             request.calibCount = g_satPayload.activeParams.acmCalibCount;
             request.snrThreshold = g_satPayload.activeParams.acmSnrThreshold;
+            ResourceUsage_BeginBusy();
             if (TRM_RequestAcmCalibration(&request) == TRM_OK) {
                 g_satPayload.lastModeCAcmRequestMs = now;
                 TRM_LOG_INFO("SAT APP mode C periodic ACM requested at %lu ms",
                              (unsigned long)now);
             }
+            ResourceUsage_EndBusy();
         }
     }
 
     if ((g_satPayload.state == SAT_PAYLOAD_STATE_CAPTURING) &&
         (TK8710CaptureGetInfo(&captureInfo) == 0)) {
         if (captureInfo.generation != g_satPayload.lastCaptureGeneration) {
+            ResourceUsage_BeginBusy();
             g_satPayload.lastCaptureGeneration = captureInfo.generation;
             g_satPayload.lastResult = SAT_PAYLOAD_OK;
             SatPayloadBeginCaptureStore(&captureInfo);
+            ResourceUsage_EndBusy();
         }
         SatPayloadProcessCaptureStore();
         if ((captureInfo.state == TK8710_CAPTURE_STATE_READY) ||
             (captureInfo.state == TK8710_CAPTURE_STATE_ERROR) ||
             (captureInfo.state == TK8710_CAPTURE_STATE_IDLE)) {
-            if ((g_satPayload.captureStorePending == 0U) &&
-                (TK8710CaptureRequest(
-                     g_satPayload.activeParams.rates[0].rateMode) != 0)) {
-                g_satPayload.lastResult = SAT_PAYLOAD_ERR_DRIVER;
+            if (g_satPayload.captureStorePending == 0U) {
+                ResourceUsage_BeginBusy();
+                if (TK8710CaptureRequest(g_satPayload.activeParams.rates[0].rateMode) != 0) {
+                    g_satPayload.lastResult = SAT_PAYLOAD_ERR_DRIVER;
+                }
+                ResourceUsage_EndBusy();
             }
         }
     }
@@ -1199,6 +1223,7 @@ void SatPayloadApp_Process(void)
         (TRM_GetSweepResultInfo(&sweepInfo) == TRM_OK) &&
         (sweepInfo.complete != 0U) &&
         (sweepInfo.generation != g_satPayload.lastSweepStoredGeneration)) {
+        ResourceUsage_BeginBusy();
         if (g_satPayload.sweepStoreGeneration != sweepInfo.generation) {
             g_satPayload.sweepStoreGeneration = sweepInfo.generation;
             g_satPayload.sweepStoreRetryCount = 0U;
@@ -1221,6 +1246,7 @@ void SatPayloadApp_Process(void)
                               (unsigned long)sweepInfo.completedPoints);
             }
         }
+        ResourceUsage_EndBusy();
     }
 
     if ((now - g_satPayload.lastTelemetryMs) >=

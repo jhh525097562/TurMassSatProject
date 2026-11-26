@@ -95,9 +95,9 @@ SECTIONS
     .cinit   : {} > FLASHAPP
     .pinit   : {} > FLASHAPP
     .stack   : {} > STACKS
-    .bss     : {} > RAM
-    .data    : {} > RAM
-	.sysmem  : {} > RAM
+    .bss     : {} > RAM, RUN_SIZE(ResourceUsage_BssBytes)
+    .data    : {} > RAM, RUN_SIZE(ResourceUsage_DataBytes)
+	.sysmem  : {} > RAM, RUN_SIZE(ResourceUsage_SysmemBytes)
     .tk8710_sdram : {} > SDRAM_TK8710, type = NOINIT
 	
 
@@ -106,6 +106,8 @@ SECTIONS
 }
 
 /* USER CODE BEGIN (5) */
+ResourceUsage_StackBytes = 0x1500;
+ResourceUsage_RamBytes = 0x40000;
 /* USER CODE END */
 
 

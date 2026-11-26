@@ -1,6 +1,7 @@
 #include "tx_frame_log.h"
 #include "fpga_protocol.h"
 #include "data_transfer.h"
+#include "resource_usage.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -95,6 +96,7 @@ void TxFrameLog_Process(void)
         const char *tag=channel==TX_FRAME_LOG_TM ? "TM" : "DT";
         uint16_t offset;
         if(!slot->enabled || !slot->pending) continue;
+        ResourceUsage_BeginBusy();
         (void)snprintf(text,sizeof(text),"%s TX DATA %s=%lu len=%u\r\n",tag,
                        channel==TX_FRAME_LOG_TM ? "frame" : "seq",
                        (unsigned long)slot->sequence,(unsigned)slot->length);
@@ -118,5 +120,6 @@ void TxFrameLog_Process(void)
             slot->skipped=0U;
         }
         slot->pending=0U;
+        ResourceUsage_EndBusy();
     }
 }

@@ -1,3 +1,9 @@
+#if defined(PLATFORM_TMS570)
+#include "resource_usage.h"
+#else
+#define ResourceUsage_BeginBusy() ((void)0)
+#define ResourceUsage_EndBusy() ((void)0)
+#endif
 #include "data_transfer.h"
 
 #include <string.h>
@@ -1165,12 +1171,8 @@ static int DataTransferPollSpi2Slave(void)
     return 0;
 }
 
-static void DataTransferProcessSpi2Slave(void)
+static void DataTransferProcessSpi2SlaveWork(int result)
 {
-    int result;
-
-    g_dataTransfer.slaveProcessCount++;
-    result = DataTransferPollSpi2Slave();
     if (g_dataTransfer.slaveFrameReady != 0U)
     {
         if (g_dataTransfer.slaveResult == 0)
@@ -1255,6 +1257,23 @@ static void DataTransferProcessSpi2Slave(void)
 #endif
         g_dataTransfer.slaveNeedsReset = 0U;
     }
+}
+static void DataTransferProcessSpi2Slave(void)
+{
+    int result;
+    int busy;
+    g_dataTransfer.slaveProcessCount++;
+    result = DataTransferPollSpi2Slave();
+    busy = ((g_dataTransfer.slaveFrameReady != 0U) &&
+            ((result != 0) || (g_dataTransfer.slaveResult != 0))) ||
+           (g_dataTransfer.slaveNeedsReset != 0U) ||
+           ((g_dataTransfer.slaveFrameReady == 0U) &&
+            (g_dataTransfer.transmitActive != 0U) &&
+            ((g_dataTransfer.head != g_dataTransfer.tail) ||
+             (g_dataTransfer.ramLength != 0U) || (g_dataTransfer.txRamLength != 0U)));
+    if (busy) ResourceUsage_BeginBusy();
+    DataTransferProcessSpi2SlaveWork(result);
+    if (busy) ResourceUsage_EndBusy();
 }
 #else
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
@@ -1472,7 +1491,7 @@ void DataTransfer_Init(void)
     g_dataTransferInitialized = 1U;
 }
 
-void DataTransfer_Process(void)
+static void DataTransfer_ProcessWork(void)
 {
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
     uint32_t sentBefore;
@@ -1528,6 +1547,22 @@ void DataTransfer_Process(void)
         DataTransferClearTransmitWindow();
     }
 #endif
+}
+
+void DataTransfer_Process(void)
+{
+    int busy = (
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+        0
+#else
+        g_dataTransfer.transmitActive != 0U &&
+        (g_dataTransfer.txFramePending != 0U || g_dataTransfer.head != g_dataTransfer.tail ||
+         g_dataTransfer.ramLength != 0U || g_dataTransfer.txRamLength != 0U)
+#endif
+    );
+    if (busy) ResourceUsage_BeginBusy();
+    DataTransfer_ProcessWork();
+    if (busy) ResourceUsage_EndBusy();
 }
 
 static int DataTransferAppendRecord(uint8_t format, uint8_t type,
@@ -1620,7 +1655,11 @@ static int DataTransferAppendStructuredHeader(uint8_t type, uint16_t length)
 
 int DataTransfer_AppendBytes(uint8_t type, const uint8_t *data, uint16_t length)
 {
-    return DataTransferAppendRecord(DATA_TRANSFER_RECORD_FORMAT_BINARY, type, data, length);
+    int result;
+    ResourceUsage_BeginBusy();
+    result = DataTransferAppendRecord(DATA_TRANSFER_RECORD_FORMAT_BINARY, type, data, length);
+    ResourceUsage_EndBusy();
+    return result;
 }
 
 int DataTransfer_AppendAlphabetPattern64K(uint8_t type)
@@ -1984,6 +2023,21 @@ uint32_t DataTransfer_ReadPending(uint32_t offset, uint8_t *data, uint32_t lengt
         copied += chunk;
     }
     return copied;
+}
+
+int DataTransfer_GetFlashUsage(uint32_t *used, uint32_t *capacity)
+{
+    if ((used == 0) || (capacity == 0)) return -1;
+    *used = 0U;
+    /* head == tail means empty, so one logical block must stay unoccupied. */
+    *capacity = DATA_TRANSFER_FLASH_TOTAL_SIZE - DATA_TRANSFER_FLASH_DATA_START -
+                DATA_TRANSFER_FLASH_SECTOR_SIZE;
+    if ((DataTransferIsInitialized() == 0U) ||
+        (g_dataTransfer.flashAvailable == 0U) ||
+        (g_dataTransfer.storageBlocked != 0U) || (DataTransferQueueIsValid() == 0U))
+        return -1;
+    *used = DataTransferPersistedLength();
+    return (*used <= *capacity) ? 0 : -1;
 }
 
 void DataTransfer_GetSnapshot(DataTransferSnapshot *snapshot)

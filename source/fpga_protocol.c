@@ -1,4 +1,5 @@
 #include "fpga_protocol.h"
+#include "resource_usage.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -1256,7 +1257,7 @@ void FpgaProtocol_GetSnapshot(FpgaProtocolSnapshot *snapshot)
 static void FpgaBuildTelemetry(uint8_t *frame)
 {
     SatPayloadTelemetry telemetry;
-    uint32_t heapPercent;
+    ResourceUsageSnapshot resources;
     uint32_t antenna;
 
     (void)memset(&telemetry, 0, sizeof(telemetry));
@@ -1316,15 +1317,10 @@ static void FpgaBuildTelemetry(uint8_t *frame)
     frame[112] = (g_fpga.resetCount > 255U) ? 255U : (uint8_t)g_fpga.resetCount;
     frame[113] = g_fpga.resetType;
 
-    heapPercent = 0U;
-    if (telemetry.heapPeak != 0U)
-    {
-        heapPercent = (telemetry.heapUsed >= telemetry.heapPeak) ? 99U :
-                      (uint32_t)(((uint64_t)telemetry.heapUsed * 100U) / telemetry.heapPeak);
-    }
-    frame[114] = (uint8_t)heapPercent;
-    frame[115] = 0U;
-    frame[116] = 0U;
+    ResourceUsage_GetSnapshot(&resources);
+    frame[114] = resources.ramPercent;
+    frame[115] = resources.flashPercent;
+    frame[116] = resources.cpuPercent;
     FpgaWriteBe32(&frame[117], AppFaults_GetBitmap());
 
     frame[121] = FpgaChecksum(frame, 2U, 120U);
@@ -1374,6 +1370,7 @@ static void FpgaSpi1Interrupt(void)
 {
     /* The platform IRQ stack is 256 bytes; keep the hardware frame off it. */
     static uint16_t words[FPGA_PROTOCOL_SPI_WORD_COUNT];
+    ResourceUsage_BeginBusy();
     if (mibspiIsTransferComplete(FPGA_MIBSPI_REG, FPGA_SPI_GROUP) != FALSE) {
         (void)mibspiGetData(FPGA_MIBSPI_REG, FPGA_SPI_GROUP, words);
         FpgaReceiveSpiWords(words);
@@ -1381,6 +1378,7 @@ static void FpgaSpi1Interrupt(void)
          * preloads the NEXT snapshot and rearms; no dummy transfer is needed. */
         g_fpga.spiTransferNeedsRearm = 1U;
     }
+    ResourceUsage_EndBusy();
 }
 
 static void FpgaConfigMibspi1Slave(void)
@@ -1569,6 +1567,11 @@ void FpgaProtocol_Process(void)
     }
 
     overflows = g_spiRx.overflows;
+    if ((overflows == g_reportedRxOverflows) &&
+        (g_spiRx.head == g_spiRx.tail) && (g_fpga.spiTransferNeedsRearm == 0U) &&
+        (g_fpga.pendingRcLogValid == 0U))
+        return;
+    ResourceUsage_BeginBusy();
     if (overflows != g_reportedRxOverflows) {
         char text[64];
         g_fpga.rxErrorCount += overflows - g_reportedRxOverflows;
@@ -1586,6 +1589,7 @@ void FpgaProtocol_Process(void)
      * flushing the UART log; no foreground work delays the 122 bytes on wire. */
     FpgaPrepareNextTransfer();
     FpgaFlushPendingRcLog();
+    ResourceUsage_EndBusy();
 }
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)

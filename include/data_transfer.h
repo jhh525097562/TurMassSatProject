@@ -213,6 +213,8 @@ extern "C"
 #endif
     void DataTransfer_SetUtcSeconds(uint32_t utcSeconds);
     uint32_t DataTransfer_GetPendingLength(void);
+    /* Read-only: no Flash I/O or lazy initialization. Invalid/unavailable = -1. */
+    int DataTransfer_GetFlashUsage(uint32_t *used, uint32_t *capacity);
     uint32_t DataTransfer_ReadPending(uint32_t offset, uint8_t *data, uint32_t length);
     void DataTransfer_GetSnapshot(DataTransferSnapshot *snapshot);
 

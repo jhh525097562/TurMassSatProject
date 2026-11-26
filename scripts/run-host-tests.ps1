@@ -8,6 +8,7 @@ try {
     $store = @('source/fpga_param_store.c','source/param_record.c','source/flash_txn.c')
     $deps = @('source/data_transfer.c','source/tx_frame_log.c','source/spi_flash.c','source/app_faults.c','source/app_selftest.c') + $store
     $cases = @(
+        @{Name='resource_usage'; Source=@('tests/resource_usage_test.c','source/data_transfer.c','source/tx_frame_log.c','source/spi_flash.c'); Extra=@()},
         @{Name='adc_telemetry'; Source=@('tests/adc_telemetry_test.c'); Extra=@('-lm')},
         @{Name='param_store'; Source=@('tests/fpga_param_store_test.c')+$store; Extra=@()},
         @{Name='param_entry'; Source=@('tests/param_entry_regression_test.c')+$deps; Extra=@()},
@@ -26,6 +27,9 @@ try {
     )
     foreach ($case in $cases) {
         $exe = 'tmp/v08/' + $case.Name + '.exe'
+        if ($case.Name -notin @('adc_telemetry', 'param_store')) {
+            $case.Source += 'source/resource_usage.c'
+        }
         & gcc @flags @($case.Extra) @($case.Source) -o $exe
         if ($LASTEXITCODE -ne 0) { throw "Compile failed: $($case.Name)" }
         if (!$BuildOnly) {

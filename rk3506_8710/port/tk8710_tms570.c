@@ -1,3 +1,9 @@
+#if defined(PLATFORM_TMS570)
+#include "resource_usage.h"
+#else
+#define ResourceUsage_BeginBusy() ((void)0)
+#define ResourceUsage_EndBusy() ((void)0)
+#endif
 /**
  * @file tk8710_tms570.c
  * @brief TK8710 port for TMS570LS3137 HALCoGen project.
@@ -637,7 +643,7 @@ void TK8710CaptureNotifyMdData(void)
     }
 }
 
-int TK8710CaptureProcess(void)
+static int TK8710CaptureProcessWork(void)
 {
     if (g_sdramAvailable == 0U) {
         return TK8710_CAPTURE_ERR_UNAVAILABLE;
@@ -726,6 +732,19 @@ int TK8710CaptureProcess(void)
         }
     }
     return 0;
+}
+
+int TK8710CaptureProcess(void)
+{
+    int result;
+    int busy = (g_sdramAvailable != 0U &&
+                (g_captureContext.state == TK8710_CAPTURE_STATE_ARMING ||
+                 g_captureContext.state == TK8710_CAPTURE_STATE_CAPTURING ||
+                 g_captureContext.state == TK8710_CAPTURE_STATE_PROCESSING));
+    if (busy) ResourceUsage_BeginBusy();
+    result = TK8710CaptureProcessWork();
+    if (busy) ResourceUsage_EndBusy();
+    return result;
 }
 
 int TK8710CaptureCancel(void)
@@ -1566,7 +1585,9 @@ static void poll_mibspi_irq(void)
             (level == 0U && g_mibspiIrqEdge == TK8710_GPIO_EDGE_FALLING)) {
             g_irqCount++;
             g_irqEdgeCount++;
+            ResourceUsage_BeginBusy();
             g_irqCallback(g_irqUser);
+            ResourceUsage_EndBusy();
             return;
         }
     }
@@ -1577,6 +1598,7 @@ static void poll_mibspi_irq(void)
     if ((uint32_t)(now - g_mibspiIrqLastPollMs) < TK8710_IRQ_STATUS_POLL_MS) {
         return;
     }
+    ResourceUsage_BeginBusy();
     g_mibspiIrqLastPollMs = now;
     status = TK8710GetIrqStatus() & TK8710_IRQ_STATUS_MASK;
     if (status != 0U &&
@@ -1586,6 +1608,7 @@ static void poll_mibspi_irq(void)
         g_irqStatusPollCount++;
         g_irqCallback(g_irqUser);
     }
+    ResourceUsage_EndBusy();
 }
 
 void TK8710Tms570PollIrq(void)
@@ -1607,7 +1630,9 @@ void TK8710Tms570PollIrq(void)
     TK8710ExitCritical();
 
     if ((pending != 0U) && (callback != NULL)) {
+        ResourceUsage_BeginBusy();
         callback(user);
+        ResourceUsage_EndBusy();
     }
 }
 
@@ -1617,6 +1642,7 @@ void TK8710Tms570GioHighLevelInterrupt(void)
 {
     uint32 offset;
 
+    ResourceUsage_BeginBusy();
     offset = gioREG->OFF1;
     if (offset != 0U) {
         offset--;
@@ -1626,6 +1652,7 @@ void TK8710Tms570GioHighLevelInterrupt(void)
             gioNotification(gioPORTA, offset);
         }
     }
+    ResourceUsage_EndBusy();
 }
 
 int TK8710SpiReset(uint8_t resetConfig)

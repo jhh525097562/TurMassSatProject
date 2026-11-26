@@ -1,4 +1,10 @@
-﻿/**
+#if defined(PLATFORM_TMS570)
+#include "resource_usage.h"
+#else
+#define ResourceUsage_BeginBusy() ((void)0)
+#define ResourceUsage_EndBusy() ((void)0)
+#endif
+/**
  * @file tk8710_core.c
  * @brief TK8710 核心功能实现
  */
@@ -954,12 +960,9 @@ void TK8710StartSlaveBcnWatchdog(void)
                          SLAVE_BCN_WATCHDOG_INTERVAL_MS);
 }
 
-void TK8710ProcessRuntimeWatchdog(void)
+static void TK8710ProcessRuntimeWatchdogWork(uint32_t nowMs)
 {
-    uint32_t nowMs;
     int ret;
-
-    nowMs = TK8710GetTickMs();
 
     if ((g_irqMaskWatchdogActive != 0U) &&
         ((uint32_t)(nowMs - g_irqMaskWatchdogLastCheckMs) >=
@@ -1073,6 +1076,18 @@ void TK8710ProcessRuntimeWatchdog(void)
     if (g_slaveBcnWatchdogActive != 0U) {
         TK8710_LOG_CORE_INFO("Slave BCN watchdog restart completed");
     }
+}
+
+void TK8710ProcessRuntimeWatchdog(void)
+{
+    uint32_t nowMs = TK8710GetTickMs();
+    int busy = ((g_irqMaskWatchdogActive != 0U &&
+                 (uint32_t)(nowMs - g_irqMaskWatchdogLastCheckMs) >= IRQ_MASK_WATCHDOG_INTERVAL_MS) ||
+                (g_slaveBcnWatchdogActive != 0U && TK8710GetWorkType() == TK8710_MODE_SLAVE &&
+                 (uint32_t)(nowMs - g_slaveBcnWatchdogLastRecoveryMs) >= SLAVE_BCN_WATCHDOG_INTERVAL_MS));
+    if (busy) ResourceUsage_BeginBusy();
+    TK8710ProcessRuntimeWatchdogWork(nowMs);
+    if (busy) ResourceUsage_EndBusy();
 }
 
 /**

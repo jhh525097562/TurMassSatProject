@@ -249,21 +249,38 @@ static void Telemetry(void)
         CHECK(FpgaReadBe32(tm + 76 + 8*i) == 0x11223347UL + i);
     }
     CHECK(tm[112] == 123U && tm[113] == 2U);
-    CHECK(tm[114] == 25U && tm[115] == 0U && tm[116] == 0U);
+    /* Whole internal RAM allocation, independent of TK8710 heap activity. */
+    CHECK(tm[114] == 93U && tm[115] == 0U && tm[116] == 0U);
     CHECK(FpgaReadBe32(tm + 117) == AppFaults_GetBitmap());
     CHECK(storage[0] == 0xCDU);
     for (i = 123; i < sizeof(storage); ++i) CHECK(storage[i] == 0xCDU);
     g_hostTelemetry.heapUsed = g_hostTelemetry.heapPeak;
     g_fpga.resetCount = 256U;
     FpgaProtocol_TestBuildTelemetry(tm);
-    CHECK(tm[114] == 99U && tm[112] == 255U);
+    CHECK(tm[114] == 93U && tm[112] == 255U);
     g_hostTelemetry.heapUsed = UINT32_MAX;
     g_hostTelemetry.heapPeak = UINT32_MAX;
     FpgaProtocol_TestBuildTelemetry(tm);
-    CHECK(tm[114] == 99U);
+    CHECK(tm[114] == 93U);
     g_hostTelemetry.heapPeak = 0U;
     FpgaProtocol_TestBuildTelemetry(tm);
-    CHECK(tm[114] == 0U && tm[121] == FpgaChecksum(tm, 2, 120));
+    CHECK(tm[114] == 93U && tm[121] == FpgaChecksum(tm, 2, 120));
+    {
+        static uint8_t payload[DATA_TRANSFER_RAM_CAPACITY - 8U];
+        DataTransfer_TestReset();
+        CHECK(DataTransfer_AppendBytes(1U, payload, sizeof(payload)) == 0);
+        ResourceUsage_TestSetTicks(0U);
+        ResourceUsage_Init();
+        ResourceUsage_BeginBusy();
+        ResourceUsage_TestSetTicks(4000000U);
+        ResourceUsage_EndBusy();
+        ResourceUsage_TestSetTicks(10000000U);
+        FpgaProtocol_TestBuildTelemetry(tm);
+        CHECK(tm[114] == 93U && tm[115] == 1U && tm[116] == 40U);
+        CHECK(tm[121] == FpgaChecksum(tm, 2, 120));
+        ResourceUsage_Init();
+        DataTransfer_TestReset();
+    }
     puts("PASS 122-byte telemetry: EB 90, ADC, RX, ACM4..8, reset/load/faults, checksum, no trailing bytes");
 }
 

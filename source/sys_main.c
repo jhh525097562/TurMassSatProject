@@ -1,3 +1,9 @@
+#if defined(PLATFORM_TMS570)
+#include "resource_usage.h"
+#else
+#define ResourceUsage_BeginBusy() ((void)0)
+#define ResourceUsage_EndBusy() ((void)0)
+#endif
 /** @file sys_main.c
  *  @brief TMS570LS3137 satellite payload application entry.
  */
@@ -257,6 +263,7 @@ int main(void)
 #endif
     SatMainLog("SAT> ");
 
+    ResourceUsage_Init();
     while (1)
     {
 #if !defined(FPGA_PROTOCOL_SELF_TEST)
@@ -291,6 +298,8 @@ int main(void)
 #if defined(PLATFORM_TMS570)
 static void SatMainLog(const char *text)
 {
+    if ((text == NULL) || (*text == '\0')) return;
+    ResourceUsage_BeginBusy();
     while ((text != NULL) && (*text != '\0'))
     {
         while (sciIsTxReady(scilinREG) == 0U)
@@ -298,6 +307,7 @@ static void SatMainLog(const char *text)
         }
         sciSendByte(scilinREG, (uint8)*text++);
     }
+    ResourceUsage_EndBusy();
 }
 
 #if defined(DATA_TRANSFER_PATTERN_TEST)
@@ -546,6 +556,7 @@ static void SatMainInitConsoleRxInterrupt(void)
 #pragma INTERRUPT(linHighLevelInterrupt, IRQ)
 void linHighLevelInterrupt(void)
 {
+    ResourceUsage_BeginBusy();
     while (sciIsRxReady(scilinREG) != 0U)
     {
         SatMainConsoleRxPush((uint8)(scilinREG->RD & 0xFFU));
@@ -554,6 +565,7 @@ void linHighLevelInterrupt(void)
     {
         scilinREG->FLR = (uint32)(SCI_FE_INT | SCI_OE_INT | SCI_PE_INT);
     }
+    ResourceUsage_EndBusy();
 }
 
 static void SatMainHalt(uint32 stage, uint32 line)
@@ -605,7 +617,7 @@ static void SatMainPrintHelp(void)
     SatMainLog("  AT+SETTXDC=<antenna>,<i16>,<q16>\r\n");
 }
 
-static void SatMainProcessConsole(void)
+static void SatMainProcessConsoleWork(void)
 {
     if (SatMainReadLine(g_satAtLine, (uint32)sizeof(g_satAtLine)) > 0)
     {
@@ -613,6 +625,15 @@ static void SatMainProcessConsole(void)
         (void)SatMainHandleCommand(g_satAtLine);
         SatMainLog("SAT> ");
     }
+}
+
+static void SatMainProcessConsole(void)
+{
+    int busy = (g_satAtRxHead != g_satAtRxTail || g_satAtRxOverflow != 0U);
+    if (!busy) return;
+    ResourceUsage_BeginBusy();
+    SatMainProcessConsoleWork();
+    ResourceUsage_EndBusy();
 }
 
 static int SatMainReadLine(char *line, uint32 capacity)
@@ -1017,13 +1038,34 @@ static void SatMainPrintFpgaTelemetry(void)
 {
     FpgaProtocolSnapshot snapshot;
     DataTransferSnapshot transfer;
+    ResourceUsageSnapshot resources;
     char utcText[24];
     uint32 i;
 
     FpgaProtocol_GetSnapshot(&snapshot);
     DataTransfer_GetSnapshot(&transfer);
+    ResourceUsage_GetSnapshot(&resources);
     FpgaProtocol_FormatUtcTime(snapshot.utcSeconds, utcText, (uint32)sizeof(utcText));
     SatMainLog(DATA_TRANSFER_ROOT_IO);
+    SatMainLog("RESOURCE ramBytes=");
+    SatMainLogU32(resources.ramAllocatedBytes);
+    SatMainLog(" ramTotal=");
+    SatMainLogU32(resources.ramTotalBytes);
+    SatMainLog(" ramPct=");
+    SatMainLogU32(resources.ramPercent);
+    SatMainLog(" flashBytes=");
+    SatMainLogU32(resources.flashPendingBytes);
+    SatMainLog(" flashCapacity=");
+    SatMainLogU32(resources.flashCapacityBytes);
+    SatMainLog(" flashPct=");
+    SatMainLogU32(resources.flashPercent);
+    SatMainLog(" flashValid=");
+    SatMainLogU32(resources.flashValid);
+    SatMainLog(" cpuPct=");
+    SatMainLogU32(resources.cpuPercent);
+    SatMainLog(" cpuValid=");
+    SatMainLogU32(resources.cpuValid);
+    SatMainLog("\r\n");
     SatMainLog("FPGA_TM rxFrames=");
     SatMainLogU32(snapshot.rxFrameCount);
     SatMainLog(" rxErrors=");
