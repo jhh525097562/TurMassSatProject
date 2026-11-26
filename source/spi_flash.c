@@ -19,9 +19,12 @@
 #define SPI_FLASH_CMD_SECTOR_ERASE_4BYTE 0xDCU
 #define SPI_FLASH_STATUS_WIP 0x01U
 #define SPI_FLASH_POLL_LIMIT 1000000UL
-#define SPI_FLASH_BAUD_PRESCALE 159U
+/* VCLK=80 MHz: 80 MHz / (7 + 1) = 10 MHz. */
+#define SPI_FLASH_BAUD_PRESCALE 7U
 #define SPI_FLASH_DELAY_VALUE 0x01010101U
+/* Standard Mode 0: TI POLARITY=0, PHASE=1; eight-bit words, MSB first. */
 #define SPI_FLASH_FMT0_VALUE (((uint32_t)1U << 24U) | \
+                              ((uint32_t)1U << 16U) | \
                               ((uint32_t)SPI_FLASH_BAUD_PRESCALE << 8U) | 8U)
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)
