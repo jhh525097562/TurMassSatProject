@@ -20,6 +20,9 @@
 #include "app_faults.h"
 #include "app_selftest.h"
 #include "data_transfer.h"
+#if defined(DATA_TRANSFER_PATTERN_TEST)
+#include "tests/data_transfer_pattern/pattern.h"
+#endif
 #include "external_watchdog.h"
 #include "fpga_param_store.h"
 #include "fpga_protocol.h"
@@ -85,6 +88,9 @@ static void SatMainInitConsoleRxInterrupt(void);
 static void SatMainHalt(uint32 stage, uint32 line);
 static void SatMainPrintHelp(void);
 static void SatMainProcessConsole(void);
+#if defined(DATA_TRANSFER_PATTERN_TEST)
+static void SatMainProcessDataPattern(void);
+#endif
 static int SatMainReadLine(char *line, uint32 capacity);
 static int SatMainParseU32(const char *text, uint32 *value);
 static int SatMainParseList(char *text, uint32 *values, uint32 count);
@@ -243,6 +249,10 @@ int main(void)
 
     SatMainLog("Satellite payload control ready\r\n");
     SatMainPrintHelp();
+#if defined(DATA_TRANSFER_PATTERN_TEST)
+    SatMainLog("DT PATTERN enabled: period=5000ms payload=512 type=0x7D pattern=FF..00x2; TX via CMD_09\r\n");
+    DataTransferPatternTest_Init((uint32_t)(TK8710GetTimeUs() / 1000U));
+#endif
     SatMainLog("SAT> ");
 
     while (1)
@@ -257,6 +267,9 @@ int main(void)
         FpgaProtocol_Process();
         DataTransfer_Process();
         SatMainProcessConsole();
+#if defined(DATA_TRANSFER_PATTERN_TEST)
+        SatMainProcessDataPattern();
+#endif
     }
 #endif
 
@@ -283,6 +296,32 @@ static void SatMainLog(const char *text)
         sciSendByte(scilinREG, (uint8)*text++);
     }
 }
+
+#if defined(DATA_TRANSFER_PATTERN_TEST)
+static void SatMainProcessDataPattern(void)
+{
+    static uint32_t attempt;
+    DataTransferSnapshot snapshot;
+    int result = DataTransferPatternTest_Process((uint32_t)(TK8710GetTimeUs() / 1000U));
+
+    if (result == 0)
+    {
+        return;
+    }
+    DataTransfer_GetSnapshot(&snapshot);
+    /* UART only; the diagnostic log must not add records to its own queue. */
+    SatMainLog("DT PATTERN attempt=");
+    SatMainLogU32(++attempt);
+    SatMainLog((result > 0) ? " bytes=512 queued" : " bytes=512 FAIL");
+    SatMainLog(" pending=");
+    SatMainLogU32(DataTransfer_GetPendingLength());
+    SatMainLog(" ram=");
+    SatMainLogU32(snapshot.ramLength);
+    SatMainLog(" flashErr=");
+    SatMainLogU32(snapshot.flashLastError);
+    SatMainLog("\r\n");
+}
+#endif
 
 void DataTransfer_LogPacketSent(uint16_t packetSeq)
 {

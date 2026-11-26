@@ -17,6 +17,8 @@ param(
 
     [switch]$RegisterRwTest,
 
+    [switch]$DataTransferPatternTest,
+
     [ValidatePattern('^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$')]
     [string]$RollbackVersion
 )
@@ -46,6 +48,17 @@ function Find-InPath {
 
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $buildDir = Join-Path $projectRoot $Configuration
+if ($DataTransferPatternTest) {
+    if ($FpgaSelfTest -or $DataTransferSpi2SlaveTest -or $RegisterRwTest -or $RollbackVersion) {
+        throw '-DataTransferPatternTest requires the real TK8710 and SPI1 slave / SPI2 master configuration; do not combine test or rollback switches.'
+    }
+    $buildDir = Join-Path $projectRoot "Diagnostics/DataTransferPatternTest/$Configuration"
+    if (-not $Clean) {
+        $python = Find-InPath 'python.exe'
+        if (-not $python) { $python = Find-InPath 'python' }
+        if (-not $python) { throw 'Python 3 is required to export diagnostic HEX/BIN.' }
+    }
+}
 if ($RegisterRwTest) {
     if ($FpgaSelfTest -or $DataTransferSpi2SlaveTest -or $RollbackVersion) {
         throw '-RegisterRwTest cannot be combined with other test or rollback switches.'
@@ -166,6 +179,9 @@ if ($RegisterRwTest) {
 if ($RollbackVersion) {
     Write-Host "Rollback version: $RollbackVersion; output: $buildDir"
 }
+if ($DataTransferPatternTest) {
+    Write-Host "Periodic data-transfer diagnostic (512 bytes / 5 s, real TK8710, SPI1 slave / SPI2 master); output: $buildDir"
+}
 Write-Host "TI CGT: $CgtRoot"
 Write-Host "F021 API: $F021Root"
 Write-Host "armcl: $armcl"
@@ -176,7 +192,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "armcl revision check failed with exit code $LASTEXITCODE."
 }
 
-if ((-not $RollbackVersion) -and (-not $RegisterRwTest) -and (Test-Path -LiteralPath $makefile)) {
+if ((-not $RollbackVersion) -and (-not $RegisterRwTest) -and (-not $DataTransferPatternTest) -and (Test-Path -LiteralPath $makefile)) {
     if ($FpgaSelfTest -or $DataTransferSpi2SlaveTest) {
         throw "-FpgaSelfTest and -DataTransferSpi2SlaveTest are supported by the direct armcl build fallback only. Remove generated makefiles or rebuild from CCS with matching defines."
     }
@@ -292,6 +308,10 @@ $sourceFiles = @(
     'source/tk8710_sat_payload_app.c'
 )
 
+if ($DataTransferPatternTest) {
+    $sourceFiles += 'tests/data_transfer_pattern/pattern.c'
+}
+
 $includePaths = @(
     $projectRoot,
     (Join-Path $projectRoot 'include'),
@@ -341,6 +361,10 @@ if ($DataTransferSpi2SlaveTest) {
 if ($RegisterRwTest) {
     $projectName = 'tms570_register_rw_test'
     $commonArgs += '--define=TK8710_REGISTER_RW_TEST'
+}
+if ($DataTransferPatternTest) {
+    $projectName = 'tms570_data_transfer_pattern_test'
+    $commonArgs += '--define=DATA_TRANSFER_PATTERN_TEST'
 }
 $objects = @()
 foreach ($relativeSource in $sourceFiles) {
@@ -401,7 +425,7 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "Finished building target: $outFile"
 
-if ($RegisterRwTest) {
+if ($RegisterRwTest -or $DataTransferPatternTest) {
     & $python -B (Join-Path $PSScriptRoot 'export-app-image.py') $outFile
     if ($LASTEXITCODE -ne 0) {
         throw "Diagnostic image export failed with exit code $LASTEXITCODE."

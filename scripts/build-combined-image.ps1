@@ -1,5 +1,7 @@
 param(
-    [string]$CgtRoot
+    [string]$CgtRoot,
+    [string]$AppImage = 'Debug/tms570ls3137_halcogen_base_570RAM.out',
+    [string]$OutputDirectory = 'combined'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -286,8 +288,8 @@ if ([string]::IsNullOrWhiteSpace($CgtRoot)) {
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $objcopy = if ($CgtRoot) { Join-Path $CgtRoot 'bin\armobjcopy.exe' } else { $null }
 $bootOut = Join-Path $projectRoot 'bootloader\Debug\tms570ls3137_bootloader.out'
-$appOut = Join-Path $projectRoot 'Debug\tms570ls3137_halcogen_base_570RAM.out'
-$outDir = Join-Path $projectRoot 'combined'
+$appOut = if ([System.IO.Path]::IsPathRooted($AppImage)) { $AppImage } else { Join-Path $projectRoot $AppImage }
+$outDir = if ([System.IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $projectRoot $OutputDirectory }
 $bootHex = Join-Path $outDir 'boot.hex'
 $appHex = Join-Path $outDir 'app.hex'
 $mergedHex = Join-Path $outDir 'tms570_boot_app.hex'
@@ -326,14 +328,14 @@ $appImageSize = [uint32]($appProgramAddresses[$appProgramAddresses.Count - 1] - 
 if ($appImageSize -gt 0x00160000) {
     throw ('Application image 0x{0:X} bytes does not fit the 0x160000-byte rollback partition.' -f $appImageSize)
 }
-$appImage = New-Object byte[] $appImageSize
-for ($i = 0; $i -lt $appImage.Length; $i++) {
-    $appImage[$i] = 0xFF
+$appImageBytes = New-Object byte[] $appImageSize
+for ($i = 0; $i -lt $appImageBytes.Length; $i++) {
+    $appImageBytes[$i] = 0xFF
 }
 foreach ($address in $appProgramAddresses) {
-    $appImage[[int]($address - 0x00180000)] = [byte]$appBytes[$address.ToString()]
+    $appImageBytes[[int]($address - 0x00180000)] = [byte]$appBytes[$address.ToString()]
 }
-$appCrc = Get-Crc32 $appImage
+$appCrc = Get-Crc32 $appImageBytes
 
 $merged = New-Object System.Collections.Generic.List[string]
 foreach ($line in [System.IO.File]::ReadLines($bootHex)) {
@@ -355,8 +357,8 @@ Write-FlashProgrammerHex $mergedHex $flashHex $normalExtras
 $flashSegments = Get-IHexSegments $flashHex
 
 $factoryExtras = @{}
-for ($i = 0; $i -lt $appImage.Length; $i++) {
-    $factoryExtras[[uint64](0x00020000 + $i)] = $appImage[$i]
+for ($i = 0; $i -lt $appImageBytes.Length; $i++) {
+    $factoryExtras[[uint64](0x00020000 + $i)] = $appImageBytes[$i]
 }
 $factoryMetadata = New-BootMetadata $appImageSize $appCrc $appImageSize $appCrc
 for ($i = 0; $i -lt $factoryMetadata.Length; $i++) {
