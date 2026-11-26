@@ -12,6 +12,9 @@ extern "C"
     int SpiFlash_ReadJedecId(uint8_t id[3]);
     int SpiFlash_ReadStatusRegisters(uint8_t *sr1, uint8_t *sr2);
     int SpiFlash_Read(uint32_t address, uint8_t *data, uint32_t length);
+    /* Erases one aligned DATA_TRANSFER_FLASH_ERASE_SIZE logical range.
+     * Production driver splits it into physical sectors using JEDEC ID;
+     * unsupported geometry or any failed sub-operation returns -1. */
     int SpiFlash_EraseSector(uint32_t address);
     int SpiFlash_PageProgram(uint32_t address, const uint8_t *data, uint32_t length);
 

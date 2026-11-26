@@ -8,6 +8,7 @@ try {
     $store = @('source/fpga_param_store.c','source/param_record.c','source/flash_txn.c')
     $deps = @('source/data_transfer.c','source/tx_frame_log.c','source/spi_flash.c','source/app_faults.c','source/app_selftest.c') + $store
     $cases = @(
+        @{Name='spi_flash_geometry'; Source=@('tests/spi_flash_geometry_test.c','source/data_transfer.c','source/tx_frame_log.c'); Extra=@('-DDATA_TRANSFER_FLASH_TOTAL_SIZE=67108864UL','-Irk3506_8710/port')},
         @{Name='resource_usage'; Source=@('tests/resource_usage_test.c','source/data_transfer.c','source/tx_frame_log.c','source/spi_flash.c'); Extra=@()},
         @{Name='adc_telemetry'; Source=@('tests/adc_telemetry_test.c'); Extra=@('-lm')},
         @{Name='param_store'; Source=@('tests/fpga_param_store_test.c')+$store; Extra=@()},

@@ -30,14 +30,16 @@ format=0x01 表示字符串，format=0x02 表示 hex/二进制。SPI2 数传帧�
 AT+DTFILL64K
 向数传 pending 区追加 65536 字节测试 payload。数据按英文大写字母 `A` 到 `Z` 循环生成，内部拆成 128 条 binary record，每条 payload 512 字节，record type 固定为 `0x7E`。执行成功打印：
 DTFILL64K OK bytes=65536 records=128
-两块数传缓存均位于片内 RAM，各为 8KB；每累计 8KB 就写入 Flash。同一 256KB 擦除块内依次写入 32 个 8KB，不会每写 8KB 就擦除整块。首次成功执行本命令时，65536 字节进入 Flash，另有 1024 字节记录尾部暂留 RAM。
+DTFILL64K STORAGE flashBytes=65536 flashCapacity=66838528 flashPct=0 flashValid=1 ram=1024
+上面的数值对应空队列、无其他数据源、数传发送关闭时的首次写入。两块数传缓存均位于片内 RAM，各为 8KB；每累计 8KB 就写入 Flash。同一 256KB 管理块内依次写入 32 个 8KB，不会每写 8KB 就擦除整块。首次成功执行本命令时，65536 字节进入 Flash，另有 1024 字节记录尾部暂留 RAM。
 连续调用两次后，会追加 128KB 的 A-Z 循环 payload，可用 `AT+DTPRINT` 导出查看；导出内容中每 512 字节 payload 前仍包含正常的 8 字节 record header。
+Flash 遥测是向下取整的百分比。空队列连续执行 11 次后，已落盘 729088 字节、RAM 剩余 3072 字节，`flashPct=1`。不要在每次写入之间执行 `AT+DTCLEAR`。详细步骤见 [片外FLASH占用率AT验证_20261126.md](片外FLASH占用率AT验证_20261126.md)。
 
 数传pending清空：
 AT+DTCLEAR
 清空当前待数传 pending 数据和 metadata。做 64K/128K 测试前建议先执行一次，避免旧 metadata 指向的历史 flash 内容出现在 `AT+DTPRINT` 开头。执行成功打印：
 DTCLEAR OK
-这条指令会丢弃全部待数传数据，并擦除元数据所在的 256KB 扇区、重新保存空队列状态；数据区在后续重新使用时按 256KB 扇区擦除。
+这条指令会丢弃全部待数传数据，并擦除元数据所在的 256KB 管理块、重新保存空队列状态；数据区在后续重新使用时按 256KB 管理块擦除。驱动按芯片 ID 适配实际物理擦除大小：`010220` 一次擦除 256KB；`20BA20` 连续擦除 4 个相邻 64KB。
 
 SPI5 flash写读诊断：
 AT+DTFLASHTEST
@@ -56,8 +58,9 @@ DTFLASH2TEST OK
 
 SPI5 flash状态诊断：
 AT+DTFLASHID
-读取 JEDEC ID，用于确认 flash 型号和指令集。当前硬件成功打印：
+读取 JEDEC ID，用于确认 flash 型号和指令集。原板卡示例：
 DTFLASHID JEDEC=010220
+当前驱动另支持 `20BA20`（64KB 物理擦除）；未知 ID 的擦除操作返回失败，不猜测擦除范围。
 
 SPI5 flash状态诊断：
 AT+DTFLASHSTAT
@@ -66,7 +69,7 @@ DTFLASHSTAT SR1=00 SR2=00
 
 SPI5 flash固定地址dump：
 AT+DTFLASHDUMP
-读取 metadata 起始地址、data sector 0 起始地址、下一个 256KB 物理擦除块起始地址各 16 字节，用于对比擦写是否生效。当前 flash 按 256KB 物理块擦除，每个物理块内连续放置 32 个 8KB 逻辑数据块。输出示例：
+读取 metadata 起始地址、data sector 0 起始地址、下一个 256KB 管理块起始地址各 16 字节，用于对比擦写是否生效。每个管理块内连续放置 32 个 8KB 逻辑数据块，物理擦除大小由芯片 ID 决定。输出示例：
 addr=00000000 data=...
 addr=00040000 data=...
 addr=00080000 data=...

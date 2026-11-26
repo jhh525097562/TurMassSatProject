@@ -5,6 +5,7 @@
 #include "data_transfer.h"
 
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
+#include "external_watchdog.h"
 #include "mibspi.h"
 #include "spi.h"
 #include "tk8710_tms570.h"
@@ -280,6 +281,12 @@ static int SpiFlash_WaitReady(void)
 
     for (i = 0U; i < SPI_FLASH_POLL_LIMIT; i++)
     {
+        /* A logical erase can span four physical sectors. Keep the external
+         * watchdog alive during bounded polling without re-entering the queue. */
+        if ((i & 0xFFU) == 0U)
+        {
+            ExternalWatchdog_Process(0U);
+        }
         if (SpiFlash_ReadStatus(&status) != 0)
         {
             return -1;
@@ -362,21 +369,50 @@ int SpiFlash_Read(uint32_t address, uint8_t *data, uint32_t length)
 int SpiFlash_EraseSector(uint32_t address)
 {
     uint8_t tx[5];
+    uint8_t id[3];
+    uint32_t physicalSize;
+    uint32_t offset;
     if (((address % DATA_TRANSFER_FLASH_ERASE_SIZE) != 0U) ||
         (address > (DATA_TRANSFER_FLASH_TOTAL_SIZE - DATA_TRANSFER_FLASH_ERASE_SIZE)))
     {
         return -1;
     }
-    if ((SpiFlash_WriteEnable() != 0) || (SpiFlash_WaitReady() != 0))
+    if ((SpiFlash_WaitReady() != 0) || (SpiFlash_ReadJedecId(id) != 0))
+    {
+        return -1;
+    }
+    /* Preserve the queue's 256 KiB erase extent and on-flash layout. The DC
+     * command erases 64 KiB on Micron N25Q512A (20BA20), but 256 KiB on
+     * S25FL512S (010220). Never infer physical geometry from queue constants. */
+    if ((id[0] == 0x20U) && (id[1] == 0xBAU) && (id[2] == 0x20U))
+    {
+        physicalSize = 64UL * 1024UL;
+    }
+    else if ((id[0] == 0x01U) && (id[1] == 0x02U) && (id[2] == 0x20U))
+    {
+        physicalSize = 256UL * 1024UL;
+    }
+    else
+    {
+        return -1; /* Unknown geometry: do not erase neighbouring data. */
+    }
+    if ((DATA_TRANSFER_FLASH_ERASE_SIZE % physicalSize) != 0U)
     {
         return -1;
     }
     tx[0] = SPI_FLASH_CMD_SECTOR_ERASE_4BYTE;
-    SpiFlash_WriteBe32(&tx[1], address);
-    if ((SpiFlash_Transfer(tx, 0, sizeof(tx)) != 0U) ||
-        (SpiFlash_WaitReady() != 0))
+    for (offset = 0U; offset < DATA_TRANSFER_FLASH_ERASE_SIZE; offset += physicalSize)
     {
-        return -1;
+        if (SpiFlash_WriteEnable() != 0)
+        {
+            return -1;
+        }
+        SpiFlash_WriteBe32(&tx[1], address + offset);
+        if ((SpiFlash_Transfer(tx, 0, sizeof(tx)) != 0U) ||
+            (SpiFlash_WaitReady() != 0))
+        {
+            return -1;
+        }
     }
     return 0;
 }

@@ -1448,6 +1448,7 @@ static int SatMainDataTransferWrite(char *line)
 static int SatMainDataTransferFill64K(void)
 {
     DataTransferSnapshot transfer;
+    ResourceUsageSnapshot usage;
 
     if (DataTransfer_AppendAlphabetPattern64K(SAT_MAIN_DTFILL64K_TYPE) != 0)
     {
@@ -1456,11 +1457,26 @@ static int SatMainDataTransferFill64K(void)
         SatMainLogU32(transfer.flashLastError);
         SatMainLog(" flashOff=");
         SatMainLogU32(transfer.flashLastOffset);
+        SatMainLog(" head=");
+        SatMainLogHex32(transfer.head);
         SatMainLog("\r\n");
         return -1;
     }
 
     SatMainLog("DTFILL64K OK bytes=65536 records=128\r\n");
+    DataTransfer_GetSnapshot(&transfer);
+    ResourceUsage_GetSnapshot(&usage);
+    SatMainLog("DTFILL64K STORAGE flashBytes=");
+    SatMainLogU32(usage.flashPendingBytes);
+    SatMainLog(" flashCapacity=");
+    SatMainLogU32(usage.flashCapacityBytes);
+    SatMainLog(" flashPct=");
+    SatMainLogU32(usage.flashPercent);
+    SatMainLog(" flashValid=");
+    SatMainLogU32(usage.flashValid);
+    SatMainLog(" ram=");
+    SatMainLogU32(transfer.ramLength);
+    SatMainLog("\r\n");
     return 0;
 }
 

@@ -21,7 +21,7 @@ extern "C"
 #define DATA_TRANSFER_RAM_CAPACITY (8UL * 1024UL)
 #endif
 
-/* Logical commit size, independent of the physical 256 KiB erase block. */
+/* Logical commit size, independent of the 256 KiB queue erase extent. */
 #ifndef DATA_TRANSFER_FLASH_SECTOR_SIZE
 #define DATA_TRANSFER_FLASH_SECTOR_SIZE (8UL * 1024UL)
 #endif
@@ -30,6 +30,7 @@ extern "C"
 #define DATA_TRANSFER_FLASH_METADATA_SIZE (64UL * 1024UL)
 
 #ifndef DATA_TRANSFER_FLASH_ERASE_SIZE
+/* Logical erase extent; SPI driver adapts to physical 64/256 KiB sectors. */
 #define DATA_TRANSFER_FLASH_ERASE_SIZE (256UL * 1024UL)
 #endif
 
