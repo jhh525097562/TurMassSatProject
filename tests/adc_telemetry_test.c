@@ -15,7 +15,8 @@ static uint32 sampleCount = 5U;
 static uint32 conversionComplete = 1U;
 static unsigned stopCalls;
 static unsigned getCalls;
-static const uint16 rawInputs[5] = {0U,4095U,1352U,492U,2458U};
+/* 3.3 V ADC reference; half dividers measure 3.3 V, 1.2 V and 6 V rails. */
+static const uint16 rawInputs[5] = {0U,4095U,2048U,745U,3724U};
 TRMLogConfig g_trmLogConfig = {TRM_LOG_NONE,0,0,0,0,NULL};
 void TRM_LogOutput(TRMLogLevel level, const char *tag, const char *file,
                    int line, const char *func, const char *fmt, ...)
@@ -57,7 +58,7 @@ int main(void)
     AdcTelemetry_Init();
     CHECK(!AdcTelemetry_Read(&actual));
     CHECK(actual.armTempC == 125 && actual.paTempC == -55);
-    CHECK(actual.rf3v3Mv == 3300 && actual.rf1v2Mv == 1202);
+    CHECK(actual.rf3v3Mv == 3300 && actual.rf1v2Mv == 1200);
     CHECK(actual.paMv == 6000); /* Half-divider PA voltage must not clamp to 5 V. */
     CHECK(stopCalls == 2U && getCalls == 1U);
     before = actual;
@@ -70,7 +71,10 @@ int main(void)
     CHECK(!memcmp(&actual,&before,sizeof(actual)) && stopCalls == 6U && getCalls == 2U);
     CHECK(AdcTelemetry_Read(NULL) == -1 && stopCalls == 6U);
     CHECK(AdcTelemetry_RawToPinMv(0U) == 0U);
-    CHECK((uint32_t)AdcTelemetry_RawToPinMv(4095U) * 2U == 9998U);
+    CHECK(AdcTelemetry_RawToPinMv(2048U) == 1650U);
+    CHECK((uint32_t)AdcTelemetry_RawToPinMv(4095U) * 2U == 6598U);
+    /* A 5 kohm NTC at 25 C with a 10 kohm pull-up to 3.3 V gives 1.1 V. */
+    CHECK(AdcTelemetry_RawToThermistorC(1365U) == 25);
     puts("ADC_TELEMETRY PASS physical channels 0..4, ARM/PA/RF3V3/RF1V2/PA voltage, half divider, short/timeout/null");
     return 0;
 }
