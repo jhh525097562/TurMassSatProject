@@ -20,6 +20,7 @@
 #include "app_faults.h"
 #include "app_selftest.h"
 #include "data_transfer.h"
+#include "tx_frame_log.h"
 #if defined(DATA_TRANSFER_PATTERN_TEST)
 #include "tests/data_transfer_pattern/pattern.h"
 #endif
@@ -241,6 +242,7 @@ int main(void)
 #endif
 
     SatPayloadApp_Init();
+    TxFrameLog_Init();
     DataTransfer_Init();
     FpgaProtocol_Init();
     SatMainInitConsoleRxInterrupt();
@@ -267,6 +269,7 @@ int main(void)
         FpgaProtocol_Process();
         DataTransfer_Process();
         SatMainProcessConsole();
+        TxFrameLog_Process();
 #if defined(DATA_TRANSFER_PATTERN_TEST)
         SatMainProcessDataPattern();
 #endif
@@ -322,6 +325,14 @@ static void SatMainProcessDataPattern(void)
     SatMainLog("\r\n");
 }
 #endif
+
+void TxFrameLog_Write(const char *text)
+{
+    /* Each line is at most 80 bytes. Keep dumps out of runtime/DT logging,
+     * and service the external watchdog between UART lines. */
+    SatMainLog(text);
+    ExternalWatchdog_Process((uint32_t)(TK8710GetTimeUs() / 1000U));
+}
 
 void DataTransfer_LogPacketSent(uint16_t packetSeq)
 {
@@ -570,6 +581,8 @@ static void SatMainPrintHelp(void)
     SatMainLog("  AT+VER\r\n");
     SatMainLog("  AT+TM\r\n");
     SatMainLog("  AT+FPGATM\r\n");
+    SatMainLog("  AT+TMTXLOG=<0|1> or AT+TMTXLOG?\r\n");
+    SatMainLog("  AT+DTTXLOG=<0|1> or AT+DTTXLOG?\r\n");
     SatMainLog("  AT+SELFTEST\r\n");
     SatMainLog("  AT+DTWRITE=S,<type>,<string>\r\n");
     SatMainLog("  AT+DTWRITE=H,<type>,<hexbytes>\r\n");
@@ -1739,6 +1752,7 @@ static int SatMainDataTransferPrint(char *line)
 
 static int SatMainHandleCommand(char *line)
 {
+    int logResult;
     uint32 values[14];
     uint32 value;
     uint32 stepFreq;
@@ -1762,6 +1776,8 @@ static int SatMainHandleCommand(char *line)
         SatMainLog("OK\r\n");
         return 0;
     }
+    logResult = TxFrameLog_HandleCommand(line);
+    if (logResult != 0) return (logResult > 0) ? 0 : -1;
     if (strncmp(line, "AT+SETPARAM=", 12) == 0)
     {
         if (SatMainParseList(line + 12, values, 14U) != 0)

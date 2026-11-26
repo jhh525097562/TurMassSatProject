@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "spi_flash.h"
+#include "tx_frame_log.h"
 
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 #include "spi.h"
@@ -1206,6 +1207,8 @@ static void DataTransferProcessSpi2Slave(void)
                     DATA_TRANSFER_FRAME_LEN - g_dataTransfer.slaveLastTransferred;
                 g_dataTransfer.slaveLastTransferred = DATA_TRANSFER_FRAME_LEN;
             }
+            TxFrameLog_Capture(TX_FRAME_LOG_DT, g_dataTransfer.txFrame,
+                               DATA_TRANSFER_FRAME_LEN, g_dataTransfer.lastPacketSeq);
             g_dataTransfer.txFramesSent++;
             g_dataTransfer.txPacketSeq++;
             g_dataTransfer.txFramePending = 0U;
@@ -1508,6 +1511,8 @@ void DataTransfer_Process(void)
         g_dataTransfer.txSendErrors++;
         return;
     }
+    TxFrameLog_Capture(TX_FRAME_LOG_DT, g_dataTransfer.txFrame,
+                       DATA_TRANSFER_FRAME_LEN, g_dataTransfer.lastPacketSeq);
     g_dataTransfer.txFramesSent++;
     g_dataTransfer.txPacketSeq++;
     g_dataTransfer.txFramePending = 0U;

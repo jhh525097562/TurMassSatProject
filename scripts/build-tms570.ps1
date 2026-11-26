@@ -272,6 +272,7 @@ $sourceFiles = @(
     'source/errata_SSWF021_45.c',
     'source/esm.c',
     'source/data_transfer.c',
+    'source/tx_frame_log.c',
     'source/external_watchdog.c',
     'source/fpga_param_store.c',
     'source/param_record.c',

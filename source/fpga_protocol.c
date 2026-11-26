@@ -6,6 +6,7 @@
 #include "app_faults.h"
 #include "app_selftest.h"
 #include "data_transfer.h"
+#include "tx_frame_log.h"
 #include "fpga_param_store.h"
 #include "tk8710_sat_payload_app.h"
 
@@ -79,6 +80,7 @@ typedef struct
     uint8_t initialized;
     uint8_t pendingParamsValid;
     volatile uint8_t spiTransferNeedsRearm;
+    volatile uint8_t spiTxCompleted;
     uint8_t pendingRcLogValid;
     uint8_t restoringDcParams;
     uint8_t dcValidMask;
@@ -1344,6 +1346,7 @@ static void FpgaReceiveSpiWords(const uint16_t *words)
         frame[i * 2U + 1U] = (uint8_t)words[i];
     }
     FpgaReceiveSpiFrame(frame);
+    g_fpga.spiTxCompleted = 1U; /* Full transfer completed; no UART in the ISR. */
 }
 
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
@@ -1477,6 +1480,11 @@ static void FpgaPrepareNextTransfer(void)
      * SPI peripheral runs even when its CPU interrupt is masked. */
     if ((g_fpga.spiTransferNeedsRearm == 0U) || (g_spiRx.head != g_spiRx.tail))
         return;
+    if (g_fpga.spiTxCompleted != 0U) {
+        TxFrameLog_Capture(TX_FRAME_LOG_TM, g_fpga.txFrame,
+                           FPGA_PROTOCOL_TM_FRAME_LEN, g_spiRx.physicalFrames);
+        g_fpga.spiTxCompleted = 0U;
+    }
     FpgaBuildTelemetry(g_fpga.txFrame);
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
     FpgaWriteSpiTxRam();
