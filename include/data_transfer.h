@@ -142,7 +142,7 @@ extern "C"
         int32_t lastSendResult;
         uint16_t lastFrameLength;
         uint16_t lastPacketSeq;
-        uint8_t transmitActive;
+        uint8_t transmitActive; /* ON latch; may be 1 with pending length 0. */
         uint8_t txFramePending;
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
         uint32_t spi2SlaveProcessCount;
@@ -190,11 +190,15 @@ extern "C"
     int DataTransfer_AppendFirstUserInfo(const DataTransferFirstUserInfo *info);
     int DataTransfer_AppendCaptureRawData(const DataTransferCaptureChunk *chunk);
     int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk);
-    /* Drains queued data then stops; Process performs the synchronous master send.
-     * Repeated Start is idempotent. Errors retry identical bytes and sequence.
+    /* Enables TX until Stop (or explicit ClearPending/reinitialization).
+     * Empty queues stay enabled without sending frames; later records send
+     * automatically. Packet sequence continues across idle periods.
+     * Repeated Start is idempotent. Transport errors retry the same bytes/seq.
+     * Uncertain storage metadata blocks progress until explicit ClearPending;
+     * it does not silently clear the enable latch.
      * A new session after Stop begins at sequence zero and replays any window
      * that was not completely sent. Queue/storage APIs are foreground only.
-     * Slave test: mode 1, exactly 512 bytes per CS assertion, then a CS-inactive
+     * Slave test: mode 0, exactly 512 bytes per CS assertion, then a CS-inactive
      * gap for service/rearm (also after idle/abort). No unpaced back-to-back
      * clocks. Start returns -1 if a previous DMA stop is still draining.
      */

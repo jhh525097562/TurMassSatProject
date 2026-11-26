@@ -72,7 +72,7 @@ typedef struct
     uint16_t lastFrameLength;
     uint16_t lastPacketSeq;
     uint8_t initialized;
-    uint8_t transmitActive;
+    uint8_t transmitActive; /* CMD_09 ON latch, including an empty queue. */
     uint8_t utcValid;
     uint8_t flashAvailable;
     uint8_t storageBlocked; /* Uncertain flash state: require explicit ClearPending. */
@@ -658,6 +658,9 @@ static int DataTransferReadTransmitBytes(uint8_t *dest, uint32_t capacity)
 {
     uint32_t copied = 0U;
     uint32_t chunk;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    uint32_t flashReadBefore = g_dataTransfer.txFlashRead;
+#endif
 
     if ((g_dataTransfer.txRamLength > DATA_TRANSFER_RAM_CAPACITY) ||
         (g_dataTransfer.txRamRead > g_dataTransfer.txRamLength))
@@ -686,6 +689,10 @@ static int DataTransferReadTransmitBytes(uint8_t *dest, uint32_t capacity)
         }
         if (SpiFlash_Read(g_dataTransfer.txFlashRead, &dest[copied], chunk) != 0)
         {
+            /* A frame may span the ring end: retry from its first byte. */
+            g_dataTransfer.flashLastError = 4U;
+            g_dataTransfer.flashLastOffset = g_dataTransfer.txFlashRead;
+            g_dataTransfer.txFlashRead = flashReadBefore;
             return -1;
         }
         g_dataTransfer.txFlashRead += chunk;
@@ -785,6 +792,16 @@ static void DataTransferClearTransmitWindow(void)
     g_dataTransfer.txStartRamLength = 0U;
 }
 
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint8_t DataTransferHasTransmitWindow(void)
+{
+    /* A snapshot still owns queued bytes until successful TX cleanup. */
+    return (uint8_t)((g_dataTransfer.txFramePending != 0U) ||
+                     (g_dataTransfer.txStartTail != g_dataTransfer.txStartHead) ||
+                     (g_dataTransfer.txStartRamLength != 0U));
+}
+#endif
+
 static int DataTransferBuildNextFrame(uint8_t *frame)
 {
     int length;
@@ -797,6 +814,14 @@ static int DataTransferBuildNextFrame(uint8_t *frame)
         return 0;
     }
 
+    if ((DataTransferQueueIsValid() == 0U) || (g_dataTransfer.storageBlocked != 0U))
+    {
+        /* Preserve ON, but do not retry writes against uncertain metadata. */
+        g_dataTransfer.lastBuildResult = -1;
+        g_dataTransfer.lastFrameLength = 0U;
+        return -1;
+    }
+
     (void)memset(frame, 0x5A, DATA_TRANSFER_FRAME_LEN);
 read_again:
     length = DataTransferReadTransmitBytes(&frame[8], DATA_TRANSFER_FRAME_DATA_LEN);
@@ -804,7 +829,6 @@ read_again:
     {
         g_dataTransfer.lastBuildResult = -1;
         g_dataTransfer.lastFrameLength = 0U;
-        g_dataTransfer.transmitActive = 0U;
         return -1;
     }
     if (length == 0)
@@ -814,7 +838,6 @@ read_again:
         if (DataTransferCommitTransmitCleanup() != 0)
         {
             g_dataTransfer.lastBuildResult = -1;
-            g_dataTransfer.transmitActive = 0U;
             return -1;
         }
         DataTransferClearTransmitWindow();
@@ -824,7 +847,7 @@ read_again:
             DataTransferLoadTransmitWindow(0U);
             goto read_again;
         }
-        g_dataTransfer.transmitActive = 0U;
+        /* No empty frames: retain ON and wait for the next queued record. */
         return 0;
     }
 
@@ -975,7 +998,7 @@ static void DataTransferConfigSpi2Slave(void)
     spiREG2->GCR1 = (spiREG2->GCR1 & 0xFFFFFFFCU); /* slave, external clock */
     spiREG2->INT0 = 0U;
     spiREG2->DELAY = 0U;
-    spiREG2->FMT0 = 8U; /* TI phase 0, polarity 0: standard SPI mode 1. */
+    spiREG2->FMT0 = SPI2_FMT0_CONFIGVALUE; /* Mode 0, external clock. */
     spiREG2->FMT1 = spiREG2->FMT0;
     spiREG2->FMT2 = spiREG2->FMT0;
     spiREG2->FMT3 = spiREG2->FMT0;
@@ -1241,8 +1264,8 @@ static void DataTransferConfigSpi2Master(void)
     spiREG2->GCR1 = (spiREG2->GCR1 & 0xFFFFFFFCU) | 0x3U;
     spiREG2->INT0 = 0U;
     spiREG2->DELAY = 0U;
-    /* TI phase 0, polarity 0: standard SPI mode 1, VCLK / 80, MSB first. */
-    spiREG2->FMT0 = ((uint32_t)79U << 8U) | 8U;
+    /* TI phase 1, polarity 0: Mode 0, 80 MHz / 157, MSB first. */
+    spiREG2->FMT0 = SPI2_FMT0_CONFIGVALUE;
     spiREG2->FMT1 = spiREG2->FMT0;
     spiREG2->FMT2 = spiREG2->FMT0;
     spiREG2->FMT3 = spiREG2->FMT0;
@@ -1495,14 +1518,9 @@ void DataTransfer_Process(void)
         if (DataTransferCommitTransmitCleanup() != 0)
         {
             g_dataTransfer.lastBuildResult = -1;
-            g_dataTransfer.transmitActive = 0U;
             return;
         }
         DataTransferClearTransmitWindow();
-        if (DataTransfer_GetPendingLength() == 0U)
-        {
-            g_dataTransfer.transmitActive = 0U;
-        }
     }
 #endif
 }
@@ -1531,7 +1549,7 @@ static int DataTransferAppendRecord(uint8_t format, uint8_t type,
     if (((g_dataTransfer.flashAvailable == 0U) &&
          (recordLength > (ramLimit - g_dataTransfer.ramLength))) ||
         ((g_dataTransfer.flashAvailable != 0U) &&
-         (g_dataTransfer.transmitActive != 0U) &&
+         (DataTransferHasTransmitWindow() != 0U) &&
          (recordLength >= (ramLimit - g_dataTransfer.ramLength))))
     {
         return -1;
@@ -1576,7 +1594,7 @@ static int DataTransferAppendStructuredHeader(uint8_t type, uint16_t length)
     if (((g_dataTransfer.flashAvailable == 0U) &&
          (recordLength > (ramLimit - g_dataTransfer.ramLength))) ||
         ((g_dataTransfer.flashAvailable != 0U) &&
-         (g_dataTransfer.transmitActive != 0U) &&
+         (DataTransferHasTransmitWindow() != 0U) &&
          (recordLength >= (ramLimit - g_dataTransfer.ramLength))))
     {
         return -1;

@@ -16,6 +16,7 @@ static void Transfer(uint8_t *frame)
 {
     uint32_t logsBefore = sentLogCount;
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    DataTransfer_Process(); /* Also arms new data after an enabled idle period. */
     CHECK(DataTransfer_TestCopyArmedFrame(frame) == 1);
     DataTransfer_TestSetSpi2Status(512, 12, 0, 0, 0);
     DataTransfer_Process();
@@ -35,11 +36,11 @@ static void RetryAndAppend(void)
     DataTransfer_TestReset();
     CHECK(!DataTransfer_StartTransmit());
     DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
-    CHECK(!s.transmitActive); /* starting an empty queue stops */
+    CHECK(s.transmitActive); /* An empty queue retains the ON latch. */
     CHECK(sentLogCount == logsBefore);
     CHECK(!DataTransfer_AppendBytes(2,data,sizeof(data)));
-    CHECK(!DataTransfer_StartTransmit());
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    DataTransfer_Process(); /* No second ON command. */
     CHECK(DataTransfer_TestCopyArmedFrame(frame) == 1);
     DataTransfer_TestSetSpi2Status(128,0,1,0,0);
     DataTransfer_Process();
@@ -64,7 +65,7 @@ static void RetryAndAppend(void)
         Transfer(frame); CHECK(R16(frame+6) == 3);
     }
     DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
-    CHECK(!s.transmitActive && !DataTransfer_GetPendingLength());
+    CHECK(s.transmitActive && !DataTransfer_GetPendingLength());
     CHECK(!DataTransfer_AppendBytes(2,data,20));
     CHECK(!DataTransfer_StartTransmit());
     DataTransfer_StopTransmit();
@@ -72,7 +73,7 @@ static void RetryAndAppend(void)
     CHECK(!DataTransfer_StartTransmit());
     Transfer(frame); CHECK(R16(frame+6) == 0 && R16(frame+4) == 28);
     DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
-    CHECK(!s.transmitActive && !DataTransfer_GetPendingLength());
+    CHECK(s.transmitActive && !DataTransfer_GetPendingLength());
     logsBefore = sentLogCount;
     DataTransfer_Process();
     CHECK(sentLogCount == logsBefore); /* idle calls never repeat the last log */
@@ -95,6 +96,7 @@ static void SendEquals(const uint8_t *expected, uint32_t length)
 {
     uint8_t frame[512];
     uint32_t offset = 0, seq = 0;
+    DataTransfer_StopTransmit(); /* This helper explicitly starts a new session. */
     CHECK(!DataTransfer_StartTransmit());
     while (offset < length) {
         uint16_t n;
@@ -108,6 +110,62 @@ static void SendEquals(const uint8_t *expected, uint32_t length)
     DataTransfer_Process();
     CHECK(!DataTransfer_GetPendingLength());
 }
+static void EnabledIdleAndStorage(void)
+{
+    static uint8_t payload[8184], expected[8192];
+    uint8_t frame[512], small[] = {0xFF, 0xFE, 0xFD};
+    DataTransferSnapshot s;
+    uint32_t beforeLogs, programs, erases, i;
+    DataTransfer_TestReset();
+    CHECK(!DataTransfer_StartTransmit());
+    programs=SpiFlash_TestGetProgramCount(); erases=SpiFlash_TestGetEraseCount();
+    beforeLogs=sentLogCount;
+    for(i=0;i<100;++i) DataTransfer_Process();
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.transmitActive && s.txStartCount==1 && !s.txFramesBuilt && !s.txFramePending);
+    CHECK(sentLogCount==beforeLogs && !DataTransfer_GetPendingLength());
+    CHECK(SpiFlash_TestGetProgramCount()==programs && SpiFlash_TestGetEraseCount()==erases);
+    for(i=0;i<3;++i) {
+        CHECK(!DataTransfer_AppendBytes(0x7D,small,sizeof(small)));
+        CHECK(!DataTransfer_StartTransmit()); /* Repeated ON preserves the session. */
+        Transfer(frame);
+        CHECK(R16(frame+4)==11 && R16(frame+6)==i);
+        CHECK(!memcmp(frame+16,small,sizeof(small)));
+        DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
+        CHECK(s.transmitActive && s.txStartCount==1 && !s.txFramePending);
+        beforeLogs=sentLogCount;
+        for(unsigned j=0;j<10;++j) DataTransfer_Process();
+        CHECK(sentLogCount==beforeLogs && !DataTransfer_GetPendingLength());
+    }
+    /* Enabled but idle must not prevent an 8 KiB commit before the next poll. */
+    memset(payload,0x39,sizeof(payload)); memset(expected,0,8);
+    expected[4]=2; expected[5]=2; expected[6]=0x1F; expected[7]=0xF8;
+    memcpy(expected+8,payload,sizeof(payload));
+    CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.transmitActive && s.ramLength==0 && s.head==DATA_TRANSFER_FLASH_DATA_START+8192);
+    ReadEquals(expected,sizeof(expected));
+    { uint32_t offset=0, seq=3;
+      while(offset<sizeof(expected)) {
+        Transfer(frame); uint16_t n=R16(frame+4);
+        CHECK(n && n<=502 && offset+n<=sizeof(expected));
+        CHECK(R16(frame+6)==seq++ && !memcmp(frame+8,expected+offset,n));
+        offset+=n;
+      }
+    }
+    DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
+    CHECK(s.transmitActive && !DataTransfer_GetPendingLength());
+    DataTransfer_StopTransmit();
+    CHECK(!DataTransfer_AppendBytes(0x7D,small,sizeof(small)));
+    beforeLogs=sentLogCount;
+    for(i=0;i<10;++i) DataTransfer_Process();
+    DataTransfer_GetSnapshot(&s);
+    CHECK(!s.transmitActive && DataTransfer_GetPendingLength()==11 && sentLogCount==beforeLogs);
+    CHECK(!DataTransfer_StartTransmit()); Transfer(frame);
+    CHECK(R16(frame+6)==0 && !memcmp(frame+16,small,sizeof(small)));
+    puts("PASS ON latch survives empty queues; late data sends, sequence continues, idle allows 8 KiB commit; OFF gates transmission");
+}
+
 static void InternalRamStorage(void)
 {
     static uint8_t payload[8184], expected[8192];
@@ -208,7 +266,33 @@ static void FlashWrap(void)
     DataTransfer_TestResetRuntimeOnly();
     CHECK(DataTransfer_GetPendingLength() == sizeof(expected));
     ReadEquals(expected,sizeof(expected));
+#if !defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    {
+        uint8_t frame[512];
+        uint32_t offset=0,seq=0;
+        CHECK(!DataTransfer_StartTransmit());
+        while(offset<sizeof(expected)) {
+            uint16_t n;
+            if(seq==1044U) { /* First 200 bytes precede ring wrap, next read fails. */
+                uint32_t sent=DataTransfer_TestGetSendCount();
+                SpiFlash_TestFailReadAfter(1);
+                DataTransfer_Process();
+                DataTransfer_GetSnapshot(&s);
+                CHECK(s.transmitActive && s.lastBuildResult==-1 && s.flashLastError==4);
+                CHECK(s.flashLastOffset==DATA_TRANSFER_FLASH_DATA_START);
+                CHECK(DataTransfer_TestGetSendCount()==sent);
+            }
+            Transfer(frame); n=R16(frame+4);
+            CHECK(n && n<=502 && offset+n<=sizeof(expected));
+            CHECK(R16(frame+6)==seq++ && !memcmp(frame+8,expected+offset,n));
+            offset+=n;
+        }
+        CHECK(!DataTransfer_GetPendingLength());
+        puts("PASS Flash read failure across ring wrap retries complete frame without skipped bytes or lost ON");
+    }
+#else
     SendEquals(expected,sizeof(expected));
+#endif
     puts("PASS flash wrap discards the entire erased physical block; remaining FIFO survives reset");
 }
 static void W32(uint8_t *p, uint32_t value)
@@ -281,6 +365,33 @@ static void MetadataRolloverAndWriteFailure(void)
     SpiFlash_TestSetProgramPersists(1);
     SendEquals(expected,sizeof(expected));
     puts("PASS failed flash verification retains full RAM buffer, rejects overflow, can still send");
+}
+static void CleanupFailureKeepsEnable(void)
+{
+    static uint8_t payload[8184];
+    uint8_t frame[512];
+    DataTransferSnapshot s;
+    uint32_t i,programs,logs;
+    DataTransfer_TestReset(); memset(payload,0x5B,sizeof(payload));
+    CHECK(!DataTransfer_AppendBytes(2,payload,sizeof(payload)));
+    CHECK(!DataTransfer_StartTransmit());
+    /* All data frames finish, but consuming the Flash window cannot commit. */
+    SpiFlash_TestSetProgramPersists(0);
+    for(i=0;i<17;++i) Transfer(frame);
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.transmitActive && s.flashLastError==6 && !s.txFramePending);
+    CHECK(DataTransfer_GetPendingLength()==8192);
+    programs=SpiFlash_TestGetProgramCount(); logs=sentLogCount;
+    for(i=0;i<100;++i) DataTransfer_Process();
+    CHECK(SpiFlash_TestGetProgramCount()==programs && sentLogCount==logs);
+    CHECK(DataTransfer_AppendBytes(2,payload,1)==-1);
+    DataTransfer_StopTransmit(); DataTransfer_GetSnapshot(&s); CHECK(!s.transmitActive);
+    SpiFlash_TestSetProgramPersists(1);
+    CHECK(!DataTransfer_ClearPending());
+    CHECK(!DataTransfer_StartTransmit());
+    CHECK(!DataTransfer_AppendBytes(2,payload,1)); Transfer(frame);
+    CHECK(R16(frame+6)==0 && !DataTransfer_GetPendingLength());
+    puts("PASS metadata cleanup fault retains ON, blocks repeated writes/sends, accepts OFF and explicit clear");
 }
 static void PowerLossSafety(void)
 {
@@ -409,22 +520,30 @@ int main(void)
             DataTransfer_GetSnapshot(&s);
         } while (DataTransfer_GetPendingLength() && sequence<5);
         DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
-        CHECK(offset==lengths[k]+8 && !DataTransfer_GetPendingLength() && !s.transmitActive);
+        CHECK(offset==lengths[k]+8 && !DataTransfer_GetPendingLength() && s.transmitActive);
         CHECK(!memcmp(received,"\x01\x02\x03\x06\x02\x02",6));
         CHECK(R16(received+6)==lengths[k] && !memcmp(received+8,payload,lengths[k]));
         CHECK(!DataTransfer_AppendBytes(2,payload,1));
+        Transfer(frame); /* New data sends without another CMD09. */
+        CHECK(R16(frame+4)==9 && R16(frame+6)==sequence);
         DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
-        CHECK(!s.transmitActive && DataTransfer_GetPendingLength()==9); /* requires another CMD09 */
+        CHECK(s.transmitActive && !DataTransfer_GetPendingLength());
+        DataTransfer_StopTransmit();
+        CHECK(!DataTransfer_AppendBytes(2,payload,1));
+        DataTransfer_Process(); DataTransfer_GetSnapshot(&s);
+        CHECK(!s.transmitActive && DataTransfer_GetPendingLength()==9);
     }
     RetryAndAppend();
+    EnabledIdleAndStorage();
     InternalRamStorage();
     Pattern64K();
     AppendWhileSendingLimit();
     FlashWrap();
     LegacyMetadata();
     MetadataRolloverAndWriteFailure();
+    CleanupFailureKeepsEnable();
     PowerLossSafety();
     TornMetadataPrefixes();
-    puts("DATA_TRANSFER_V08 PASS boundaries, padding, sequence, UTC, auto-stop and restart isolation");
+    puts("DATA_TRANSFER_V08 PASS boundaries, padding, sequence, UTC, persistent ON and explicit OFF/restart");
     return 0;
 }

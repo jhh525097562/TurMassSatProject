@@ -1,6 +1,7 @@
 /* Runs the real protocol/storage code with host peripheral substitutes. */
 #include "../source/fpga_protocol.c"
 #include "flash_txn.h"
+#include "spi_flash.h"
 #include <stdlib.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); exit(1); } } while (0)
@@ -13,22 +14,101 @@ static int Send(uint8_t cmd, uint8_t a, uint8_t b, uint8_t c,
     return FpgaProtocol_TestHandleRxFrameNoReset(frame, NULL);
 }
 
-static void Reserved(void)
+static void ReceiveOnlyCommands(void)
 {
-    const uint8_t cmds[] = {0x08, 0x0C};
-    uint8_t before[0x4000];
-    unsigned i;
+    const uint8_t cmds[] = {0x07U, 0x08U, 0x0CU};
+    const uint8_t fills[] = {0x00U, 0xAAU, 0xFFU};
+    const char *names[] = {"reset", "upgrade", "rollback"};
+    const uint8_t payload[] = {0xFFU, 0xFEU, 0xFDU};
+    uint8_t flashBefore[0x10000], frame[10];
+    uint8_t queueBefore[11], queueAfter[11];
+    DataTransferSnapshot dtBefore, dtAfter;
+    FpgaProtocolSnapshot before, after;
+    uint32_t ops, programs, erases, calls, faults;
+    unsigned i, j;
+
     FpgaProtocol_TestReset();
-    memcpy(before, FlashTxn_TestBytes(0xF0204000UL), sizeof(before));
+    DataTransfer_TestReset();
+    FpgaProtocol_Init();
+    CHECK(DataTransfer_AppendBytes(0x7DU, payload, sizeof(payload)) == 0);
+    CHECK(DataTransfer_StartTransmit() == 0);
+    DataTransfer_GetSnapshot(&dtBefore);
+    CHECK(dtBefore.transmitActive);
+    CHECK(DataTransfer_ReadPending(0, queueBefore, sizeof(queueBefore)) == sizeof(queueBefore));
+    memcpy(flashBefore, FlashTxn_TestBytes(0xF0200000UL), sizeof(flashBefore));
+    ops = FlashTxn_TestOperations();
+    programs = SpiFlash_TestGetProgramCount();
+    erases = SpiFlash_TestGetEraseCount();
+    calls = g_hostTelecommandCount;
+    faults = AppFaults_GetBitmap();
+
     for (i = 0; i < sizeof(cmds); ++i) {
-        uint32_t ops = FlashTxn_TestOperations();
-        CHECK(Send(cmds[i], 0xC0, 0x20, 0xAA, 0xBB, 0xCC, 0xDD) < 0);
-        CHECK(g_fpga.lastResult == SAT_PAYLOAD_ERR_UNSUPPORTED);
+        for (j = 0; j < sizeof(fills); ++j) {
+            uint32_t logs = FpgaProtocol_TestGetLogCount();
+            char expectedLog[96];
+            memset(frame, fills[j], sizeof(frame));
+            frame[0] = 0x76U; frame[1] = 0x25U; frame[2] = cmds[i];
+            frame[9] = FpgaChecksum(frame, 2, 8);
+            FpgaProtocol_GetSnapshot(&before);
+            FpgaReceiveSpiFrame(frame);
+            CHECK(FpgaProtocol_TestGetLogCount() == logs); /* ISR only queues. */
+            FpgaProtocol_Process();
+            CHECK(FpgaProtocol_TestGetResetRequestCount() == 0);
+            CHECK(g_fpga.lastResult == SAT_PAYLOAD_OK);
+            CHECK(FpgaProtocol_TestGetLogCount() == logs + 1U);
+            snprintf(expectedLog, sizeof(expectedLog),
+                     "RC OK CMD_%02X %s received (log only)\r\n", cmds[i], names[i]);
+            CHECK(!strcmp(FpgaProtocol_TestGetLastLog(), expectedLog));
+            FpgaProtocol_GetSnapshot(&after);
+            before.rxFrameCount++;
+            before.physicalRxFrameCount++;
+            before.lastCommandId = cmds[i];
+            memcpy(before.lastPhysicalRxFrame, frame, sizeof(frame));
+            CHECK(!memcmp(&before, &after, sizeof(before)));
+            CHECK(g_hostLastMode == before.workMode);
+            CHECK(g_hostTelecommandCount == calls && AppFaults_GetBitmap() == faults);
+            CHECK(FlashTxn_TestOperations() == ops);
+            CHECK(!memcmp(flashBefore, FlashTxn_TestBytes(0xF0200000UL), sizeof(flashBefore)));
+            CHECK(SpiFlash_TestGetProgramCount() == programs && SpiFlash_TestGetEraseCount() == erases);
+            DataTransfer_GetSnapshot(&dtAfter);
+            CHECK(!memcmp(&dtBefore, &dtAfter, sizeof(dtBefore)));
+            CHECK(DataTransfer_ReadPending(0, queueAfter, sizeof(queueAfter)) == sizeof(queueAfter));
+            CHECK(!memcmp(queueBefore, queueAfter, sizeof(queueBefore)));
+        }
+        /* A bad checksum is still rejected before the receive-only dispatch. */
+        frame[9] ^= 1U;
+        CHECK(FpgaProtocol_TestHandleRxFrameNoReset(frame, NULL) < 0);
+        CHECK(strstr(FpgaProtocol_TestGetLastLog(), "RC ERR checksum") != NULL);
         CHECK(FpgaProtocol_TestGetResetRequestCount() == 0);
         CHECK(FlashTxn_TestOperations() == ops);
-        CHECK(!memcmp(before, FlashTxn_TestBytes(0xF0204000UL), sizeof(before)));
     }
-    puts("PASS retired APP 08/0C: no Flash writes or reset");
+    CHECK(Send(0x0D, 0x12, 0x34, 0x56, 0x78, 0, 0) == 0);
+    CHECK(g_fpga.utcSeconds == 0x12345678UL); /* Foreground remains responsive. */
+    puts("PASS CMD 07/08/0C receipt logs only: no reset, Flash, boot flag, work-state or data-transfer changes");
+}
+
+static void PersistentDataTransferCommand(void)
+{
+    uint8_t payload[]={0xFF,0xFE,0xFD}, frame[512];
+    DataTransferSnapshot s;
+    unsigned i;
+    FpgaProtocol_TestReset(); DataTransfer_TestReset(); FpgaProtocol_Init();
+    CHECK(!Send(9,1,0,0,0,0,0));
+    for(i=0;i<10;++i) DataTransfer_Process();
+    DataTransfer_GetSnapshot(&s); CHECK(s.transmitActive && !s.txFramesSent);
+    for(i=0;i<3;++i) {
+        CHECK(!DataTransfer_AppendBytes(0x7D,payload,sizeof(payload)));
+        DataTransfer_Process();
+        CHECK(DataTransfer_TestCopyLastFrame(frame)==1);
+        CHECK(FpgaReadBe16(frame+6)==i && !memcmp(frame+16,payload,sizeof(payload)));
+        CHECK(!DataTransfer_GetPendingLength());
+    }
+    CHECK(!Send(9,0,0,0,0,0,0));
+    CHECK(!DataTransfer_AppendBytes(0x7D,payload,sizeof(payload)));
+    for(i=0;i<10;++i) DataTransfer_Process();
+    DataTransfer_GetSnapshot(&s);
+    CHECK(!s.transmitActive && s.txFramesSent==3 && DataTransfer_GetPendingLength()==11);
+    puts("PASS actual CMD_09 dispatch: one ON across empty queues and later batches; OFF gates sends");
 }
 
 static void WriteRegister(void)
@@ -471,7 +551,8 @@ int main(int argc, char **argv)
     if (argc < 2 || !strcmp(argv[1], "write_reg")) WriteRegister();
     if (argc < 2 || !strcmp(argv[1], "receive")) ReceiveWhileBusy();
     if (argc < 2 || !strcmp(argv[1], "read_reg")) ReadRegisterFailure();
-    if (argc < 2 || !strcmp(argv[1], "reserved")) Reserved();
+    if (argc < 2 || !strcmp(argv[1], "dt_enable")) PersistentDataTransferCommand();
+    if (argc < 2 || !strcmp(argv[1], "reserved") || !strcmp(argv[1], "receipt_only")) ReceiveOnlyCommands();
     if (argc < 2 || !strcmp(argv[1], "telemetry")) Telemetry();
     if (argc < 2 || !strcmp(argv[1], "bounds")) BoundsAndPersistence();
     if (argc < 2 || !strcmp(argv[1], "errors")) ErrorsAndAlerts();

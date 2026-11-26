@@ -25,12 +25,11 @@ static void CheckQueue(uint32_t length)
     CHECK(DataTransfer_ReadPending(0, actual, length) == length);
     CHECK(memcmp(expected, actual, length) == 0);
 }
-static void Drain(uint32_t length)
+static void Drain(uint32_t length, uint32_t firstSeq)
 {
     uint8_t frame[512];
-    uint32_t offset = 0, seq = 0, i;
+    uint32_t offset = 0, seq = firstSeq, i;
     DataTransferSnapshot snapshot;
-    CHECK(DataTransfer_StartTransmit() == 0);
     while (offset < length) {
         uint32_t sum = 0;
         uint16_t count;
@@ -48,7 +47,7 @@ static void Drain(uint32_t length)
     }
     DataTransfer_Process();
     DataTransfer_GetSnapshot(&snapshot);
-    CHECK(!snapshot.transmitActive && !DataTransfer_GetPendingLength());
+    CHECK(snapshot.transmitActive && !DataTransfer_GetPendingLength());
 }
 static void Timing(void)
 {
@@ -90,13 +89,22 @@ static void StorageAndSend(void)
     CHECK(s.head == DATA_TRANSFER_FLASH_DATA_START+8192U && s.ramLength == 128U);
     CHECK(!s.transmitActive);
     CheckQueue(8320);
-    Drain(8320);
+    CHECK(DataTransfer_StartTransmit() == 0);
+    Drain(8320, 0);
     CHECK(DataTransferPatternTest_Process(85000) == 1);
     DataTransfer_GetSnapshot(&s);
-    CHECK(!s.transmitActive);
+    CHECK(s.transmitActive);
     CheckQueue(520);
-    Drain(520);
-    puts("PASS periodic data crosses 8 KiB Flash commit; exact SPI2 bytes/checksum; generation does not auto-start TX");
+    Drain(520, 17); /* The next 5-second batch sends without another ON. */
+    DataTransfer_StopTransmit();
+    CHECK(DataTransferPatternTest_Process(90000) == 1);
+    DataTransfer_Process();
+    CheckQueue(520);
+    DataTransfer_GetSnapshot(&s);
+    CHECK(!s.transmitActive);
+    CHECK(DataTransfer_StartTransmit() == 0);
+    Drain(520, 0);
+    puts("PASS periodic data crosses 8 KiB Flash commit; exact SPI2 bytes/checksum; one ON sends later 5-second batches; OFF keeps new records queued");
 }
 static void UnavailableFlash(void)
 {
@@ -112,9 +120,11 @@ static void UnavailableFlash(void)
     CHECK(DataTransferPatternTest_Process(85000) == -1);
     CheckQueue(7800);
     CHECK(!SpiFlash_TestGetProgramCount() && !SpiFlash_TestGetEraseCount());
-    Drain(7800);
+    CHECK(DataTransfer_StartTransmit() == 0);
+    Drain(7800, 0);
     CHECK(DataTransferPatternTest_Process(90000) == 1);
     CheckQueue(520);
+    Drain(520, 16);
     puts("PASS no-Flash RAM full: bounded rejection, retry every 5 seconds, resume after drain");
 }
 int main(void)

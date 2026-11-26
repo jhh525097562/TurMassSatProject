@@ -12,7 +12,6 @@
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 #include "mibspi.h"
 #include "tk8710_hal.h"
-#include "system.h"
 #include "sys_vim.h"
 #endif
 
@@ -345,11 +344,6 @@ static int FpgaIsKnownCommand(uint8_t command)
     }
 }
 
-static int FpgaCommandLogsBeforeReset(uint8_t command)
-{
-    return (command == FPGA_CMD_RESET) ? 1 : 0;
-}
-
 static void FpgaSetFaultForCommand(uint8_t command)
 {
     switch ((FpgaCommand)command)
@@ -455,7 +449,7 @@ static void FpgaLogRcRangeError(const uint8_t *frame, const char *field,
     FpgaQueueRcLogText(logText);
 }
 
-static void FpgaLogRcOk(const uint8_t *frame, uint8_t immediate)
+static void FpgaLogRcOk(const uint8_t *frame)
 {
     char logText[FPGA_RC_LOG_TEXT_LEN];
 
@@ -483,7 +477,13 @@ static void FpgaLogRcOk(const uint8_t *frame, uint8_t immediate)
         (void)snprintf(logText, sizeof(logText), "RC OK CMD_06 rfMask=0x%02X\r\n", frame[3]);
         break;
     case FPGA_CMD_RESET:
-        (void)snprintf(logText, sizeof(logText), "RC OK CMD_07 reset request\r\n");
+        (void)snprintf(logText, sizeof(logText), "RC OK CMD_07 reset received (log only)\r\n");
+        break;
+    case FPGA_CMD_FIRMWARE_UPGRADE:
+        (void)snprintf(logText, sizeof(logText), "RC OK CMD_08 upgrade received (log only)\r\n");
+        break;
+    case FPGA_CMD_ROLLBACK:
+        (void)snprintf(logText, sizeof(logText), "RC OK CMD_0C rollback received (log only)\r\n");
         break;
     case FPGA_CMD_DATA_TRANSFER:
         (void)snprintf(logText, sizeof(logText),
@@ -515,14 +515,7 @@ static void FpgaLogRcOk(const uint8_t *frame, uint8_t immediate)
         (void)snprintf(logText, sizeof(logText), "RC OK CMD_%02X\r\n", frame[2]);
         break;
     }
-    if (immediate != 0U)
-    {
-        FpgaProtocol_Log(logText);
-    }
-    else
-    {
-        FpgaQueueRcLogText(logText);
-    }
+    FpgaQueueRcLogText(logText);
 }
 
 static void FpgaLogRcDispatchResult(const uint8_t *frame, int result)
@@ -533,20 +526,12 @@ static void FpgaLogRcDispatchResult(const uint8_t *frame, int result)
     }
     if (result == 0)
     {
-        if (FpgaCommandLogsBeforeReset(frame[2]) != 0)
-        {
-            return;
-        }
-        FpgaLogRcOk(frame, 0U);
+        FpgaLogRcOk(frame);
     }
     else if ((FpgaIsKnownCommand(frame[2]) == 0) ||
              (g_fpga.lastResult == SAT_PAYLOAD_ERR_UNSUPPORTED))
     {
         FpgaLogRcUnsupported(frame);
-    }
-    else if (FpgaCommandLogsBeforeReset(frame[2]) != 0)
-    {
-        return;
     }
     else
     {
@@ -626,18 +611,6 @@ void FpgaProtocol_FormatUtcTime(uint32_t seconds, char *text, uint32_t textSize)
                    (unsigned long)hour,
                    (unsigned long)minute,
                    (unsigned long)rem);
-}
-
-static void FpgaTriggerTms570Reset(void)
-{
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-    g_hostResetRequestCount++;
-#else
-    systemREG1->SYSECR = (uint32_t)(0x10U << 14U);
-    for (;;)
-    {
-    }
-#endif
 }
 
 static void FpgaWriteBe16(uint8_t *data, uint16_t value)
@@ -1015,13 +988,14 @@ static int FpgaDispatchCommand(const uint8_t *frame)
     SatPayloadResult result;
     uint8_t command = frame[2];
 
-    /* Upgrade/rollback belong to the FPGA boot flow. */
-    if ((command == FPGA_CMD_FIRMWARE_UPGRADE) ||
+    /* APP acknowledges these commands by logging receipt only. Hardware reset
+     * and image selection belong to the FPGA; do not change runtime or Flash. */
+    if ((command == FPGA_CMD_RESET) ||
+        (command == FPGA_CMD_FIRMWARE_UPGRADE) ||
         (command == FPGA_CMD_ROLLBACK))
     {
-        g_fpga.unsupportedCount++;
-        g_fpga.lastResult = SAT_PAYLOAD_ERR_UNSUPPORTED;
-        return -1;
+        g_fpga.lastResult = SAT_PAYLOAD_OK;
+        return 0;
     }
     if ((command == FPGA_CMD_SLOT) && (frame[3] == 0U))
     {
@@ -1102,11 +1076,6 @@ static int FpgaDispatchCommand(const uint8_t *frame)
             return -1;
         }
         return FpgaSaveCurrentParams(command);
-
-    case FPGA_CMD_RESET:
-        FpgaLogRcOk(frame, 1U);
-        FpgaTriggerTms570Reset();
-        return 0;
 
     case FPGA_CMD_DATA_TRANSFER:
         return FpgaHandleDataTransferCommand(frame);
@@ -1191,11 +1160,6 @@ static int FpgaDispatchCommand(const uint8_t *frame)
             return -1;
         }
         return FpgaSaveCurrentParams(command);
-
-    case FPGA_CMD_RESET:
-        FpgaLogRcOk(frame, 1U);
-        FpgaTriggerTms570Reset();
-        return 0;
 
     case FPGA_CMD_WRITE_REG:
         return FpgaHandleWriteRegisterCommand(frame);

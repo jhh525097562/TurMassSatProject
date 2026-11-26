@@ -100,56 +100,12 @@ void spiInit(void)
                    | (uint32)((uint32)0U << 8U)   /* T2EDELAY */
                    | (uint32)((uint32)0U << 0U);  /* C2EDELAY */
 
-    /** - Data Format 0 */
-#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
-    spiREG2->FMT0 = 8U; /* Standard SPI mode 1, eight bits, MSB first. */
-    spiREG2->FMT1 = 8U;
-    spiREG2->FMT2 = 8U;
-    spiREG2->FMT3 = 8U;
-#else
-    spiREG2->FMT0 = (uint32)((uint32)0U << 24U)  /* wdelay */
-                  | (uint32)((uint32)0U << 23U)  /* parity Polarity */
-                  | (uint32)((uint32)0U << 22U)  /* parity enable */
-                  | (uint32)((uint32)0U << 21U)  /* wait on enable */
-                  | (uint32)((uint32)0U << 20U)  /* shift direction */
-                  | (uint32)((uint32)0U << 17U)  /* clock polarity */
-                  | (uint32)((uint32)0U << 16U)  /* clock phase */
-                  | (uint32)((uint32)89U << 8U) /* baudrate prescale */
-                  | (uint32)((uint32)16U << 0U);  /* data word length */
-    /** - Data Format 1 */
-    spiREG2->FMT1 = (uint32)((uint32)0U << 24U)  /* wdelay */
-                  | (uint32)((uint32)0U << 23U)  /* parity Polarity */
-                  | (uint32)((uint32)0U << 22U)  /* parity enable */
-                  | (uint32)((uint32)0U << 21U)  /* wait on enable */
-                  | (uint32)((uint32)0U << 20U)  /* shift direction */
-                  | (uint32)((uint32)0U << 17U)  /* clock polarity */
-                  | (uint32)((uint32)0U << 16U)  /* clock phase */
-                  | (uint32)((uint32)89U << 8U) /* baudrate prescale */
-                  | (uint32)((uint32)16U << 0U);  /* data word length */
+    /** - SPI2 data formats: shared with data-transfer initialization/recovery. */
+    spiREG2->FMT0 = SPI2_FMT0_CONFIGVALUE;
+    spiREG2->FMT1 = SPI2_FMT1_CONFIGVALUE;
+    spiREG2->FMT2 = SPI2_FMT2_CONFIGVALUE;
+    spiREG2->FMT3 = SPI2_FMT3_CONFIGVALUE;
 
-    /** - Data Format 2 */
-    spiREG2->FMT2 = (uint32)((uint32)0U << 24U)  /* wdelay */
-                  | (uint32)((uint32)0U << 23U)  /* parity Polarity */
-                  | (uint32)((uint32)0U << 22U)  /* parity enable */
-                  | (uint32)((uint32)0U << 21U)  /* wait on enable */
-                  | (uint32)((uint32)0U << 20U)  /* shift direction */
-                  | (uint32)((uint32)0U << 17U)  /* clock polarity */
-                  | (uint32)((uint32)0U << 16U)  /* clock phase */
-                  | (uint32)((uint32)89U << 8U) /* baudrate prescale */
-                  | (uint32)((uint32)16U << 0U);  /* data word length */
-
-    /** - Data Format 3 */
-    spiREG2->FMT3 = (uint32)((uint32)0U << 24U)  /* wdelay */
-                  | (uint32)((uint32)0U << 23U)  /* parity Polarity */
-                  | (uint32)((uint32)0U << 22U)  /* parity enable */
-                  | (uint32)((uint32)0U << 21U)  /* wait on enable */
-                  | (uint32)((uint32)0U << 20U)  /* shift direction */
-                  | (uint32)((uint32)0U << 17U)  /* clock polarity */
-                  | (uint32)((uint32)0U << 16U)  /* clock phase */
-                  | (uint32)((uint32)89U << 8U) /* baudrate prescale */
-                  | (uint32)((uint32)16U << 0U);  /* data word length */
-
-#endif
     /** - set interrupt levels */
     spiREG2->LVL = (uint32)((uint32)0U << 9U)  /* TXINT */
                  | (uint32)((uint32)0U << 8U)  /* RXINT */

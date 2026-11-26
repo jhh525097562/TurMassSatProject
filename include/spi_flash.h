@@ -18,6 +18,8 @@ extern "C"
 #if defined(FPGA_PROTOCOL_HOST_TEST)
     void SpiFlash_TestEraseAll(void);
     void SpiFlash_TestSetInitResult(int result);
+    /* Fail one read after this many successful reads; negative disables. */
+    void SpiFlash_TestFailReadAfter(int successfulReads);
     void SpiFlash_TestSetProgramPersists(uint8_t persists);
     uint32_t SpiFlash_TestGetEraseCount(void);
     uint32_t SpiFlash_TestGetProgramCount(void);

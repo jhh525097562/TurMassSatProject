@@ -32,7 +32,7 @@
 #define DT_QUEUE_MAX_BYTES (1024U * 1024U)
 #define DT_QUEUE_TIMEOUT_MS 60000U
 #define SPI2_WIRE_TIMEOUT_MS 180000U
-#define SPI2_UNSUPPORTED_REASON "SPI2 MCU MASTER mode 1; JTOOL has no slave/passive capture. UART QUEUE is not SPI2 wire evidence."
+#define SPI2_UNSUPPORTED_REASON "SPI2 MCU MASTER mode 0; JTOOL has no slave/passive capture. UART QUEUE is not SPI2 wire evidence."
 #define ROOT_PROFILE_PRODUCTION 0
 #define ROOT_PROFILE_TEST 1
 #define ROOT_TEST_ROLE_LINE "ROOT_IO spi1=SLAVE spi2=SLAVE uart=LIN_UART baud=115200"
@@ -52,7 +52,7 @@
 #define LOG_MAX_CHARS 60000
 #define LOG_EDIT_TEXT_LIMIT (LOG_MAX_CHARS + 8192)
 #define FIXED_SPI1_MODE ((SPICK_TYPE)0)
-#define FIXED_SPI2_MODE LOW_2EDG
+#define FIXED_SPI2_MODE LOW_1EDG
 #define FIXED_SPI2_DELAY_MS 1
 #define SPI2_IDLE_DELAY_MS 100
 #define SPI2_CAPTURE_TIMEOUT_MS 3000U
@@ -4258,7 +4258,7 @@ static int ReadRootSpi2Frame(Spi2Session* session, uint8_t* frame, char* detail,
         LeaveCriticalSection(&g_app.spiIoLock);
     }
     if (result != ErrNone) {
-        snprintf(detail, detailSize, "SPI2 512-byte mode-1 transfer failed/cancelled: %d", result);
+        snprintf(detail, detailSize, "SPI2 512-byte mode-0 transfer failed/cancelled: %d", result);
         return -1;
     }
     return 0;
@@ -4279,7 +4279,7 @@ static int CaptureRootSpi2(Spi2Session* session, char* detail, size_t detailSize
         snprintf(detail, detailSize, "SPI2 open rejected or adapter unavailable; no capture");
         return -1;
     }
-    PostLog(WM_APP_LOG_SPI2, "ROOT test SPI2 monitor: mode 1, 512 bytes/CS, >=100 ms rearm gap; waiting for explicit CMD_09 start");
+    PostLog(WM_APP_LOG_SPI2, "ROOT test SPI2 monitor: mode 0, 512 bytes/CS, >=100 ms rearm gap; waiting for explicit CMD_09 start");
     snprintf(detail, detailSize, "SPI2 WIRE cancelled or 180-second capture limit reached; incomplete");
     while (!InterlockedCompareExchange(&g_app.spi2Stop, 0, 0) &&
            !InterlockedCompareExchange(&g_app.closing, 0, 0) && (TickMs() - start) < SPI2_WIRE_TIMEOUT_MS) {
@@ -4837,11 +4837,11 @@ static void CreateMainControls(HWND hwnd)
     g_app.spi2Toggle = AddControl(hwnd, "BUTTON", Spi2ToggleButtonText(0),
                                   BS_PUSHBUTTON, 235, 40, 185, 26, IDC_SPI2_TOGGLE);
     SendMessageA(g_app.spi2Toggle, WM_SETFONT, (WPARAM)font, TRUE);
-    AddTooltip(hwnd, g_app.spi2Toggle, "ROOT test only: prove dual-slave roles over LIN UART before open and every 512-byte mode-1 transfer. No queue clear/fill or CMD_09 is sent.");
+    AddTooltip(hwnd, g_app.spi2Toggle, "ROOT test only: prove dual-slave roles over LIN UART before open and every 512-byte mode-0 transfer. No queue clear/fill or CMD_09 is sent.");
     AddTooltip(hwnd, g_app.spi2Device, "Select the separate JTOOL wired to ROOT test SPI2 SLAVE. ROOT production SPI2 MASTER and test_spi raw firmware are blocked.");
     child = AddControl(hwnd, "BUTTON", "Help", BS_PUSHBUTTON, 1040, 39, 60, 26, IDC_TOOL_HELP);
     SendMessageA(child, WM_SETFONT, (WPARAM)font, TRUE);
-    AddControl(hwnd, "STATIC", "SPI2 test: mode 1 / 512 bytes", 0, 235, 68, 195, 18, 0);
+    AddControl(hwnd, "STATIC", "SPI2 test: mode 0 / 512 bytes", 0, 235, 68, 195, 18, 0);
     AddControl(hwnd, "STATIC", "Profile", 0, 10, 94, 45, 20, 0);
     g_app.rootProfile = AddControl(hwnd, "COMBOBOX", "", CBS_DROPDOWNLIST, 60, 90, 265, 100, IDC_ROOT_PROFILE);
     FillCombo(g_app.rootProfile, profiles, 2, ROOT_PROFILE_PRODUCTION);
@@ -4986,8 +4986,8 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                         "Idle poll: 76 25 + eight zeros every 1s, padded to 122 bytes.\r\n"
                         "Command/poll + 112 zeros on MOSI; 122-byte snapshot on MISO, simultaneously.\r\n"
                         "Manual input: 1..122 hex bytes, zero-padded; checksum is preserved.\r\n\r\n"
-                        "ROOT production: SPI2 MASTER mode 1; JTOOL capture is blocked.\r\n"
-                        "ROOT test: SPI2 SLAVE mode 1; JTOOL clocks 512-byte DMA frames.\r\n"
+                        "ROOT production: SPI2 MASTER mode 0; JTOOL capture is blocked.\r\n"
+                        "ROOT test: SPI2 SLAVE mode 0; JTOOL clocks 512-byte DMA frames.\r\n"
                         "SPI2 capture limit: 180 seconds, with >=100 ms CS-high gaps.\r\n"
                         "Select ROOT test explicitly. A fresh exact ROOT_IO dual-slave LIN_UART\r\n"
                         "response is required before SPI2 open and every frame. test_spi raw is rejected.\r\n"

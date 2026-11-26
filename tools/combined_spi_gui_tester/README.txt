@@ -2,12 +2,17 @@ TMS570 SPI1/SPI2 Combined GUI Tester v0.3
 
 ROOT APP 1.0.3 (2026-11-25, section 1.3, 122-byte telemetry, EB 90 header)
 
-  ROOT production: SPI1 SLAVE mode 0; SPI2 MASTER mode 1.
-  ROOT test:       SPI1 SLAVE mode 0; SPI2 SLAVE mode 1.
+  ROOT production: SPI1 SLAVE mode 0; SPI2 MASTER mode 0.
+  ROOT test:       SPI1 SLAVE mode 0; SPI2 SLAVE mode 0.
   Both profiles:   continuous 122-byte SPI1 transfers; full 512-byte SPI2 frames;
                    8-bit MSB first; LIN UART, COM6 / 115200 / 8N1 by default.
                    Flow control, DTR and RTS are off.
-  ROOT test uses SPI2 DMA; production retains the SPI2 master transport.
+  Production SPI2: 80 MHz / 157 = 509.554 kHz (512 kHz target), CS0 active low.
+  ROOT test uses SPI2 DMA and the adapter supplies its clock; the master divider
+  does not set the slave test clock. Both profiles use standard Mode 0.
+  CMD_09 ON remains enabled across empty queues; later data sends automatically.
+  CMD_09 OFF stops transmission. An empty queue does not emit empty frames.
+  Explicit queue clear or board initialization also leaves transmission OFF.
 
 The profile selector defaults to ROOT production (SPI2 MASTER). The bundled
 JTOOL SDK is master-only, so production SPI2 capture stays blocked. Select ROOT
@@ -41,7 +46,7 @@ They inject partial writes, flush/close errors, and creation denial, checking
 sticky failure, rejected RX success, incomplete results, and zero device I/O
 with released UART ownership when report, queue or SPI2 monitor cannot create
 its raw log. ROOT tests cover rejected production/raw/malformed/stale/duplicate
-roles, role changes during capture, full mode-1 transfers, 64 KiB pattern data,
+roles, role changes during capture, full mode-0 transfers, 64 KiB pattern data,
 bad checksums/sequences/payloads/truncated records, stop and close handling.
 
 Run
@@ -98,7 +103,7 @@ banner is cached as authorization. SPI2 requires the UART baud setting 115200.
 
 Start SPI2 Monitor reserves UART and creates a unique spi2_wire_raw log beside
 the EXE. It opens the adapter only after role validation, waits for active DT,
-and reads one complete 512-byte transaction per CS assertion in standard mode 1
+and reads one complete 512-byte transaction per CS assertion in standard mode 0
 (JTOOL LOW_2EDG, numeric value 1). It leaves at least 100 ms between frames for
 MCU DMA completion/rearming; fresh UART queries add further spacing. Full idle
 0xFF frames are retained in raw evidence and retried. Bad frames or sequence

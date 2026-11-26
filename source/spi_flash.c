@@ -29,6 +29,7 @@ static uint8_t g_spiFlash[DATA_TRANSFER_FLASH_TOTAL_SIZE];
 static uint8_t g_spiFlashInitialized;
 static int g_spiFlashTestInitResult;
 static uint8_t g_spiFlashTestProgramPersists = 1U;
+static int g_spiFlashTestReadCountdown = -1;
 static uint32_t g_spiFlashTestEraseCount;
 static uint32_t g_spiFlashTestProgramCount;
 
@@ -46,9 +47,15 @@ void SpiFlash_TestEraseAll(void)
     (void)memset(g_spiFlash, 0xFF, sizeof(g_spiFlash));
     g_spiFlashInitialized = 1U;
     g_spiFlashTestInitResult = 0;
+    g_spiFlashTestReadCountdown = -1;
     g_spiFlashTestProgramPersists = 1U;
     g_spiFlashTestEraseCount = 0U;
     g_spiFlashTestProgramCount = 0U;
+}
+
+void SpiFlash_TestFailReadAfter(int successfulReads)
+{
+    g_spiFlashTestReadCountdown = successfulReads;
 }
 
 void SpiFlash_TestSetInitResult(int result)
@@ -108,6 +115,11 @@ int SpiFlash_Read(uint32_t address, uint8_t *data, uint32_t length)
     {
         return -1;
     }
+    if (g_spiFlashTestReadCountdown == 0) {
+        g_spiFlashTestReadCountdown = -1;
+        return -1;
+    }
+    if (g_spiFlashTestReadCountdown > 0) g_spiFlashTestReadCountdown--;
     (void)memcpy(data, &g_spiFlash[address], length);
     return 0;
 }

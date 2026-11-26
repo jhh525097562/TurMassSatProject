@@ -65,9 +65,9 @@ static ErrorType MockTransfer(void* dev, SPICK_TYPE mode, SPIFIRSTBIT_TYPE bit,
     }
     memcpy(mock.tx, tx, length);
     memset(rx, 0, length);
-    if (mode == FIXED_SPI2_MODE) {
+    if (length == DT_FRAME_LEN) {
         uint32_t i;
-        if (mock.spi2Fail || length != DT_FRAME_LEN || bit != ENDIAN_MSB ||
+        if (mock.spi2Fail || mode != FIXED_SPI2_MODE || bit != ENDIAN_MSB ||
             mock.wireOffset + length > mock.wire.length) {
             return ErrTimeOut;
         }
@@ -444,7 +444,7 @@ static int RunRootProfileTests(void)
     uint32_t i, j, offset, total, writes;
     int result;
 
-    CHECK_TEST(FIXED_SPI2_MODE == LOW_2EDG && (int)FIXED_SPI2_MODE == 1);
+    CHECK_TEST(FIXED_SPI2_MODE == LOW_1EDG && (int)FIXED_SPI2_MODE == 0);
     mock.opens = mock.closes = mock.transfers = mock.writes = mock.probes = mock.purges = 0U;
     mock.queue.length = 0U;
     mock.roleReply = ROOT_TEST_ROLE_LINE "\r\n";
@@ -545,7 +545,7 @@ static int RunRootProfileTests(void)
         g_tickCount = GetTickCount;
         mock.frameElapsedMs = 0U;
         CHECK_TEST(mock.opens == 1U && mock.closes == 1U && session.device == NULL && g_spi2DeviceHandle == NULL);
-        CHECK_TEST(mock.length == DT_FRAME_LEN && mock.mode == 1U);
+        CHECK_TEST(mock.length == DT_FRAME_LEN && mock.mode == 0U);
         CHECK_TEST(mock.purges == mock.probes && !strstr(mock.commands, "DTCLEAR") &&
                    !strstr(mock.commands, "DTFILL") && !strstr(mock.commands, "DTWRITE"));
         if (i == 0U || i == 8U) {
@@ -587,7 +587,7 @@ static int RunRootProfileTests(void)
     free(records.data);
     free(mock.wire.data);
     memset(&mock.wire, 0, sizeof(mock.wire));
-    printf("FOCUSED PASS ROOT test SPI2: mode 1 full 512-byte frames, 64KiB wire payload, checksum/sequence/content/truncation failures, role revocation, cancellation, close failure\n");
+    printf("FOCUSED PASS ROOT test SPI2: mode 0 full 512-byte frames, 64KiB wire payload, checksum/sequence/content/truncation failures, role revocation, cancellation, close failure\n");
     printf("FOCUSED PASS SPI2 timing: 133 frames complete at simulated 95.76 seconds with pending=0 active=1; 180-second cutoff fails incomplete capture\n");
 
     writes = mock.writes;

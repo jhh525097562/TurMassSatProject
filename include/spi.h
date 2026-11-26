@@ -174,17 +174,18 @@ typedef struct spi_config_reg
 
 #define SPI2_DELAY_CONFIGVALUE      ((uint32)((uint32)0U << 24U) | (uint32)((uint32)0U << 16U) | (uint32)((uint32)0U << 8U) | (uint32)((uint32)0U << 0U))
 
+/* SPI2: standard Mode 0 (TI PHASE=1), MSB first, eight-bit words.
+ * Master: 80 MHz / 157 = 509554.14 Hz, not exceeding the 512 kHz target.
+ * Both startup and data-transfer recovery use these format definitions. */
+#define SPI2_MASTER_PRESCALE       156U
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
-#define SPI2_FMT0_CONFIGVALUE       8U
-#define SPI2_FMT1_CONFIGVALUE       8U
-#define SPI2_FMT2_CONFIGVALUE       8U
-#define SPI2_FMT3_CONFIGVALUE       8U
+#define SPI2_FMT0_CONFIGVALUE       0x00010008U
 #else
-#define SPI2_FMT0_CONFIGVALUE       ((uint32)((uint32)0U << 24U) | (uint32)((uint32)0U << 23U) | (uint32)((uint32)0U << 22U) | (uint32)((uint32)0U << 21U) | (uint32)((uint32)0U << 20U) | (uint32)((uint32)0U << 17U) | (uint32)((uint32)0U << 16U) | (uint32)((uint32)89U << 8U) | (uint32)((uint32)16U << 0U))
-#define SPI2_FMT1_CONFIGVALUE       ((uint32)((uint32)0U << 24U) | (uint32)((uint32)0U << 23U) | (uint32)((uint32)0U << 22U) | (uint32)((uint32)0U << 21U) | (uint32)((uint32)0U << 20U) | (uint32)((uint32)0U << 17U) | (uint32)((uint32)0U << 16U) | (uint32)((uint32)89U << 8U) | (uint32)((uint32)16U << 0U))
-#define SPI2_FMT2_CONFIGVALUE       ((uint32)((uint32)0U << 24U) | (uint32)((uint32)0U << 23U) | (uint32)((uint32)0U << 22U) | (uint32)((uint32)0U << 21U) | (uint32)((uint32)0U << 20U) | (uint32)((uint32)0U << 17U) | (uint32)((uint32)0U << 16U) | (uint32)((uint32)89U << 8U) | (uint32)((uint32)16U << 0U))
-#define SPI2_FMT3_CONFIGVALUE       ((uint32)((uint32)0U << 24U) | (uint32)((uint32)0U << 23U) | (uint32)((uint32)0U << 22U) | (uint32)((uint32)0U << 21U) | (uint32)((uint32)0U << 20U) | (uint32)((uint32)0U << 17U) | (uint32)((uint32)0U << 16U) | (uint32)((uint32)89U << 8U) | (uint32)((uint32)16U << 0U))
+#define SPI2_FMT0_CONFIGVALUE       (0x00010008U | (SPI2_MASTER_PRESCALE << 8U))
 #endif
+#define SPI2_FMT1_CONFIGVALUE       SPI2_FMT0_CONFIGVALUE
+#define SPI2_FMT2_CONFIGVALUE       SPI2_FMT0_CONFIGVALUE
+#define SPI2_FMT3_CONFIGVALUE       SPI2_FMT0_CONFIGVALUE
 
 
 

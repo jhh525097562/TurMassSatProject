@@ -1,6 +1,6 @@
 # 每 5 秒生成递减数传数据的测试固件
 
-适用正式板：连接 TK8710，SPI1 从机、SPI2 主机；SPI3 使用当前正式配置 CS1 / Mode 0 / 8 MHz，调试串口为 LIN UART 115200、8N1。版本号沿用 1.0.3，启动日志中的 `DT PATTERN enabled` 用于识别本测试固件。
+适用正式板：连接 TK8710，SPI1 从机、SPI2 主机（Mode 0，509.554 kHz）；SPI3 使用当前正式配置 CS1 / Mode 0 / 8 MHz，调试串口为 LIN UART 115200、8N1。版本号沿用 1.0.3，启动日志中的 `DT PATTERN enabled` 用于识别本测试固件。
 
 ## 运行行为
 
@@ -8,7 +8,7 @@
 - 每批 **512 字节载荷**：`FF FE FD ... 02 01 00 FF FE FD ... 02 01 00`，每批从 FF 重新开始。
 - 使用现有数传队列和 8 KB 片内 RAM 缓存机制。数据入队不依赖 SDRAM。
 - 测试记录类型为 `0x7D`，二进制格式为 `0x02`。每条记录包含 8 字节记录头和 512 字节载荷，共 520 字节。
-- 不自动打开数传。FPGA 仍通过原有 `CMD_09` 开启 SPI2 发送。队列发送完后自动停止，后续新生成的数据需要再次开启数传。
+- 不自动打开数传。FPGA 仍通过原有 `CMD_09` 开启 SPI2 发送。开启后队列发送完保持使能，不发空帧；后续每 5 秒生成的数据自动发送，直到收到 `CMD_09 OFF`。包号跨空闲期连续递增，重复 ON 不重置包号；OFF 后重新 ON 从 0 开始。
 - 正常 8710 初始化、工作参数、AT 指令和业务逻辑继续生效。工作模式产生的其他数据可能共用队列，可按记录类型区分测试数据。
 - 入队失败后等待下一次 5 秒时机，不忙重试、不补发积压的定时事件。主循环继续处理串口、遥控遥测和看门狗。
 
@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-combined-image.ps1 -App
 
 ## 验证
 
-`tests/data_transfer_pattern_test.c` 使用真实数传队列实现和模拟 Flash/SPI 发送，覆盖定时与时钟回绕、递减字节、跨 8 KB 落盘、SPI2 帧校验与完整数据、Flash 不可用时的有界失败和发送后恢复。
+`tests/data_transfer_pattern_test.c` 使用真实数传队列实现和模拟 Flash/SPI 发送，覆盖定时与时钟回绕、递减字节、跨 8 KB 落盘、SPI2 帧校验与完整数据、Flash 不可用时的有界失败和发送后恢复，以及单次 ON 跨空队列自动发送下一批、OFF 后仅入队不发送。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\run-host-tests.ps1
