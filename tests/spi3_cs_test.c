@@ -29,6 +29,9 @@ static unsigned transferred, bank_calls;
 static int force_timeout;
 static uint32 irq_status, irq_mask;
 static unsigned irq_calls;
+static unsigned watchdog_feeds;
+
+void ExternalWatchdog_Process(uint32_t nowMs) { (void)nowMs; ++watchdog_feeds; }
 
 uint32 _getCPSRValue_(void) { return 0U; }
 void _disable_IRQ_interrupt_(void) {}
@@ -151,6 +154,66 @@ static void reset_transfer(void)
     force_timeout = 0;
 }
 
+static void test_sram_capture(void)
+{
+    static uint8_t raw[TK8710_CAPTURE_MAX_RAW_BYTES];
+    ExternalSramWord* stored = g_captureBanks[1][7];
+    uint32_t i, n, k;
+    const uint32_t lengths[] = {4096U, 32768U};
+    for (i = 0U; i < TK8710_CAPTURE_MAX_RAW_BYTES / 2U; ++i) stored[i].alias = 0xA55AU;
+    for (n = 0U; n < 2U; ++n) {
+        uint32_t bytes = lengths[n];
+        for (i = 0U; i < bytes / 2U; ++i) stored[i].value = 0U;
+        reset_transfer();
+        CHECK(transfer_get_info_to(TK8710_GET_INFO_CAPTURE_0 + 7U, NULL, stored, bytes - 10U) == 0U);
+        CHECK(transferred == bytes - 7U);
+        CHECK(registers.PC4 == (1U << PIN_CS1));
+        g_sramAvailable = 1U;
+        g_captureContext.publishedBank = 1U;
+        g_captureContext.publishedValid = 1U;
+        g_captureContext.publishedRawBytes = bytes;
+        g_captureContext.generation = 42U;
+        CHECK(TK8710CaptureReadAntenna(42U, 7U, 0U, raw, bytes) == 0);
+        for (i = 0U; i < bytes - 10U; ++i) CHECK(raw[i] == (uint8_t)((i ^ 1U) + 3U));
+        for (; i < bytes; ++i) CHECK(raw[i] == 0U);
+        CHECK(TK8710CaptureReadAntenna(42U, 7U, 61U, raw, 71U) == 0);
+        for (i = 0U; i < 71U; ++i) CHECK(raw[i] == (uint8_t)(((i + 61U) ^ 1U) + 3U));
+        CHECK(TK8710CaptureReadAntenna(41U, 7U, 0U, raw, 1U) != 0);
+        CHECK(TK8710CaptureReadAntenna(42U, 7U, bytes, raw, 1U) != 0);
+    }
+    for (i = 0U; i < TK8710_CAPTURE_MAX_RAW_BYTES / 2U; ++i) CHECK(stored[i].alias == 0xA55AU);
+
+    /* Compare actual sparse FFT to an independent direct DFT. */
+    capture_prepare_twiddles(8U);
+    for (i = 0U; i < 8U; ++i) {
+        TK8710CaptureComplex input = {(float)i / 8.0F, (float)(i % 3U) / 4.0F};
+        capture_write_complex(&g_captureFft[i], input);
+    }
+    capture_fft_radix2(8U);
+    for (k = 0U; k < 8U; ++k) {
+        double re = 0.0, im = 0.0;
+        TK8710CaptureComplex output = capture_read_complex(&g_captureFft[k]);
+        for (i = 0U; i < 8U; ++i) {
+            double angle = -2.0 * 3.141592653589793 * i * k / 8.0;
+            re += (double)i / 8.0 * cos(angle) - (double)(i % 3U) / 4.0 * sin(angle);
+            im += (double)i / 8.0 * sin(angle) + (double)(i % 3U) / 4.0 * cos(angle);
+        }
+        CHECK(fabs(output.real - re) < 0.00001 && fabs(output.imag - im) < 0.00001);
+    }
+    capture_prepare_twiddles(TK8710_CAPTURE_MAX_FFT_LEN);
+    for (i = 0U; i < TK8710_CAPTURE_MAX_FFT_LEN; ++i) {
+        TK8710CaptureComplex input = {i == 0U ? 0.5F : 0.0F, 0.0F};
+        capture_write_complex(&g_captureFft[i], input);
+    }
+    capture_fft_radix2(TK8710_CAPTURE_MAX_FFT_LEN);
+    CHECK(watchdog_feeds > 50U);
+    for (i = 0U; i < TK8710_CAPTURE_MAX_FFT_LEN; ++i) {
+        TK8710CaptureComplex output = capture_read_complex(&g_captureFft[i]);
+        CHECK(fabs(output.real - 0.5) < 0.00001 && fabs(output.imag) < 0.00001);
+    }
+    puts("SRAM_CAPTURE PASS: 4K/32K capture, bank boundaries, LE samples, tail padding, bounds and 8/8192 point FFT");
+}
+
 int main(void)
 {
     static uint8_t tx[6003], rx[6003];
@@ -223,5 +286,6 @@ int main(void)
            (unsigned long)TK8710_TMS570_SPI_SPEED_HZ);
     test_turmass_pins();
     puts("TURMASS_GPIO PASS: B6 reset, W6 IRQ, short pulse recovery and masks");
+    test_sram_capture();
     return 0;
 }

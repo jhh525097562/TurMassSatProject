@@ -121,7 +121,7 @@ typedef struct
 } DataTransferContext;
 
 /* Keep the complete queue context, buffers and DMA words in internal .bss.
- * Data transfer must remain usable when the external SDRAM self-test fails. */
+ * Data transfer must remain usable when the external SRAM self-test fails. */
 static DataTransferContext g_dataTransfer;
 /* The C runtime clears both the context and this guard on every boot. */
 static uint8_t g_dataTransferInitialized;

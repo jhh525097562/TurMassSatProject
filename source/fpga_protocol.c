@@ -382,6 +382,18 @@ static uint8_t FpgaMapProtocolRateToTkRate(uint8_t rate)
     return (uint8_t)(rate + FPGA_TK_RATE_BASE);
 }
 
+/* Only these protocol power codes have a board-defined RF gain mapping. */
+static uint8_t FpgaMapProtocolTxPowerToTxGain(uint8_t power, uint8_t *txGain)
+{
+    switch (power)
+    {
+    case 15U: *txGain = 46U; return 1U;
+    case 14U: *txGain = 44U; return 1U;
+    case 13U: *txGain = 42U; return 1U;
+    default: return 0U;
+    }
+}
+
 static uint8_t FpgaMapTkRateToProtocolRate(uint8_t rate)
 {
     if ((rate >= FPGA_TK_RATE_BASE) &&
@@ -748,6 +760,7 @@ static void FpgaApplyStoredParamsToContext(const FpgaStoredParams *stored)
     g_fpga.activeMode = stored->workMode;
     g_fpga.slotConfig = stored->slotConfig;
     g_fpga.txPower = stored->txPower;
+    (void)FpgaMapProtocolTxPowerToTxGain(stored->txPower, &g_fpga.pendingParams.txGain);
     g_fpga.pendingParams.rates[0].rateMode = FpgaMapTkRateToProtocolRate(stored->rateMode);
     g_fpga.pendingParams.centerFreqHz = stored->centerFreqHz;
     g_fpga.pendingParams.sweepStartFreqHz = 0U;
@@ -851,6 +864,29 @@ static SatPayloadResult FpgaApplyPendingParams(void)
         AppFaults_Set(APP_FAULT_TK8710_PARAMS);
     }
     return result;
+}
+
+static int FpgaHandleTxPowerCommand(uint8_t power)
+{
+    uint8_t txGain;
+    uint8_t previousGain;
+
+    if (FpgaMapProtocolTxPowerToTxGain(power, &txGain) != 0U)
+    {
+        FpgaEnsurePendingParams();
+        previousGain = g_fpga.pendingParams.txGain;
+        g_fpga.pendingParams.txGain = txGain;
+        /* Like rate/frequency, CMD_01 applies this through TK8710RfConfig. */
+        if (FpgaApplyPendingParams() < SAT_PAYLOAD_OK)
+        {
+            g_fpga.pendingParams.txGain = previousGain;
+            return -1;
+        }
+    }
+    /* Unmapped codes retain their existing save/telemetry-only behavior. */
+    g_fpga.txPower = power;
+    g_fpga.lastResult = SAT_PAYLOAD_OK;
+    return FpgaSaveCurrentParams(FPGA_CMD_TX_POWER);
 }
 
 static SatPayloadResult FpgaHandleTelecommand(SatPayloadTelecommand *request,
@@ -1056,9 +1092,7 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_TX_POWER:
-        g_fpga.txPower = frame[3];
-        g_fpga.lastResult = SAT_PAYLOAD_OK;
-        return FpgaSaveCurrentParams(command);
+        return FpgaHandleTxPowerCommand(frame[3]);
 
     case FPGA_CMD_FREQ:
         FpgaEnsurePendingParams();
@@ -1142,9 +1176,7 @@ static int FpgaDispatchCommand(const uint8_t *frame)
         return FpgaSaveCurrentParams(command);
 
     case FPGA_CMD_TX_POWER:
-        g_fpga.txPower = frame[3];
-        g_fpga.lastResult = SAT_PAYLOAD_OK;
-        return FpgaSaveCurrentParams(command);
+        return FpgaHandleTxPowerCommand(frame[3]);
 
     case FPGA_CMD_FREQ:
         FpgaEnsurePendingParams();

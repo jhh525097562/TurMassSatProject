@@ -676,7 +676,7 @@ void _c_int00(void)
     /* This function can be configured from the ESM tab of HALCoGen */
     esmInit();
 /* USER CODE BEGIN (74A) */
-    /* Region 6 marks the optional SDRAM window as strongly ordered. */
+    /* Region 5 marks the CS2 SRAM window as strongly ordered. */
     _mpuInit_();
 /* USER CODE END */
     /* initialize copy table */

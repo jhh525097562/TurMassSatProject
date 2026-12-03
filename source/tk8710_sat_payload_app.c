@@ -724,7 +724,7 @@ static SatPayloadResult SatPayloadStartSensitivity(const SatPayloadWorkParams* p
     g_satPayload.halActive = 1U;
     g_satRfConfig.Freq = params->centerFreqHz;
     g_satRfConfig.rxgain = 0x7EU;
-    g_satRfConfig.txgain = 0x2EU;
+    g_satRfConfig.txgain = params->txGain;
     chip.ant_en = 0xFFU;
     chip.rf_sel = 0xFFU;
     chip.tx_bcn_en = 1U;
@@ -1060,7 +1060,7 @@ static void SatPayloadUpdateTelemetry(void)
     next.gpioIrqLevel = portStats.irq_pin_level;
     next.resetPinLevel = portStats.reset_pin_level;
     next.gpioIrqCallbackConfigured = portStats.irq_callback_configured;
-    next.sdramAvailable = portStats.sdram_available;
+    next.sramAvailable = portStats.sram_available;
 #if !defined(FPGA_PROTOCOL_SELF_TEST)
     TK8710GetAllIrqCounters(next.irqCounters);
     next.irqStatus = TK8710GetIrqStatus();

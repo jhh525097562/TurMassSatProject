@@ -27,21 +27,21 @@ extern "C" {
 #define TK8710_PACKED_END   _Pragma("pack()")
 #define TK8710_UNUSED
 #define TK8710_ALIGNED(n)
-#define TK8710_SECTION_SDRAM
+#define TK8710_SECTION_SRAM
 #elif defined(__GNUC__) || defined(__clang__)
 #define TK8710_PACKED __attribute__((packed))
 #define TK8710_PACKED_BEGIN
 #define TK8710_PACKED_END
 #define TK8710_UNUSED __attribute__((unused))
 #define TK8710_ALIGNED(n) __attribute__((aligned(n)))
-#define TK8710_SECTION_SDRAM __attribute__((section(".tk8710_sdram")))
+#define TK8710_SECTION_SRAM __attribute__((section(".tk8710_sram")))
 #else
 #define TK8710_PACKED
 #define TK8710_PACKED_BEGIN
 #define TK8710_PACKED_END
 #define TK8710_UNUSED
 #define TK8710_ALIGNED(n)
-#define TK8710_SECTION_SDRAM
+#define TK8710_SECTION_SRAM
 #endif
 
 #if defined(PLATFORM_TMS570)

@@ -8,6 +8,9 @@ try {
     $store = @('source/fpga_param_store.c','source/param_record.c','source/flash_txn.c')
     $deps = @('source/data_transfer.c','source/tx_frame_log.c','source/spi_flash.c','source/app_faults.c','source/app_selftest.c') + $store
     $cases = @(
+        @{Name='emif_sram'; Source=@('tests/emif_sram_test.c'); Extra=@()},
+        @{Name='external_sram'; Source=@('tests/external_sram_test.c'); Extra=@()},
+        @{Name='sram_sweep'; Source=@('tests/sram_sweep_test.c'); Extra=@('-flto','-Irk3506_8710/inc/driver','-Irk3506_8710/port')},
         @{Name='spi_flash_geometry'; Source=@('tests/spi_flash_geometry_test.c','source/data_transfer.c','source/tx_frame_log.c'); Extra=@('-DDATA_TRANSFER_FLASH_TOTAL_SIZE=67108864UL','-Irk3506_8710/port')},
         @{Name='resource_usage'; Source=@('tests/resource_usage_test.c','source/data_transfer.c','source/tx_frame_log.c','source/spi_flash.c'); Extra=@()},
         @{Name='adc_telemetry'; Source=@('tests/adc_telemetry_test.c'); Extra=@('-lm')},
@@ -28,7 +31,7 @@ try {
     )
     foreach ($case in $cases) {
         $exe = 'tmp/v08/' + $case.Name + '.exe'
-        if ($case.Name -notin @('adc_telemetry', 'param_store')) {
+        if ($case.Name -notin @('adc_telemetry', 'param_store', 'emif_sram', 'external_sram')) {
             $case.Source += 'source/resource_usage.c'
         }
         & gcc @flags @($case.Extra) @($case.Source) -o $exe

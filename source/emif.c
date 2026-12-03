@@ -88,17 +88,10 @@ void emif_ASYNC1Init(void)
 {
 /* USER CODE BEGIN (4) */
 /* USER CODE END */
-    emifREG->CE2CFG = 0x00000000U;
-    emifREG->CE2CFG = (uint32)((uint32)0U << 31U)|
-                      (uint32)((uint32)0U << 30U)|
-                      (uint32)((uint32)15U << 26U)|
-                      (uint32)((uint32)63U << 20U)|
-                      (uint32)((uint32)7U << 17U)|
-                      (uint32)((uint32)15U << 13U)|
-                      (uint32)((uint32)63U << 7U)|
-                      (uint32)((uint32)7U << 4U)|
-                      (uint32)((uint32)0U << 2U)|
-                      (uint32)((uint32)emif_8_bit_port);
+    /* CY62157G30 on CS2, x16 asynchronous SRAM. At VCLK3=80 MHz,
+     * setup/strobe/hold = 6/16/6 cycles (75/200/75 ns), as in the
+     * reference board test with the same cycle counts at 90 MHz. */
+    emifREG->CE2CFG = EMIF_CE2CFG_CONFIGVALUE;
 
     emifREG->AWCC   = (emifREG->AWCC & 0xC0FF0000U)|
                       (uint32)((uint32)emif_pin_high << 29U)|

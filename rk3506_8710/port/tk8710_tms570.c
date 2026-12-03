@@ -23,6 +23,7 @@
 #include "emif.h"
 #include "reg_pinmux.h"
 #include "reg_system.h"
+#include "external_watchdog.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -119,6 +120,25 @@ typedef struct {
 } TK8710CaptureComplex;
 
 typedef struct {
+    ExternalSramFloat real;
+    ExternalSramFloat imag;
+} TK8710StoredComplex;
+
+static TK8710CaptureComplex capture_read_complex(const TK8710StoredComplex* stored)
+{
+    TK8710CaptureComplex value;
+    value.real = ExternalSram_ReadFloat(&stored->real);
+    value.imag = ExternalSram_ReadFloat(&stored->imag);
+    return value;
+}
+
+static void capture_write_complex(TK8710StoredComplex* stored, TK8710CaptureComplex value)
+{
+    ExternalSram_WriteFloat(&stored->real, value.real);
+    ExternalSram_WriteFloat(&stored->imag, value.imag);
+}
+
+typedef struct {
     TK8710CaptureState state;
     uint8_t rateMode;
     uint8_t activeAntenna;
@@ -149,21 +169,27 @@ typedef struct {
 } TK8710CaptureContext;
 
 #if defined(__TI_COMPILER_VERSION__)
-#pragma DATA_SECTION(g_captureBanks, ".tk8710_sdram")
-#pragma DATA_SECTION(g_captureFft, ".tk8710_sdram")
-#pragma DATA_SECTION(g_capturePower, ".tk8710_sdram")
-#pragma DATA_SECTION(g_captureTwiddle, ".tk8710_sdram")
+#pragma DATA_SECTION(g_captureBanks, ".tk8710_sram")
+#pragma DATA_SECTION(g_captureFft, ".tk8710_sram")
+#pragma DATA_SECTION(g_capturePower, ".tk8710_sram")
+#pragma DATA_SECTION(g_captureTwiddle, ".tk8710_sram")
+#pragma DATA_ALIGN(g_captureBanks, 4)
+#pragma DATA_ALIGN(g_captureFft, 4)
+#pragma DATA_ALIGN(g_capturePower, 4)
+#pragma DATA_ALIGN(g_captureTwiddle, 4)
 #endif
 static uint8_t g_spiTxBuf[TK8710_SPI_TX_BUF_SIZE];
 static uint8_t g_spiRxBuf[TK8710_SPI_RX_BUF_SIZE];
 static uint8_t g_tk8710Heap[TK8710_TMS570_HEAP_SIZE];
-static uint8_t g_captureBanks[TK8710_CAPTURE_BANKS][TK8710_CAPTURE_ANTENNAS]
-                             [TK8710_CAPTURE_MAX_RAW_BYTES] TK8710_SECTION_SDRAM;
-static TK8710CaptureComplex g_captureFft[TK8710_CAPTURE_MAX_FFT_LEN]
-                                                TK8710_SECTION_SDRAM;
-static float g_capturePower[TK8710_CAPTURE_MAX_FFT_LEN] TK8710_SECTION_SDRAM;
-static TK8710CaptureComplex g_captureTwiddle[TK8710_CAPTURE_MAX_FFT_LEN]
-                                                     TK8710_SECTION_SDRAM;
+static ExternalSramWord g_captureBanks[TK8710_CAPTURE_BANKS][TK8710_CAPTURE_ANTENNAS]
+                             [TK8710_CAPTURE_MAX_RAW_BYTES / 2U] TK8710_SECTION_SRAM;
+static TK8710StoredComplex g_captureFft[TK8710_CAPTURE_MAX_FFT_LEN] TK8710_SECTION_SRAM;
+static ExternalSramFloat g_capturePower[TK8710_CAPTURE_MAX_FFT_LEN] TK8710_SECTION_SRAM;
+static TK8710StoredComplex g_captureTwiddle[TK8710_CAPTURE_MAX_FFT_LEN] TK8710_SECTION_SRAM;
+
+typedef char CaptureSramCapacityCheck[
+    ((sizeof(g_captureBanks) + sizeof(g_captureFft) + sizeof(g_capturePower) +
+      sizeof(g_captureTwiddle)) <= EXTERNAL_SRAM_CPU_SPAN) ? 1 : -1];
 
 static TK8710HeapBlock* g_heapHead = NULL;
 static uint32_t g_heapUsed = 0U;
@@ -180,14 +206,10 @@ static uint32_t g_resetPinLowCount = 0U;
 static uint32_t g_portInitCount = 0U;
 static uint32_t g_spiInitCount = 0U;
 static volatile uint32_t g_irqPending = 0U;
-static volatile uint32_t g_sdramFailPhase = 0U;
-static volatile uint32_t g_sdramFailAddress = 0U;
-static volatile uint32_t g_sdramExpected = 0U;
-static volatile uint32_t g_sdramActual = 0U;
-static volatile uint32_t g_sdramFailIndex = 0U;
+static TK8710Tms570SramDiag g_sramDiag;
 static uint8_t g_spiInitialized = 0U;
 static uint8_t g_portInitialized = 0U;
-static uint8_t g_sdramAvailable = 0U;
+static uint8_t g_sramAvailable = 0U;
 static uint32_t g_criticalDepth = 0U;
 static uint32_t g_rtiLastFrc = 0U;
 static uint64_t g_rtiElapsedTicks = 0U;
@@ -208,6 +230,8 @@ static void configure_mibspi3(void);
 static uint32_t transfer_ping_pong(const uint8_t* tx, uint8_t* rx, uint32_t len);
 static uint32_t transfer_get_info(uint8_t infoType, uint8_t* data,
                                   uint32_t dataLen);
+static uint32_t transfer_get_info_to(uint8_t infoType, uint8_t* data,
+                                    ExternalSramWord* capture, uint32_t dataLen);
 static void load_bank(uint32_t bank, const uint8_t* tx, uint32_t len);
 static void load_get_info_bank(uint32_t bank, uint8_t infoType,
                                uint32_t offset, uint32_t len);
@@ -215,6 +239,7 @@ static void start_bank(uint32_t bank);
 static uint32_t wait_bank_complete(uint32_t bank);
 static uint32_t read_bank(uint32_t bank, uint8_t* rx, uint32_t len);
 static uint32_t read_get_info_bank(uint32_t bank, uint8_t* data,
+                                   ExternalSramWord* capture,
                                    uint32_t dataLen, uint32_t offset,
                                    uint32_t len);
 static uint32_t bank_start(uint32_t bank);
@@ -226,6 +251,7 @@ static int capture_get_config(uint8_t rateMode, uint32_t* rawBytes,
 static int capture_set_enable(uint8_t enable);
 static int capture_fail(int error);
 static void capture_prepare_twiddles(uint32_t fftLength);
+static void sram_service_watchdog(void);
 static int capture_process_antenna(uint8_t antenna);
 static void capture_publish(void);
 void TK8710Tms570GioHighLevelInterrupt(void);
@@ -421,8 +447,9 @@ static void capture_prepare_twiddles(uint32_t fftLength)
     for (index = 0U; index < (fftLength / 2U); index++) {
         float angle = (-2.0F * TK8710_CAPTURE_PI * (float)index) /
                       (float)fftLength;
-        g_captureTwiddle[index].real = cosf(angle);
-        g_captureTwiddle[index].imag = sinf(angle);
+        ExternalSram_WriteFloat(&g_captureTwiddle[index].real, cosf(angle));
+        ExternalSram_WriteFloat(&g_captureTwiddle[index].imag, sinf(angle));
+        if ((index & 255U) == 0U) sram_service_watchdog();
     }
     g_captureContext.twiddleLength = fftLength;
 }
@@ -435,11 +462,12 @@ static void capture_fft_radix2(uint32_t fftLength)
 
     for (index = 0U; index < (fftLength - 1U); index++) {
         uint32_t bit;
+        if ((index & 255U) == 0U) sram_service_watchdog();
 
         if (index < reversed) {
-            TK8710CaptureComplex temp = g_captureFft[index];
-            g_captureFft[index] = g_captureFft[reversed];
-            g_captureFft[reversed] = temp;
+            TK8710CaptureComplex temp = capture_read_complex(&g_captureFft[index]);
+            capture_write_complex(&g_captureFft[index], capture_read_complex(&g_captureFft[reversed]));
+            capture_write_complex(&g_captureFft[reversed], temp);
         }
 
         bit = fftLength >> 1U;
@@ -456,35 +484,30 @@ static void capture_fft_radix2(uint32_t fftLength)
         uint32_t offset;
 
         for (offset = 0U; offset < step; offset++) {
-            TK8710CaptureComplex w = g_captureTwiddle[offset * twiddleStride];
+            TK8710CaptureComplex w = capture_read_complex(&g_captureTwiddle[offset * twiddleStride]);
             uint32_t base;
 
             for (base = offset; base < fftLength; base += groupSize) {
                 uint32_t pair = base + step;
-                TK8710CaptureComplex upper = g_captureFft[base];
-                TK8710CaptureComplex lower = g_captureFft[pair];
+                TK8710CaptureComplex upper = capture_read_complex(&g_captureFft[base]);
+                TK8710CaptureComplex lower = capture_read_complex(&g_captureFft[pair]);
                 TK8710CaptureComplex product;
 
                 product.real = w.real * lower.real - w.imag * lower.imag;
                 product.imag = w.real * lower.imag + w.imag * lower.real;
-                g_captureFft[base].real = upper.real + product.real;
-                g_captureFft[base].imag = upper.imag + product.imag;
-                g_captureFft[pair].real = upper.real - product.real;
-                g_captureFft[pair].imag = upper.imag - product.imag;
+                ExternalSram_WriteFloat(&g_captureFft[base].real, upper.real + product.real);
+                ExternalSram_WriteFloat(&g_captureFft[base].imag, upper.imag + product.imag);
+                ExternalSram_WriteFloat(&g_captureFft[pair].real, upper.real - product.real);
+                ExternalSram_WriteFloat(&g_captureFft[pair].imag, upper.imag - product.imag);
             }
         }
+        sram_service_watchdog();
     }
-}
-
-static int16_t capture_decode_le16(const uint8_t* data)
-{
-    uint16_t value = (uint16_t)data[0] | ((uint16_t)data[1] << 8U);
-    return (int16_t)value;
 }
 
 static int capture_process_antenna(uint8_t antenna)
 {
-    const uint8_t* raw;
+    const ExternalSramWord* raw;
     uint32_t fftLength = g_captureContext.fftLength;
     uint32_t index;
     float minimum;
@@ -499,35 +522,35 @@ static int capture_process_antenna(uint8_t antenna)
     raw = g_captureBanks[g_captureContext.writeBank][antenna];
     capture_prepare_twiddles(fftLength);
     for (index = 0U; index < fftLength; index++) {
-        int16_t real = capture_decode_le16(&raw[index * 4U]);
-        int16_t imag = capture_decode_le16(&raw[index * 4U + 2U]);
-        g_captureFft[index].real = (float)real / 32768.0F;
-        g_captureFft[index].imag = (float)imag / 32768.0F;
+        int16_t real = (int16_t)raw[index * 2U].value;
+        int16_t imag = (int16_t)raw[index * 2U + 1U].value;
+        ExternalSram_WriteFloat(&g_captureFft[index].real, (float)real / 32768.0F);
+        ExternalSram_WriteFloat(&g_captureFft[index].imag, (float)imag / 32768.0F);
     }
     if (fftLength >= 3U) {
         for (index = fftLength - 3U; index < fftLength; index++) {
-            g_captureFft[index].real = 0.0F;
-            g_captureFft[index].imag = 0.0F;
+            ExternalSram_WriteFloat(&g_captureFft[index].real, 0.0F);
+            ExternalSram_WriteFloat(&g_captureFft[index].imag, 0.0F);
         }
     }
 
     capture_fft_radix2(fftLength);
-    g_captureFft[0] = g_captureFft[1];
+    capture_write_complex(&g_captureFft[0], capture_read_complex(&g_captureFft[1]));
 
     for (index = 0U; index < fftLength; index++) {
-        float real = g_captureFft[index].real;
-        float imag = g_captureFft[index].imag;
-        g_capturePower[index] = real * real + imag * imag;
+        TK8710CaptureComplex value = capture_read_complex(&g_captureFft[index]);
+        ExternalSram_WriteFloat(&g_capturePower[index], value.real * value.real + value.imag * value.imag);
     }
 
-    minimum = g_capturePower[0];
-    maximum = g_capturePower[0];
+    minimum = ExternalSram_ReadFloat(&g_capturePower[0]);
+    maximum = minimum;
     for (index = 1U; index < fftLength; index++) {
-        if (g_capturePower[index] < minimum) {
-            minimum = g_capturePower[index];
+        float power = ExternalSram_ReadFloat(&g_capturePower[index]);
+        if (power < minimum) {
+            minimum = power;
         }
-        if (g_capturePower[index] > maximum) {
-            maximum = g_capturePower[index];
+        if (power > maximum) {
+            maximum = power;
         }
     }
     if (minimum < TK8710_CAPTURE_ANOISE_MIN_VAL) {
@@ -548,7 +571,7 @@ static int capture_process_antenna(uint8_t antenna)
             uint32_t below = 0U;
 
             for (index = 0U; index < fftLength; index++) {
-                if (g_capturePower[index] < threshold) {
+                if (ExternalSram_ReadFloat(&g_capturePower[index]) < threshold) {
                     below++;
                 }
             }
@@ -597,7 +620,7 @@ int TK8710CaptureRequest(uint8_t rateMode)
     uint32_t rawBytes;
     uint32_t fftLength;
 
-    if (g_sdramAvailable == 0U) {
+    if (g_sramAvailable == 0U) {
         return TK8710_CAPTURE_ERR_UNAVAILABLE;
     }
     if (capture_get_config(rateMode, &rawBytes, &fftLength) != 0) {
@@ -645,7 +668,7 @@ void TK8710CaptureNotifyMdData(void)
 
 static int TK8710CaptureProcessWork(void)
 {
-    if (g_sdramAvailable == 0U) {
+    if (g_sramAvailable == 0U) {
         return TK8710_CAPTURE_ERR_UNAVAILABLE;
     }
 
@@ -660,27 +683,24 @@ static int TK8710CaptureProcessWork(void)
 
     if (g_captureContext.state == TK8710_CAPTURE_STATE_CAPTURING) {
         uint8_t antenna = g_captureContext.activeAntenna;
-        uint8_t* buffer = g_captureBanks[g_captureContext.writeBank][antenna];
+        ExternalSramWord* buffer = g_captureBanks[g_captureContext.writeBank][antenna];
         uint32_t sample;
         uint64_t beginUs;
         uint64_t endUs;
 
-        (void)memset(buffer, 0, g_captureContext.rawBytes);
+        for (sample = 0U; sample < (g_captureContext.rawBytes / 2U); sample++) {
+            buffer[sample].value = 0U;
+        }
         beginUs = TK8710GetTimeUs();
-        if (TK8710SpiGetInfo((uint8_t)(TK8710_GET_INFO_CAPTURE_0 + antenna),
-                             buffer,
-                             (uint16_t)(g_captureContext.rawBytes - 10U)) != 0) {
+        if (transfer_get_info_to((uint8_t)(TK8710_GET_INFO_CAPTURE_0 + antenna),
+                                  NULL, buffer, g_captureContext.rawBytes - 10U) != 0U) {
+            g_spiErrorCount++;
             return capture_fail(TK8710_CAPTURE_ERR_SPI);
         }
         endUs = TK8710GetTimeUs();
         g_captureContext.lastSpiUs = (uint32_t)(endUs - beginUs);
         if (g_captureContext.lastSpiUs > g_captureContext.maxSpiUs) {
             g_captureContext.maxSpiUs = g_captureContext.lastSpiUs;
-        }
-        for (sample = 0U; sample < (g_captureContext.rawBytes / 2U); sample++) {
-            uint8_t high = buffer[sample * 2U];
-            buffer[sample * 2U] = buffer[sample * 2U + 1U];
-            buffer[sample * 2U + 1U] = high;
         }
         g_captureContext.validAntennaMask |= (uint8_t)(1U << antenna);
         g_captureContext.activeAntenna++;
@@ -737,7 +757,7 @@ static int TK8710CaptureProcessWork(void)
 int TK8710CaptureProcess(void)
 {
     int result;
-    int busy = (g_sdramAvailable != 0U &&
+    int busy = (g_sramAvailable != 0U &&
                 (g_captureContext.state == TK8710_CAPTURE_STATE_ARMING ||
                  g_captureContext.state == TK8710_CAPTURE_STATE_CAPTURING ||
                  g_captureContext.state == TK8710_CAPTURE_STATE_PROCESSING));
@@ -804,7 +824,9 @@ int TK8710CaptureGetInfo(TK8710CaptureInfo* info)
 int TK8710CaptureReadAntenna(uint32_t generation, uint8_t antenna,
                              uint32_t offset, void* data, uint32_t len)
 {
-    if ((g_sdramAvailable == 0U) ||
+    uint32_t index;
+    const ExternalSramWord* raw;
+    if ((g_sramAvailable == 0U) ||
         (data == NULL) || (antenna >= TK8710_CAPTURE_ANTENNAS) ||
         (g_captureContext.publishedValid == 0U) ||
         (generation != g_captureContext.generation) ||
@@ -813,9 +835,10 @@ int TK8710CaptureReadAntenna(uint32_t generation, uint8_t antenna,
         return TK8710_CAPTURE_ERR_PARAM;
     }
 
-    (void)memcpy(data,
-                 &g_captureBanks[g_captureContext.publishedBank][antenna][offset],
-                 len);
+    raw = g_captureBanks[g_captureContext.publishedBank][antenna];
+    for (index = 0U; index < len; ++index) {
+        ((uint8_t*)data)[index] = ExternalSram_ReadByte(raw, offset + index);
+    }
     return 0;
 }
 
@@ -1029,6 +1052,12 @@ static uint32_t transfer_ping_pong(const uint8_t* tx, uint8_t* rx, uint32_t len)
 static uint32_t transfer_get_info(uint8_t infoType, uint8_t* data,
                                   uint32_t dataLen)
 {
+    return transfer_get_info_to(infoType, data, NULL, dataLen);
+}
+
+static uint32_t transfer_get_info_to(uint8_t infoType, uint8_t* data,
+                                    ExternalSramWord* capture, uint32_t dataLen)
+{
     uint32_t totalLen = dataLen + 3U;
     uint32_t offset = 0U;
     uint32_t chunk;
@@ -1076,7 +1105,7 @@ static uint32_t transfer_get_info(uint8_t infoType, uint8_t* data,
             start_bank(nextBank);
         }
 
-        status |= read_get_info_bank(currentBank, data, dataLen,
+        status |= read_get_info_bank(currentBank, data, capture, dataLen,
                                      bankOffset[currentBank],
                                      bankLength[currentBank]);
         bankValid[currentBank] = 0U;
@@ -1124,6 +1153,7 @@ static void load_get_info_bank(uint32_t bank, uint8_t infoType,
 }
 
 static uint32_t read_get_info_bank(uint32_t bank, uint8_t* data,
+                                   ExternalSramWord* capture,
                                    uint32_t dataLen, uint32_t offset,
                                    uint32_t len)
 {
@@ -1134,7 +1164,12 @@ static uint32_t read_get_info_bank(uint32_t bank, uint8_t* data,
     for (i = 0U; i < len; i++) {
         uint32_t position = offset + i;
         if ((position >= 3U) && ((position - 3U) < dataLen)) {
-            data[position - 3U] = rx[i];
+            if (capture != NULL) {
+                /* TK8710 sends high byte first; published raw samples are LE16. */
+                ExternalSram_WriteByte(capture, (position - 3U) ^ 1U, rx[i]);
+            } else {
+                data[position - 3U] = rx[i];
+            }
         }
     }
     return status;
@@ -1234,19 +1269,6 @@ static uint32_t bank_group(uint32_t bank)
            TK8710_MIBSPI3_BANK_B_TG;
 }
 
-static void sdram_diag_set(uint32_t phase,
-                           uint32_t address,
-                           uint32_t expected,
-                           uint32_t actual,
-                           uint32_t index)
-{
-    g_sdramFailPhase = phase;
-    g_sdramFailAddress = address;
-    g_sdramExpected = expected;
-    g_sdramActual = actual;
-    g_sdramFailIndex = index;
-}
-
 static void configure_scilin_uart(void)
 {
     scilinREG->GCR0 = 0U;
@@ -1276,7 +1298,7 @@ static void configure_scilin_uart(void)
 static void enable_emif_runtime_access(void)
 {
     systemREG1->GPREG1 |= 0x80000000U;
-    *((volatile unsigned char*)(&emifREG->SDCR) + 0x0U) = 0x00U;
+    emif_ASYNC1Init();
 }
 
 int TK8710Tms570Init(void)
@@ -1844,110 +1866,41 @@ int TK8710GpioGet(const char* chipPath, unsigned int lineOffset)
     return (int)TK8710GpioRead((int)lineOffset);
 }
 
-int TK8710Tms570SdramRecoverAtLowClock(void)
+static void sram_service_watchdog(void)
 {
-    uint32_t originalClk2Cntl = systemREG2->CLK2CNTL;
-    volatile uint32_t settle;
-
-    /* Reinitialize below 40 MHz as required by the HALCoGen EMIF startup flow. */
-    systemREG2->CLK2CNTL = (originalClk2Cntl & 0xFFFFFFF0U) | 0x00000007U;
-    settle = systemREG2->CLK2CNTL;
-    for (settle = 0U; settle < 1024U; settle++) {
-    }
-
-    emif_SDRAM_StartupInit();
-
-    systemREG2->CLK2CNTL = originalClk2Cntl;
-    settle = systemREG2->CLK2CNTL;
-    for (settle = 0U; settle < 1024U; settle++) {
-    }
-
-    systemREG1->GPREG1 |= 0x80000000U;
-    *((volatile unsigned char*)(&emifREG->SDCR) + 0x0U) = 0x00U;
-
-    return 0;
+    ExternalWatchdog_Process(TK8710GetTickMs());
 }
 
-int TK8710Tms570SdramSelfTest(uint32_t base, uint32_t bytes)
+int TK8710Tms570SramSelfTest(void)
 {
-    volatile uint16_t* mem = (volatile uint16_t*)base;
-    uint32_t halfWords = bytes / sizeof(uint16_t);
-    uint32_t i;
-    uint32_t walkingFailCount = 0U;
-    uint16_t walkingPassMask = 0U;
-    uint16_t expected;
-    uint16_t actual;
-
-    g_sdramAvailable = 0U;
-    sdram_diag_set(0U, 0U, 0U, 0U, 0U);
-
-    if ((base == 0U) || (halfWords == 0U) || ((base & 1U) != 0U)) {
-        sdram_diag_set(10U, base, bytes, halfWords, 0U);
-        return -1;
+    int result;
+    uint32_t nextGeneration;
+    /* A full test overwrites raw samples and FFT scratch, including twiddles. */
+    if ((g_captureContext.state == TK8710_CAPTURE_STATE_ARMING) ||
+        (g_captureContext.state == TK8710_CAPTURE_STATE_WAIT_RX) ||
+        (g_captureContext.state == TK8710_CAPTURE_STATE_CAPTURING) ||
+        (g_captureContext.state == TK8710_CAPTURE_STATE_PROCESSING)) {
+        return TK8710_CAPTURE_ERR_BUSY;
     }
-
-    for (i = 0U; i < 16U; i++) {
-        expected = (uint16_t)((uint16_t)1U << i);
-        mem[0] = expected;
-        actual = mem[0];
-        if (actual == expected) {
-            walkingPassMask = (uint16_t)(walkingPassMask | expected);
-        } else {
-            walkingFailCount++;
-        }
-    }
-    if (walkingPassMask != 0xFFFFU) {
-        sdram_diag_set(1U, base, 0x0000FFFFU,
-                       (uint32_t)walkingPassMask, walkingFailCount);
-        return -1;
-    }
-
-    for (i = 0U; i < halfWords; i++) {
-        mem[i] = (uint16_t)(0xA500U | (i & 0x00FFU));
-    }
-    for (i = 0U; i < halfWords; i++) {
-        expected = (uint16_t)(0xA500U | (i & 0x00FFU));
-        actual = mem[i];
-        if (actual != expected) {
-            sdram_diag_set(2U, base + (i * sizeof(uint16_t)),
-                           (uint32_t)expected, (uint32_t)actual, i);
-            return -1;
-        }
-    }
-
-    for (i = 0U; i < halfWords; i++) {
-        mem[i] = (uint16_t)(0x5A00U | ((~i) & 0x00FFU));
-    }
-    for (i = 0U; i < halfWords; i++) {
-        expected = (uint16_t)(0x5A00U | ((~i) & 0x00FFU));
-        actual = mem[i];
-        if (actual != expected) {
-            sdram_diag_set(3U, base + (i * sizeof(uint16_t)),
-                           (uint32_t)expected, (uint32_t)actual, i);
-            return -1;
-        }
-    }
-
-    g_sdramAvailable = 1U;
-    return 0;
+    g_sramAvailable = 0U;
+    nextGeneration = g_captureContext.generation + 1U;
+    (void)memset(&g_captureContext, 0, sizeof(g_captureContext));
+    g_captureContext.generation = nextGeneration;
+    emif_ASYNC1Init();
+    result = ExternalSram_Test((ExternalSramWord*)EXTERNAL_SRAM_BASE,
+                               EXTERNAL_SRAM_WORDS, &g_sramDiag, sram_service_watchdog);
+    if (result == 0) g_sramAvailable = 1U;
+    return result;
 }
 
-uint8_t TK8710Tms570SdramIsAvailable(void)
+uint8_t TK8710Tms570SramIsAvailable(void)
 {
-    return g_sdramAvailable;
+    return g_sramAvailable;
 }
 
-void TK8710Tms570GetSdramDiag(TK8710Tms570SdramDiag* diag)
+void TK8710Tms570GetSramDiag(TK8710Tms570SramDiag* diag)
 {
-    if (diag == NULL) {
-        return;
-    }
-
-    diag->phase = g_sdramFailPhase;
-    diag->address = g_sdramFailAddress;
-    diag->expected = g_sdramExpected;
-    diag->actual = g_sdramActual;
-    diag->index = g_sdramFailIndex;
+    if (diag != NULL) *diag = g_sramDiag;
 }
 
 void TK8710Tms570GetEmifDiag(TK8710Tms570EmifDiag* diag)
@@ -1959,10 +1912,8 @@ void TK8710Tms570GetEmifDiag(TK8710Tms570EmifDiag* diag)
     diag->gpreg1 = systemREG1->GPREG1;
     diag->midr = emifREG->MIDR;
     diag->awcc = emifREG->AWCC;
-    diag->sdcr = emifREG->SDCR;
-    diag->sdrcr = emifREG->SDRCR;
-    diag->sdtimr = emifREG->SDTIMR;
-    diag->sdsretr = emifREG->SDSRETR;
+    diag->ce2cfg = emifREG->CE2CFG;
+    diag->pmcr = emifREG->PMCR;
     diag->pinmmr29 = pinMuxReg->PINMMR29;
     diag->clk2cntl = systemREG2->CLK2CNTL;
     diag->vclkacon1 = systemREG2->VCLKACON1;
@@ -1998,5 +1949,5 @@ void TK8710Tms570GetStats(TK8710Tms570Stats* stats)
     stats->reset_pin_level = (uint8_t)gioGetBit(
         mibspiPORT5, TK8710_TMS570_RST_GPIO_BIT);
     stats->irq_callback_configured = (g_irqCallback != NULL) ? 1U : 0U;
-    stats->sdram_available = g_sdramAvailable;
+    stats->sram_available = g_sramAvailable;
 }

@@ -43,7 +43,6 @@
 #endif
 
 #define SAT_MAIN_STAGE_PORT_FAIL 1U
-#define SAT_MAIN_STAGE_SDRAM_FAIL 2U
 #define SAT_MAIN_STAGE_SPI_RESET_FAIL 3U
 #define SAT_MAIN_STAGE_SPI_READ_FAIL 4U
 #define SAT_MAIN_STAGE_CONTROL_READY 5U
@@ -106,6 +105,7 @@ static int SatMainHandleCommand(char *line);
 static int SatMainSaveFpgaParamsFromWorkParams(const SatPayloadWorkParams *params);
 static int SatMainSaveFpgaMode(uint8 mode);
 static void SatMainPrintTelemetry(void);
+static int SatMainSramTest(void);
 static void SatMainPrintFpgaTelemetry(void);
 static int SatMainPrintSweepResults(uint32 startIndex, uint32 count);
 static int SatMainSetRfTxDc(char *line);
@@ -128,11 +128,6 @@ int main(void)
 {
 /* USER CODE BEGIN (3) */
 #if defined(PLATFORM_TMS570)
-#if !defined(FPGA_PROTOCOL_SELF_TEST)
-    TK8710Tms570SdramDiag sdramDiag;
-    TK8710Tms570EmifDiag emifDiag;
-#endif
-
     if (TK8710Tms570Init() != 0)
     {
         SatMainHaltAt(SAT_MAIN_STAGE_PORT_FAIL);
@@ -169,46 +164,9 @@ int main(void)
     TK8710RegisterTest_Run();
 #endif
 #if !defined(FPGA_PROTOCOL_SELF_TEST)
-    if (TK8710Tms570SdramSelfTest(TK8710_TMS570_SDRAM_TEST_BASE,
-                                  TK8710_TMS570_SDRAM_TEST_SIZE) != 0)
-    {
-        TK8710Tms570GetSdramDiag(&sdramDiag);
-        TK8710Tms570GetEmifDiag(&emifDiag);
-        SatMainLog("SDRAM self-test failed phase=");
-        SatMainLogU32(sdramDiag.phase);
-        SatMainLog(" address=");
-        SatMainLogHex32(sdramDiag.address);
-        SatMainLog(" index=");
-        SatMainLogU32(sdramDiag.index);
-        SatMainLog(" expected=");
-        SatMainLogHex32(sdramDiag.expected);
-        SatMainLog(" actual=");
-        SatMainLogHex32(sdramDiag.actual);
-        SatMainLog("\r\n");
-        SatMainLog("EMIF GPREG1=");
-        SatMainLogHex32(emifDiag.gpreg1);
-        SatMainLog(" SDCR=");
-        SatMainLogHex32(emifDiag.sdcr);
-        SatMainLog(" SDRCR=");
-        SatMainLogHex32(emifDiag.sdrcr);
-        SatMainLog("\r\nEMIF SDTIMR=");
-        SatMainLogHex32(emifDiag.sdtimr);
-        SatMainLog(" SDSRETR=");
-        SatMainLogHex32(emifDiag.sdsretr);
-        SatMainLog(" PINMMR29=");
-        SatMainLogHex32(emifDiag.pinmmr29);
-        SatMainLog("\r\nEMIF CLK2CNTL=");
-        SatMainLogHex32(emifDiag.clk2cntl);
-        SatMainLog(" VCLKACON1=");
-        SatMainLogHex32(emifDiag.vclkacon1);
-        SatMainLog("\r\nSDRAM unavailable; capture and sweep disabled\r\n");
-    }
-    else
-    {
-        SatMainLog("SDRAM self-test passed\r\n");
-    }
+    (void)SatMainSramTest();
 #else
-    SatMainLog("FPGA protocol self-test mode: TK8710 SDRAM self-test skipped\r\n");
+    SatMainLog("FPGA protocol self-test mode: external SRAM self-test skipped\r\n");
 #endif
 
 #if !defined(FPGA_PROTOCOL_SELF_TEST)
@@ -596,6 +554,7 @@ static void SatMainPrintHelp(void)
     SatMainLog("  AT+TMTXLOG=<0|1> or AT+TMTXLOG?\r\n");
     SatMainLog("  AT+DTTXLOG=<0|1> or AT+DTTXLOG?\r\n");
     SatMainLog("  AT+SELFTEST\r\n");
+    SatMainLog("  AT+SRAMTEST (after AT+STOP; clears captured samples)\r\n");
     SatMainLog("  AT+DTWRITE=S,<type>,<string>\r\n");
     SatMainLog("  AT+DTWRITE=H,<type>,<hexbytes>\r\n");
     SatMainLog("  AT+DTFILL64K\r\n");
@@ -825,6 +784,55 @@ static void SatMainPrintResult(SatPayloadResult result)
     SatMainLog("\r\n");
 }
 
+static int SatMainSramTest(void)
+{
+    TK8710Tms570SramDiag diag;
+    TK8710Tms570EmifDiag emifDiag;
+    int result;
+
+    SatMainLog("SRAM self-test start base=0x60000000 bytes=1048576 wordStride=4\r\n");
+    result = TK8710Tms570SramSelfTest();
+    if (result == -2)
+    {
+        SatMainLog("ERROR SRAM test requires idle capture\r\n");
+        return -1;
+    }
+    TRM_InvalidateSweepResults();
+    if (result == 0)
+    {
+        SatMainLog("SRAM self-test passed\r\n");
+        return 0;
+    }
+    TK8710Tms570GetSramDiag(&diag);
+    TK8710Tms570GetEmifDiag(&emifDiag);
+    SatMainLog("SRAM self-test failed phase=");
+    SatMainLogU32(diag.phase);
+    SatMainLog(" address=");
+    SatMainLogHex32(diag.address);
+    SatMainLog(" index=");
+    SatMainLogU32(diag.index);
+    SatMainLog(" expected=");
+    SatMainLogHex32(diag.expected);
+    SatMainLog(" actual=");
+    SatMainLogHex32(diag.actual);
+    SatMainLog("\r\nEMIF GPREG1=");
+    SatMainLogHex32(emifDiag.gpreg1);
+    SatMainLog(" CE2CFG=");
+    SatMainLogHex32(emifDiag.ce2cfg);
+    SatMainLog(" AWCC=");
+    SatMainLogHex32(emifDiag.awcc);
+    SatMainLog(" PMCR=");
+    SatMainLogHex32(emifDiag.pmcr);
+    SatMainLog("\r\nEMIF PINMMR29=");
+    SatMainLogHex32(emifDiag.pinmmr29);
+    SatMainLog(" CLK2CNTL=");
+    SatMainLogHex32(emifDiag.clk2cntl);
+    SatMainLog(" VCLKACON1=");
+    SatMainLogHex32(emifDiag.vclkacon1);
+    SatMainLog("\r\nSRAM unavailable; capture and sweep disabled\r\n");
+    return -1;
+}
+
 static void SatMainPrintTelemetry(void)
 {
     SatPayloadTelemetry tm;
@@ -893,8 +901,8 @@ static void SatMainPrintTelemetry(void)
     SatMainLogU32(tm.gpioIrqRecoveryCount);
     SatMainLog(" statusPoll=");
     SatMainLogU32(tm.irqStatusPollCount);
-    SatMainLog(" sdram=");
-    SatMainLogU32(tm.sdramAvailable);
+    SatMainLog(" sram=");
+    SatMainLogU32(tm.sramAvailable);
     SatMainLog("\r\nGIO pin=");
     SatMainLogU32(tm.gpioIrqLevel);
     SatMainLog(" callback=");
@@ -2001,6 +2009,18 @@ static int SatMainHandleCommand(char *line)
         SatMainPrintFpgaTelemetry();
         SatMainLog("OK\r\n");
         return 0;
+    }
+    if (strcmp(line, "AT+SRAMTEST") == 0)
+    {
+        int memoryResult;
+        if (SatPayloadApp_GetState() != SAT_PAYLOAD_STATE_CONTROL_READY)
+        {
+            SatMainLog("ERROR run AT+STOP before AT+SRAMTEST\r\n");
+            return -1;
+        }
+        memoryResult = SatMainSramTest();
+        SatMainLog(memoryResult == 0 ? "OK\r\n" : "ERROR SRAMTEST\r\n");
+        return memoryResult;
     }
     if (strcmp(line, "AT+SELFTEST") == 0)
     {

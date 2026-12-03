@@ -104,7 +104,7 @@ int TK8710RegisterTest_Execute(void)
     TK8710_LOG_CORE_INFO("REGTEST START SPI3 CS%u mode=%u speed=%luHz",
         (unsigned)TK8710_TMS570_SPI_CS_INDEX, (unsigned)TK8710_TMS570_SPI_MODE,
         (unsigned long)speedHz);
-    TK8710_LOG_CORE_INFO("REGTEST basic register/RF init; SDRAM and ACM calibration are not required");
+    TK8710_LOG_CORE_INFO("REGTEST basic register/RF init; external SRAM and ACM calibration are not required");
 
     TK8710GpioWrite(TK8710_TMS570_RST_PIN_DEFAULT, 0U);
     RegisterTestDelay(10U);

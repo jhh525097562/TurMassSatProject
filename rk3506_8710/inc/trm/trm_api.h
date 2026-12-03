@@ -470,6 +470,8 @@ int TRM_GetSweepResultInfo(TRM_SweepResultInfo* info);
 
 int TRM_ReadSweepResults(uint32_t startIndex, TRM_SweepResultPoint* results,
                          uint32_t capacity, uint32_t* resultCount);
+/* Invalidate results after a destructive SRAM test, with sweep stopped. */
+void TRM_InvalidateSweepResults(void);
 
 #ifdef __cplusplus
 }

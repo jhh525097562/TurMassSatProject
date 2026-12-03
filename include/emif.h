@@ -146,14 +146,14 @@ typedef struct emif_config_reg
 
 #define EMIF_CE2CFG_CONFIGVALUE  ((uint32)((uint32)0U << 31U) \
                                 | (uint32)((uint32)0U << 30U) \
-                                | (uint32)((uint32)15U << 26U) \
-                                | (uint32)((uint32)63U << 20U) \
-                                | (uint32)((uint32)7U << 17U) \
-                                | (uint32)((uint32)15U << 13U) \
-                                | (uint32)((uint32)63U << 7U) \
-                                | (uint32)((uint32)7U << 4U) \
+                                | (uint32)((uint32)5U << 26U) \
+                                | (uint32)((uint32)15U << 20U) \
+                                | (uint32)((uint32)5U << 17U) \
+                                | (uint32)((uint32)5U << 13U) \
+                                | (uint32)((uint32)15U << 7U) \
+                                | (uint32)((uint32)5U << 4U) \
                                 | (uint32)((uint32)0U << 2U) \
-                                | (uint32)((uint32)emif_8_bit_port))
+                                | (uint32)((uint32)emif_16_bit_port))
 
 #define EMIF_CE3CFG_CONFIGVALUE  ((uint32)((uint32)0U << 31U) \
                                 | (uint32)((uint32)0U << 30U) \

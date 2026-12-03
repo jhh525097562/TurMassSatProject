@@ -131,7 +131,7 @@ void ResourceUsage_GetSnapshot(ResourceUsageSnapshot *snapshot)
     snapshot->ramTotalBytes = g_testRamTotal;
 #else
     /* Fixed pools (including the TK8710 heap) are already included in .bss.
-     * Add reserved CPU-mode stacks once; exclude external SDRAM entirely. */
+     * Add reserved CPU-mode stacks once; exclude external SRAM entirely. */
     snapshot->ramAllocatedBytes = (uint32_t)&ResourceUsage_BssBytes +
         (uint32_t)&ResourceUsage_DataBytes + (uint32_t)&ResourceUsage_SysmemBytes +
         (uint32_t)&ResourceUsage_StackBytes;

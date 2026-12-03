@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "tk8710_hal.h"
+#include "external_sram.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,10 +32,6 @@ extern "C" {
 #define TK8710_TMS570_RST_PIN_DEFAULT  1  /* Logical Driver ID. */
 #define TK8710_TMS570_IRQ_GPIO_BIT     2U /* MibSPI5 nCS2, ball W6. */
 #define TK8710_TMS570_RST_GPIO_BIT     1U /* MibSPI5 nCS1, ball B6. */
-#define TK8710_TMS570_SDRAM_BASE       0x80000000UL
-#define TK8710_TMS570_SDRAM_SIZE       (8UL * 1024UL * 1024UL)
-#define TK8710_TMS570_SDRAM_TEST_SIZE  (64UL * 1024UL)
-#define TK8710_TMS570_SDRAM_TEST_BASE  (TK8710_TMS570_SDRAM_BASE + TK8710_TMS570_SDRAM_SIZE - TK8710_TMS570_SDRAM_TEST_SIZE)
 #define TK8710_TMS570_HEAP_SIZE        (8UL * 1024UL)
 
 typedef struct {
@@ -61,25 +58,17 @@ typedef struct {
     uint8_t irq_pin_level;
     uint8_t reset_pin_level;
     uint8_t irq_callback_configured;
-    uint8_t sdram_available;
+    uint8_t sram_available;
 } TK8710Tms570Stats;
 
-typedef struct {
-    uint32_t phase;
-    uint32_t address;
-    uint32_t expected;
-    uint32_t actual;
-    uint32_t index;
-} TK8710Tms570SdramDiag;
+typedef ExternalSramDiag TK8710Tms570SramDiag;
 
 typedef struct {
     uint32_t gpreg1;
     uint32_t midr;
     uint32_t awcc;
-    uint32_t sdcr;
-    uint32_t sdrcr;
-    uint32_t sdtimr;
-    uint32_t sdsretr;
+    uint32_t ce2cfg;
+    uint32_t pmcr;
     uint32_t pinmmr29;
     uint32_t clk2cntl;
     uint32_t vclkacon1;
@@ -92,11 +81,10 @@ int TK8710Tms570SetSpiSpeed(uint32_t speed_hz);
 uint32_t TK8710Tms570GetSpiSpeed(void);
 #endif
 void TK8710Tms570PollIrq(void);
-int TK8710Tms570SdramRecoverAtLowClock(void);
-int TK8710Tms570SdramSelfTest(uint32_t base, uint32_t bytes);
-uint8_t TK8710Tms570SdramIsAvailable(void);
+int TK8710Tms570SramSelfTest(void);
+uint8_t TK8710Tms570SramIsAvailable(void);
 void TK8710Tms570GetStats(TK8710Tms570Stats* stats);
-void TK8710Tms570GetSdramDiag(TK8710Tms570SdramDiag* diag);
+void TK8710Tms570GetSramDiag(TK8710Tms570SramDiag* diag);
 void TK8710Tms570GetEmifDiag(TK8710Tms570EmifDiag* diag);
 
 #ifdef __cplusplus

@@ -10,6 +10,9 @@ static uint32_t registers[0x10000U / 4U];
 static slotCfg_t slots;
 static unsigned debug_calls, writes, resets, spi_inits;
 static int fail_reset, fail_write;
+static int fail_tx_gain;
+static uint8_t last_tx_gain;
+static unsigned tx_gain_writes;
 static TK8710LogLevel log_level;
 
 int TK8710SpiInit(const SpiConfig* cfg)
@@ -29,6 +32,12 @@ int TK8710SpiWriteReg(uint16_t addr, const uint32_t* data, uint8_t count)
 {
     CHECK((addr & 3U) == 0U && count == 1U);
     if (fail_write) return -1;
+    if (addr == RX_FE_BASE + offsetof(struct rx_top, spi_cfg1) &&
+        ((*data >> 8) & 0xFFU) == 0x88U) {
+        if (fail_tx_gain) return -1;
+        last_tx_gain = (uint8_t)*data;
+        tx_gain_writes++;
+    }
     registers[addr / 4U] = *data;
     writes++;
     return 0;
@@ -107,5 +116,19 @@ int main(void)
     CHECK(TK8710Init(&cfg) == TK8710_ERR);
     CHECK(debug_calls == 0U);
     puts("CORE_INIT PASS: boot, mode reinit and runtime rebuild skip automatic calibration; failures propagate");
+    fail_write = 0;
+    {
+        static const uint8_t gains[] = {46U, 44U, 42U};
+        unsigned i;
+        for (i = 0; i < sizeof(gains); ++i) {
+            rf.txgain = gains[i];
+            before = tx_gain_writes;
+            CHECK(TK8710RfConfig(&rf) == TK8710_OK);
+            CHECK(tx_gain_writes == before + 1U && last_tx_gain == gains[i]);
+        }
+        fail_tx_gain = 1;
+        CHECK(TK8710RfConfig(&rf) == TK8710_ERR);
+    }
+    puts("RF_GAIN PASS: TK8710RfConfig writes 46/44/42 to RF command 0x88; write failure propagates");
     return 0;
 }

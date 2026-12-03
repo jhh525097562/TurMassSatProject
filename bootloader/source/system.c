@@ -422,11 +422,7 @@ void systemInit(void)
     trimLPO();
 
 
-/*
-*   As per the errata EMIF#5, EMIF SDRAM initialization must performed with EMIF clock below 40MHz.
-*   Hence the init function needs to be called from the startup before the PLL is configured.
-*/
-    emif_SDRAM_StartupInit();
+/* Target board has asynchronous SRAM on CS2; no SDRAM startup access. */
 
 /* USER CODE BEGIN (23) */
 /* USER CODE END */
@@ -435,11 +431,7 @@ void systemInit(void)
     mapClocks();
 
 /* USER CODE BEGIN (24) */
-    /* SDRAM was placed in Self-Refresh during the EMIF#5 clock change.
-     * Leave Self-Refresh before C runtime initializes .tk8710_sdram.
-     */
-    systemREG1->GPREG1 |= 0x80000000U;
-    *((volatile unsigned char*)(&emifREG->SDCR) + 0x0U) = 0x00U;
+    /* APP initializes the external SRAM; Boot uses internal RAM only. */
 /* USER CODE END */
 
     /** - set ECLK pins functional mode */

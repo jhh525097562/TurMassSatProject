@@ -72,10 +72,12 @@ static volatile uint32_t g_sweepCaptureFreq = 0;
 
 #if defined(PLATFORM_TMS570)
 #if defined(__TI_COMPILER_VERSION__)
-#pragma DATA_SECTION(g_sweepResults, ".tk8710_sdram")
+#pragma DATA_SECTION(g_sweepResults, ".tk8710_sram")
+#pragma DATA_ALIGN(g_sweepResults, 4)
 #endif
-static TRM_SweepResultPoint g_sweepResults[TRM_SWEEP_MAX_RESULT_POINTS]
-                                                  TK8710_SECTION_SDRAM;
+static ExternalSramWord g_sweepResults[TRM_SWEEP_MAX_RESULT_POINTS]
+                                     [(sizeof(TRM_SweepResultPoint) + 1U) / 2U]
+                                     TK8710_SECTION_SRAM;
 static TRM_SweepResultInfo g_sweepResultInfo;
 static uint32_t g_sweepCaptureGeneration = 0U;
 static uint8_t g_sweepPointRetryCount = 0U;
@@ -554,7 +556,7 @@ void TRM_ProcessBackground(void)
     TK8710CaptureInfo captureInfo;
     int processResult;
 
-    if (TK8710Tms570SdramIsAvailable() == 0U) {
+    if (TK8710Tms570SramIsAvailable() == 0U) {
         return;
     }
     processResult = TK8710CaptureProcess();
@@ -589,6 +591,7 @@ void TRM_ProcessBackground(void)
         (captureInfo.generation != g_sweepCaptureGeneration)) {
         uint32_t antenna;
         uint32_t resultIndex = g_sweepResultInfo.completedPoints;
+        TRM_SweepResultPoint point;
 
         if ((captureInfo.validAntennaMask != 0xFFU) ||
             (resultIndex >= TRM_SWEEP_MAX_RESULT_POINTS)) {
@@ -600,11 +603,12 @@ void TRM_ProcessBackground(void)
             return;
         }
 
-        g_sweepResults[resultIndex].frequencyHz = g_sweepCaptureFreq;
+        point.frequencyHz = g_sweepCaptureFreq;
         for (antenna = 0U; antenna < 8U; antenna++) {
-            g_sweepResults[resultIndex].noiseDbmHz[antenna] =
+            point.noiseDbmHz[antenna] =
                 captureInfo.noiseDbmHz[antenna];
         }
+        ExternalSram_CopyTo(g_sweepResults[resultIndex], &point, sizeof(point));
         g_sweepResultInfo.completedPoints++;
         g_sweepResultInfo.lastError = TRM_OK;
         g_sweepPointRetryCount = 0U;
@@ -1299,8 +1303,8 @@ int TRM_StartFrequencySweep(uint32_t start_freq, uint32_t end_freq, uint8_t swee
         return TRM_ERR_PARAM;
     }
 #if defined(PLATFORM_TMS570)
-    if (TK8710Tms570SdramIsAvailable() == 0U) {
-        TRM_LOG_ERROR("TRM: Frequency sweep unavailable without SDRAM");
+    if (TK8710Tms570SramIsAvailable() == 0U) {
+        TRM_LOG_ERROR("TRM: Frequency sweep unavailable without SRAM");
         return TRM_ERR_STATE;
     }
     if ((rate_mode < 5U) || (rate_mode > 8U)) {
@@ -1418,6 +1422,15 @@ int TRM_GetSweepResultInfo(TRM_SweepResultInfo* info)
 #endif
 }
 
+void TRM_InvalidateSweepResults(void)
+{
+#if defined(PLATFORM_TMS570)
+    uint32_t nextGeneration = g_sweepResultInfo.generation + 1U;
+    memset(&g_sweepResultInfo, 0, sizeof(g_sweepResultInfo));
+    g_sweepResultInfo.generation = nextGeneration;
+#endif
+}
+
 int TRM_ReadSweepResults(uint32_t startIndex, TRM_SweepResultPoint* results,
                          uint32_t capacity, uint32_t* resultCount)
 {
@@ -1429,7 +1442,7 @@ int TRM_ReadSweepResults(uint32_t startIndex, TRM_SweepResultPoint* results,
         uint32_t available;
         uint32_t count;
 
-        if (TK8710Tms570SdramIsAvailable() == 0U) {
+        if (TK8710Tms570SramIsAvailable() == 0U) {
             *resultCount = 0U;
             return TRM_ERR_STATE;
         }
@@ -1439,8 +1452,11 @@ int TRM_ReadSweepResults(uint32_t startIndex, TRM_SweepResultPoint* results,
         available = g_sweepResultInfo.completedPoints - startIndex;
         count = (available < capacity) ? available : capacity;
         if (count > 0U) {
-            memcpy(results, &g_sweepResults[startIndex],
-                   count * sizeof(TRM_SweepResultPoint));
+            uint32_t index;
+            for (index = 0U; index < count; ++index) {
+                ExternalSram_CopyFrom(&results[index], g_sweepResults[startIndex + index],
+                                      sizeof(TRM_SweepResultPoint));
+            }
         }
         *resultCount = count;
         return TRM_OK;

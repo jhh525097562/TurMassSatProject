@@ -324,6 +324,58 @@ static void BoundsAndPersistence(void)
     puts("PASS command bounds, rate mapping, signed DC, 100 identical saves, cross-entry and reboot");
 }
 
+static void TxPowerMapping(void)
+{
+    static const uint8_t powers[] = {15U, 14U, 13U};
+    static const uint8_t gains[] = {46U, 44U, 42U};
+    static const uint8_t unmapped[] = {0U, 12U, 16U, 26U, 255U};
+    FpgaStoredParams stored;
+    uint8_t tm[122], bad[10] = {0x76,0x25,4,15,0xAA,0xAA,0xAA,0xAA,0xAA,0};
+    uint32_t ops;
+    unsigned i, repeat;
+
+    FpgaProtocol_TestReset();
+    FpgaProtocol_Init();
+    for (i = 0; i < sizeof(powers); ++i) {
+        uint8_t mode = g_hostLastMode;
+        CHECK(!Send(4,powers[i],0xAA,0xAA,0xAA,0xAA,0xAA));
+        CHECK(g_fpga.pendingParams.txGain == gains[i]);
+        CHECK(g_hostTelemetry.activeParams.txGain == gains[i]); /* Payload API input. */
+        CHECK(g_hostLastMode == mode); /* CMD_04 does not restart the radio. */
+        CHECK(!FpgaParamStore_Load(&stored) && stored.txPower == powers[i]);
+        FpgaProtocol_TestBuildTelemetry(tm);
+        CHECK(tm[23] == powers[i]); /* Telemetry keeps the protocol code, not the gain. */
+        ops = FlashTxn_TestOperations();
+        for (repeat = 0; repeat < 10U; ++repeat)
+            CHECK(!Send(4,powers[i],0xAA,0xAA,0xAA,0xAA,0xAA));
+        CHECK(FlashTxn_TestOperations() == ops);
+
+        CHECK(!Send(5,0x1E,0x2D,0x86,0x60,0xAA,0xAA));
+        CHECK(!Send(2,0,0xAA,0xAA,0xAA,0xAA,0xAA));
+        CHECK(!Send(6,15,0xAA,0xAA,0xAA,0xAA,0xAA));
+        CHECK(g_hostTelemetry.activeParams.txGain == gains[i]);
+        CHECK(!Send(1,4,0xAA,0xAA,0xAA,0xAA,0xAA));
+        CHECK(g_hostLastMode == 4U);
+
+        FpgaParamStore_TestReboot();
+        FpgaProtocol_Init();
+        CHECK(g_fpga.txPower == powers[i] && g_fpga.pendingParams.txGain == gains[i]);
+        CHECK(g_hostTelemetry.activeParams.txGain == gains[i]);
+        CHECK(g_hostLastMode == 4U);
+    }
+    for (i = 0; i < sizeof(unmapped); ++i) {
+        CHECK(!Send(4,unmapped[i],0xAA,0xAA,0xAA,0xAA,0xAA));
+        CHECK(g_fpga.txPower == unmapped[i]);
+        CHECK(g_fpga.pendingParams.txGain == 42U && g_hostTelemetry.activeParams.txGain == 42U);
+    }
+    ops = FlashTxn_TestOperations();
+    bad[9] = FpgaChecksum(bad, 2, 8) ^ 1U;
+    CHECK(FpgaProtocol_TestHandleRxFrameNoReset(bad, NULL) < 0);
+    CHECK(g_fpga.txPower == 255U && g_fpga.pendingParams.txGain == 42U);
+    CHECK(FlashTxn_TestOperations() == ops);
+    puts("PASS CMD_04 gain mapping, payload API, telemetry codes, unchanged saves, reboot and unmapped values");
+}
+
 static void ErrorsAndAlerts(void)
 {
     uint8_t bad[10] = {0x76,0x25,1,7,0,0,0,0,0,0};
@@ -572,6 +624,7 @@ int main(int argc, char **argv)
     if (argc < 2 || !strcmp(argv[1], "reserved") || !strcmp(argv[1], "receipt_only")) ReceiveOnlyCommands();
     if (argc < 2 || !strcmp(argv[1], "telemetry")) Telemetry();
     if (argc < 2 || !strcmp(argv[1], "bounds")) BoundsAndPersistence();
+    if (argc < 2 || !strcmp(argv[1], "tx_power")) TxPowerMapping();
     if (argc < 2 || !strcmp(argv[1], "errors")) ErrorsAndAlerts();
     puts("PROTOCOL_V08 PASS");
     return 0;

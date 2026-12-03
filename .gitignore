@@ -45,3 +45,5 @@ test_spi/previous/
 
 tools/combined_spi_gui_tester/reports
 docs/plans/
+
+test_TK8710_ram_flash/

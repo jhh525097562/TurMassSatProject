@@ -275,6 +275,7 @@ $sourceFiles = @(
     'source/tx_frame_log.c',
     'source/resource_usage.c',
     'source/external_watchdog.c',
+    'source/external_sram.c',
     'source/fpga_param_store.c',
     'source/param_record.c',
     'source/flash_txn.c',

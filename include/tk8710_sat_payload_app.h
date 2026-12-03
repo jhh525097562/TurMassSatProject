@@ -147,7 +147,7 @@ typedef struct {
     uint8_t gpioIrqLevel;
     uint8_t resetPinLevel;
     uint8_t gpioIrqCallbackConfigured;
-    uint8_t sdramAvailable;
+    uint8_t sramAvailable;
     uint8_t acmPending;
     uint8_t acmRunning;
     uint32_t acmCompletedCount;
