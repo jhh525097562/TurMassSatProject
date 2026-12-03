@@ -157,15 +157,16 @@ static void reset_transfer(void)
 static void test_sram_capture(void)
 {
     static uint8_t raw[TK8710_CAPTURE_MAX_RAW_BYTES];
-    ExternalSramWord* stored = g_captureBanks[1][7];
+    ExternalSramWord* stored = g_captureBanks[1][6];
     uint32_t i, n, k;
     const uint32_t lengths[] = {4096U, 32768U};
-    for (i = 0U; i < TK8710_CAPTURE_MAX_RAW_BYTES / 2U; ++i) stored[i].alias = 0xA55AU;
+    g_captureBanks[1][5][TK8710_CAPTURE_MAX_RAW_BYTES / 2U - 1U].value = 0xA55AU;
+    g_captureBanks[1][7][0].value = 0x5AA5U;
     for (n = 0U; n < 2U; ++n) {
         uint32_t bytes = lengths[n];
         for (i = 0U; i < bytes / 2U; ++i) stored[i].value = 0U;
         reset_transfer();
-        CHECK(transfer_get_info_to(TK8710_GET_INFO_CAPTURE_0 + 7U, NULL, stored, bytes - 10U) == 0U);
+        CHECK(transfer_get_info_to(TK8710_GET_INFO_CAPTURE_0 + 6U, NULL, stored, bytes - 10U) == 0U);
         CHECK(transferred == bytes - 7U);
         CHECK(registers.PC4 == (1U << PIN_CS1));
         g_sramAvailable = 1U;
@@ -173,17 +174,18 @@ static void test_sram_capture(void)
         g_captureContext.publishedValid = 1U;
         g_captureContext.publishedRawBytes = bytes;
         g_captureContext.generation = 42U;
-        CHECK(TK8710CaptureReadAntenna(42U, 7U, 0U, raw, bytes) == 0);
+        CHECK(TK8710CaptureReadAntenna(42U, 6U, 0U, raw, bytes) == 0);
         for (i = 0U; i < bytes - 10U; ++i) CHECK(raw[i] == (uint8_t)((i ^ 1U) + 3U));
         for (; i < bytes; ++i) CHECK(raw[i] == 0U);
-        CHECK(TK8710CaptureReadAntenna(42U, 7U, 61U, raw, 71U) == 0);
+        CHECK(TK8710CaptureReadAntenna(42U, 6U, 61U, raw, 71U) == 0);
         for (i = 0U; i < 71U; ++i) CHECK(raw[i] == (uint8_t)(((i + 61U) ^ 1U) + 3U));
-        CHECK(TK8710CaptureReadAntenna(41U, 7U, 0U, raw, 1U) != 0);
-        CHECK(TK8710CaptureReadAntenna(42U, 7U, bytes, raw, 1U) != 0);
+        CHECK(TK8710CaptureReadAntenna(41U, 6U, 0U, raw, 1U) != 0);
+        CHECK(TK8710CaptureReadAntenna(42U, 6U, bytes, raw, 1U) != 0);
     }
-    for (i = 0U; i < TK8710_CAPTURE_MAX_RAW_BYTES / 2U; ++i) CHECK(stored[i].alias == 0xA55AU);
+    CHECK(g_captureBanks[1][5][TK8710_CAPTURE_MAX_RAW_BYTES / 2U - 1U].value == 0xA55AU);
+    CHECK(g_captureBanks[1][7][0].value == 0x5AA5U);
 
-    /* Compare actual sparse FFT to an independent direct DFT. */
+    /* Compare the SRAM FFT to an independent direct DFT. */
     capture_prepare_twiddles(8U);
     for (i = 0U; i < 8U; ++i) {
         TK8710CaptureComplex input = {(float)i / 8.0F, (float)(i % 3U) / 4.0F};

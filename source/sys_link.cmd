@@ -60,8 +60,8 @@ MEMORY
     FLASHAPP (RX) : origin=0x00180040 length=0x0017FFC0
     STACKS  (RW) : origin=0x08000000 length=0x00001500
     RAM     (RW) : origin=0x08001500 length=0x0003EB00
-    /* 1 MiB physical SRAM, sparse halfwords across a 2 MiB CPU window. */
-    SRAM_TK8710 (RW) : origin=0x60000000 length=0x00200000
+    /* 1 MiB physical SRAM, contiguous 16-bit accesses with a 2-byte stride. */
+    SRAM_TK8710 (RW) : origin=0x60000000 length=0x00100000
 
     ECC_APPENTRY (R) : origin=0xF0430000 length=0x00000004 ECC = { input_range=APPENTRY, algorithm=algoR4F021 }
     ECC_VECTORS  (R) : origin=0xF0430004 length=0x00000004 ECC = { input_range=VECTORS, algorithm=algoR4F021 }

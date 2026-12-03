@@ -790,7 +790,7 @@ static int SatMainSramTest(void)
     TK8710Tms570EmifDiag emifDiag;
     int result;
 
-    SatMainLog("SRAM self-test start base=0x60000000 bytes=1048576 wordStride=4\r\n");
+    SatMainLog("SRAM self-test start base=0x60000000 bytes=1048576 wordStride=2\r\n");
     result = TK8710Tms570SramSelfTest();
     if (result == -2)
     {
@@ -815,6 +815,11 @@ static int SatMainSramTest(void)
     SatMainLogHex32(diag.expected);
     SatMainLog(" actual=");
     SatMainLogHex32(diag.actual);
+    if (diag.phase == 2U)
+    {
+        SatMainLog(" probe=");
+        SatMainLogHex32(diag.probeAddress);
+    }
     SatMainLog("\r\nEMIF GPREG1=");
     SatMainLogHex32(emifDiag.gpreg1);
     SatMainLog(" CE2CFG=");

@@ -24,11 +24,7 @@ void TRM_LogOutput(TRMLogLevel level, const char* tag, const char* file, int lin
 int main(void)
 {
     TRM_SweepResultPoint result[2];
-    uint32_t index, antenna, word, count;
-    for (index = 0U; index < TRM_SWEEP_MAX_RESULT_POINTS; ++index) {
-        for (word = 0U; word < sizeof(TRM_SweepResultPoint) / 2U; ++word)
-            g_sweepResults[index][word].alias = 0x8765U;
-    }
+    uint32_t index, antenna, count;
     capture.state = TK8710_CAPTURE_STATE_READY;
     capture.validAntennaMask = 0xFFU;
     g_sweepState.sweep_active = 1U;
@@ -45,8 +41,13 @@ int main(void)
         CHECK(result[0].frequencyHz == g_sweepCaptureFreq);
         for (antenna = 0U; antenna < 8U; ++antenna)
             CHECK(result[0].noiseDbmHz[antenna] == capture.noiseDbmHz[antenna]);
-        for (word = 0U; word < sizeof(TRM_SweepResultPoint) / 2U; ++word)
-            CHECK(g_sweepResults[index][word].alias == 0x8765U);
+    }
+    /* Read every result again after all writes to detect adjacent overwrite. */
+    for (index = 0U; index < TRM_SWEEP_MAX_RESULT_POINTS; ++index) {
+        CHECK(TRM_ReadSweepResults(index, result, 1U, &count) == TRM_OK && count == 1U);
+        CHECK(result[0].frequencyHz == 504000000U + index * 125000U);
+        for (antenna = 0U; antenna < 8U; ++antenna)
+            CHECK(result[0].noiseDbmHz[antenna] == -120.5F + (float)antenna + (float)index / 8.0F);
     }
     CHECK(TRM_ReadSweepResults(1022U, result, 2U, &count) == TRM_OK && count == 2U);
     CHECK(result[1].frequencyHz == 504000000U + 1023U * 125000U);
@@ -55,6 +56,6 @@ int main(void)
     available = 1U;
     TRM_InvalidateSweepResults();
     CHECK(TRM_ReadSweepResults(0U, result, 1U, &count) == TRM_OK && count == 0U);
-    puts("SRAM_SWEEP PASS: all 1024 result points, sparse writes/reads, paging, unavailable and invalidation");
+    puts("SRAM_SWEEP PASS: all 1024 result points, contiguous writes/reads, paging, unavailable and invalidation");
     return 0;
 }

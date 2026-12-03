@@ -4,26 +4,26 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/* CY62157G30, 512K x 16, EMIF CS2. SRAM A0 is wired to EMIF_ADDR0.
- * Each physical halfword occupies four CPU address bytes; +2 aliases +0.
- * Never memcpy, DMA, or assign whole structures into this address window. */
+/* CY62157G30, 512K x 16, EMIF CS2. Production SRAM uses contiguous
+ * halfwords at +0, +2, +4 ... . Keep external accesses explicitly 16-bit;
+ * copy/float helpers preserve the stored byte order on the big-endian CPU. */
 #define EXTERNAL_SRAM_BASE       0x60000000UL
 #define EXTERNAL_SRAM_BYTES      (1024UL * 1024UL)
 #define EXTERNAL_SRAM_WORDS      (EXTERNAL_SRAM_BYTES / 2UL)
-#define EXTERNAL_SRAM_CPU_STRIDE 4UL
+#define EXTERNAL_SRAM_CPU_STRIDE 2UL
 #define EXTERNAL_SRAM_CPU_SPAN   (EXTERNAL_SRAM_WORDS * EXTERNAL_SRAM_CPU_STRIDE)
 
 typedef struct {
     volatile uint16_t value;
-    uint16_t alias; /* Address gap only; must never be accessed. */
 } ExternalSramWord;
 
 typedef struct {
     ExternalSramWord bits[2];
 } ExternalSramFloat;
 
-typedef char ExternalSramWordSizeCheck[(sizeof(ExternalSramWord) == 4U) ? 1 : -1];
+typedef char ExternalSramWordSizeCheck[(sizeof(ExternalSramWord) == EXTERNAL_SRAM_CPU_STRIDE) ? 1 : -1];
 typedef char ExternalSramFloatSizeCheck[(sizeof(float) == 4U) ? 1 : -1];
+typedef char ExternalSramStoredFloatSizeCheck[(sizeof(ExternalSramFloat) == 4U) ? 1 : -1];
 
 /* Logical byte streams are little endian within each stored halfword. */
 static inline uint8_t ExternalSram_ReadByte(const ExternalSramWord* words, uint32_t offset)
@@ -79,6 +79,7 @@ typedef struct {
     uint32_t expected;
     uint32_t actual;
     uint32_t index;
+    uint32_t probeAddress; /* Address last written during the address-bus check. */
 } ExternalSramDiag;
 
 /* Destructive test. Call before capture starts, or after stopping and invalidating it. */

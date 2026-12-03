@@ -36,7 +36,8 @@ int ExternalSram_Test(ExternalSramWord* memory, uint32_t words,
     diag->phase = 0U;
     diag->address = EXTERNAL_SRAM_BASE;
     diag->index = diag->expected = diag->actual = 0U;
-    if ((memory == NULL) || (((uintptr_t)memory & 3U) != 0U) ||
+    diag->probeAddress = 0U;
+    if ((memory == NULL) || (((uintptr_t)memory & 1U) != 0U) ||
         (words < 2U) || (words > EXTERNAL_SRAM_WORDS) || ((words & (words - 1U)) != 0U)) {
         diag->phase = 10U;
         return -1;
@@ -53,11 +54,16 @@ int ExternalSram_Test(ExternalSramWord* memory, uint32_t words,
     /* One independent marker per physical address line catches aliasing. */
     EXTERNAL_SRAM_WRITE(memory, 0U, 0xAAAAU);
     for (offset = 1U; offset < words; offset <<= 1U) {
+        diag->probeAddress = EXTERNAL_SRAM_BASE + offset * EXTERNAL_SRAM_CPU_STRIDE;
         EXTERNAL_SRAM_WRITE(memory, offset, 0x5555U);
+        /* Stop at the first alias, before later probes hide its address. */
+        actual = EXTERNAL_SRAM_READ(memory, 0U);
+        if (actual != 0xAAAAU) return ExternalSramFailure(diag, 2U, 0U, 0xAAAAU, actual);
+        actual = EXTERNAL_SRAM_READ(memory, offset);
+        if (actual != 0x5555U) return ExternalSramFailure(diag, 2U, offset, 0x5555U, actual);
     }
-    actual = EXTERNAL_SRAM_READ(memory, 0U);
-    if (actual != 0xAAAAU) return ExternalSramFailure(diag, 2U, 0U, 0xAAAAU, actual);
     for (target = 1U; target < words; target <<= 1U) {
+        diag->probeAddress = EXTERNAL_SRAM_BASE + target * EXTERNAL_SRAM_CPU_STRIDE;
         EXTERNAL_SRAM_WRITE(memory, target, 0xAAAAU);
         actual = EXTERNAL_SRAM_READ(memory, 0U);
         if (actual != 0xAAAAU) return ExternalSramFailure(diag, 2U, 0U, 0xAAAAU, actual);
@@ -68,6 +74,7 @@ int ExternalSram_Test(ExternalSramWord* memory, uint32_t words,
         }
         EXTERNAL_SRAM_WRITE(memory, target, 0x5555U);
     }
+    diag->probeAddress = 0U;
 
     for (index = 0U; index < words; ++index) {
         EXTERNAL_SRAM_WRITE(memory, index, ExternalSramPattern(index));
