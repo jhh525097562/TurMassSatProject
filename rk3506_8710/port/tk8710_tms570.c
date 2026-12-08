@@ -24,6 +24,7 @@
 #include "reg_pinmux.h"
 #include "reg_system.h"
 #include "external_watchdog.h"
+#include "data_transfer.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -1875,6 +1876,7 @@ int TK8710Tms570SramSelfTest(void)
 {
     int result;
     uint32_t nextGeneration;
+    if (DataTransfer_CanTestSram() == 0U) return TK8710_CAPTURE_ERR_BUSY;
     /* A full test overwrites raw samples and FFT scratch, including twiddles. */
     if ((g_captureContext.state == TK8710_CAPTURE_STATE_ARMING) ||
         (g_captureContext.state == TK8710_CAPTURE_STATE_WAIT_RX) ||

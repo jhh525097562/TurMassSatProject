@@ -146,16 +146,16 @@ static void RepeatedAtFill(uint32_t id, uint32_t eraseSize)
         CHECK(result == 0);
         ResourceUsage_GetSnapshot(&usage);
         CHECK(usage.flashValid && usage.flashCapacityBytes == 66838528U);
-        CHECK(usage.flashPendingBytes == (attempt * 66560U / 8192U) * 8192U);
-        CHECK(dt.ramLength == attempt * 66560U % 8192U && !dt.transmitActive);
+        CHECK(usage.flashPendingBytes == (attempt * 66560U / DATA_TRANSFER_FLASH_COMMIT_SIZE) * DATA_TRANSFER_FLASH_COMMIT_SIZE);
+        CHECK(dt.ramLength == attempt * 66560U % DATA_TRANSFER_FLASH_COMMIT_SIZE && !dt.transmitActive);
         CHECK(DataTransfer_GetPendingLength() == attempt * 66560U);
-        if (attempt <= 10U) CHECK(usage.flashPercent == 0U);
-        if (attempt >= 11U) CHECK(usage.flashPercent == 1U);
+        if (attempt <= 11U) CHECK(usage.flashPercent == 0U);
+        if (attempt >= 12U) CHECK(usage.flashPercent == 1U);
     }
     CheckData(16U * 66560U);
     DataTransfer_TestWarmReset();
-    CHECK(DataTransfer_GetPendingLength() == 16U * 66560U); /* Exactly 130 blocks. */
-    CheckData(16U * 66560U);
+    CHECK(DataTransfer_GetPendingLength() == 8U * DATA_TRANSFER_FLASH_COMMIT_SIZE);
+    CheckData(8U * DATA_TRANSFER_FLASH_COMMIT_SIZE); /* Uncommitted 16 KiB is lost. */
     CHECK(DataTransfer_ClearPending() == 0);
     ResourceUsage_GetSnapshot(&usage);
     CHECK(usage.flashValid && !usage.flashPendingBytes && !usage.flashPercent);

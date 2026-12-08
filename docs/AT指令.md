@@ -24,15 +24,15 @@ AT+DTPRINT
 
 数传记录格式：
 timestamp[4] + format[1] + type[1] + length[2] + payload[length]
-format=0x01 表示字符串，format=0x02 表示 hex/二进制。SPI2 数传帧格式为 sync[4] + dataLength[2] + packetSeq[2] + data[0..501] + checksum[2]。单条记录可跨多个 512 字节 SPI2 帧；例如 512 字节 payload 加 8 字节记录头会拆为至少 2 包。中途停止允许重传和重复接收。正常提交到 Flash 的数据可在重启后读出；未写满 8KB 的 RAM 尾部以及掉电中断的写入允许丢失，不保证断电后的数据完整性。元数据只接受校验通过且地址合法、8KB 对齐的记录，异常时阻止继续写入，避免使用损坏的指针。
+format=0x01 表示字符串，format=0x02 表示 hex/二进制。SPI2 数传帧格式为 sync[4] + dataLength[2] + packetSeq[2] + data[0..501] + checksum[2]。单条记录可跨多个 512 字节 SPI2 帧；例如 512 字节 payload 加 8 字节记录头会拆为至少 2 包。中途停止允许重传和重复接收。正常提交到 Flash 的数据可在重启后读出；未写满 128 KiB 的 SRAM 尾部以及掉电中断的写入允许丢失，不保证断电后的数据完整性。内部元数据仍按 8 KiB 更新，只接受校验通过且地址合法、8 KiB 对齐的记录，兼容旧队列；异常时阻止继续写入，避免使用损坏的指针。
 
 数传64K测试数据写入：
 AT+DTFILL64K
 向数传 pending 区追加 65536 字节测试 payload。数据按英文大写字母 `A` 到 `Z` 循环生成，内部拆成 128 条 binary record，每条 payload 512 字节，record type 固定为 `0x7E`。执行成功打印：
 DTFILL64K OK bytes=65536 records=128
-DTFILL64K STORAGE flashBytes=65536 flashCapacity=66838528 flashPct=0 flashValid=1 ram=1024
-上面的数值对应空队列、无其他数据源、数传发送关闭时的首次写入。两块数传缓存均位于片内 RAM，各为 8KB；每累计 8KB 就写入 Flash。同一 256KB 管理块内依次写入 32 个 8KB，不会每写 8KB 就擦除整块。首次成功执行本命令时，65536 字节进入 Flash，另有 1024 字节记录尾部暂留 RAM。
-连续调用两次后，会追加 128KB 的 A-Z 循环 payload，可用 `AT+DTPRINT` 导出查看；导出内容中每 512 字节 payload 前仍包含正常的 8 字节 record header。
+DTFILL64K STORAGE flashBytes=0 flashCapacity=66838528 flashPct=0 flashValid=1 ram=66560
+上面的数值对应空队列、无其他数据源、数传发送关闭时的首次写入。2026-12-03 起，两块数传缓存 `ram`、`txRam` 均位于片外 SRAM，各为 128 KiB；累计满 128 KiB（含记录头）才触发整批写 Flash。内部每 8 KiB 校验并保存指针，以兼容旧队列和掉电保护；256 KiB 管理块从空队列开始依次容纳两批 128 KiB，第二批不重复擦除。旧队列指针可能是任意合法的 8 KiB 边界，新批次会按实际地址跨块/回绕。
+首次执行 `AT+DTFILL64K` 的 66560 字节全部留在 SRAM；第二次执行后，Flash 为 131072 字节，SRAM 为 2048 字节。可用 `AT+DTPRINT` 导出查看，每 512 字节 payload 前仍包含 8 字节 record header。Flash 初始化失败时可暂存最多 128 KiB，满后拒绝追加；SRAM 自检失败时拒绝数传读写和发送。开启数传后，不足 128 KiB 的数据也可直接发送，不必等待落盘。
 Flash 遥测是向下取整的百分比。空队列连续执行 11 次后，已落盘 729088 字节、RAM 剩余 3072 字节，`flashPct=1`。不要在每次写入之间执行 `AT+DTCLEAR`。详细步骤见 [片外FLASH占用率AT验证_20261126.md](片外FLASH占用率AT验证_20261126.md)。
 
 数传pending清空：
@@ -122,4 +122,8 @@ AT+TM
 
 数传掉电保护（2026-11-25）：
 `AT+DTFILL64K` 返回 `flashErr=7` 表示下一写入位置不是空白，可能是上次掉电留下的未提交数据；`flashErr=8` 表示元数据读取失败、记录损坏或地址不合法；`flashErr=6` 表示元数据擦除、写入或读回校验失败。这些状态会阻止继续入队或开始新的数传发送，不使用异常指针访问内存。确认可以丢弃队列后，执行 `AT+DTCLEAR`；只有它成功返回后才重新写入。
-本保护允许丢失断电前的数据，不提供任意断电时刻的数据恢复保证。SDRAM 故障时数传本身不依赖它，但采集、扫频仍依赖 SDRAM。
+本保护允许丢失断电前的数据，不提供任意断电时刻的数据恢复保证。当前正式板使用片外 SRAM；数传、采集、FFT 和扫频均依赖 SRAM 自检通过。`flashErr=9` 表示 SRAM 不可用，并非 Flash 擦写错误。
+
+片外 SRAM 检查（2026-12-03）：
+`AT+FPGATM` 的 `DT` 行输出 `ramCapacity=131072 flashBatch=131072 sram=1/0`，分别为缓冲容量、写 Flash 触发量、自检状态。启动时自动执行全片 1 MiB 自检，包括不带 8710 的测试固件。
+`AT+SRAMTEST` 会覆盖 SRAM，必须先 `AT+STOP`、通过 `CMD_09=0` 关闭数传，并确保 RAM 队列与发送快照为空、SPI2 DMA 空闲，否则返回 busy。只存于 Flash 的待发数据可保留。若通过 `AT+DTCLEAR` 清空 RAM，也会丢弃全部 Flash 待发数据；请只在允许丢弃时使用。测试完成不会自动恢复工作模式。

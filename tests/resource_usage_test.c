@@ -54,7 +54,7 @@ static void Ram(void)
 }
 static void Flash(void)
 {
-    uint8_t payload[DATA_TRANSFER_RAM_CAPACITY-8U];
+    uint8_t payload[DATA_TRANSFER_FLASH_SECTOR_SIZE-8U];
     ResourceUsageSnapshot s;
     DataTransferSnapshot dt;
     uint32_t i,expected;
@@ -90,6 +90,6 @@ static void Flash(void)
     s=At(0U);CHECK(!s.flashValid && !s.flashPercent);
     CHECK(!DataTransfer_ClearPending());
     CHECK(At(0U).flashValid);
-    puts("PASS Flash RAM exclusion, 8KB commits, ring wrap, overwrite, drain, clear, unavailable and corrupt metadata");
+    puts("PASS Flash RAM exclusion, 128 KiB write threshold, ring wrap, overwrite, drain, clear, unavailable and corrupt metadata");
 }
 int main(void) { Cpu();Ram();Flash();return 0; }

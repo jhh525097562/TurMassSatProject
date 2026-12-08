@@ -5,6 +5,7 @@
 #define ResourceUsage_EndBusy() ((void)0)
 #endif
 #include "data_transfer.h"
+#include "external_sram.h"
 
 #include <string.h>
 
@@ -14,6 +15,8 @@
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 #include "spi.h"
 #include "tk8710_hal.h"
+#include "tk8710_tms570.h"
+#include "external_watchdog.h"
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
 #include "reg_esm.h"
 #include "sys_dma.h"
@@ -83,8 +86,6 @@ typedef struct
     uint8_t utcValid;
     uint8_t flashAvailable;
     uint8_t storageBlocked; /* Uncertain flash state: require explicit ClearPending. */
-    uint8_t ram[DATA_TRANSFER_RAM_CAPACITY];
-    uint8_t txRam[DATA_TRANSFER_RAM_CAPACITY];
     uint8_t txFrame[DATA_TRANSFER_FRAME_LEN];
     uint8_t txFramePending;
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
@@ -120,11 +121,96 @@ typedef struct
 #endif
 } DataTransferContext;
 
-/* Keep the complete queue context, buffers and DMA words in internal .bss.
- * Data transfer must remain usable when the external SRAM self-test fails. */
+/* Small state, frames and DMA words remain in internal .bss. External NOINIT
+ * buffers are accessed only after SRAM self-test; stale bytes have no length. */
 static DataTransferContext g_dataTransfer;
 /* The C runtime clears both the context and this guard on every boot. */
 static uint8_t g_dataTransferInitialized;
+
+#if defined(__TI_COMPILER_VERSION__)
+#pragma DATA_SECTION(g_dataTransferRam, ".tk8710_sram")
+#pragma DATA_SECTION(g_dataTransferTxRam, ".tk8710_sram")
+#pragma DATA_ALIGN(g_dataTransferRam, 4)
+#pragma DATA_ALIGN(g_dataTransferTxRam, 4)
+#endif
+static ExternalSramWord g_dataTransferRam[DATA_TRANSFER_RAM_CAPACITY / 2U];
+static ExternalSramWord g_dataTransferTxRam[DATA_TRANSFER_RAM_CAPACITY / 2U];
+
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+static uint8_t g_testSramAvailable = 1U;
+#endif
+
+static uint8_t DataTransferRamAvailable(void)
+{
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    return g_testSramAvailable;
+#else
+    return TK8710Tms570SramIsAvailable();
+#endif
+}
+
+static uint8_t DataTransferRequireRam(void)
+{
+    if (DataTransferRamAvailable() == 0U) {
+        g_dataTransfer.flashLastError = 9U;
+        g_dataTransfer.flashLastOffset = 0U;
+        return 0U;
+    }
+    if (g_dataTransfer.flashLastError == 9U) g_dataTransfer.flashLastError = 0U;
+    return 1U;
+}
+
+static void DataTransferRamService(uint32_t offset)
+{
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    if ((offset & 1023U) == 0U) ExternalWatchdog_Process(TK8710GetTickMs());
+#else
+    (void)offset;
+#endif
+}
+
+static void DataTransferRamWrite(ExternalSramWord *ram, uint32_t offset,
+                                 const uint8_t *data, uint32_t length)
+{
+    uint32_t copied = 0U;
+    if ((length != 0U) && ((offset & 1U) != 0U)) {
+        ExternalSram_WriteByte(ram, offset++, data[copied++]);
+    }
+    while ((length - copied) >= 2U) {
+        ram[offset / 2U].value = (uint16_t)((uint16_t)data[copied] |
+                                         ((uint16_t)data[copied + 1U] << 8U));
+        DataTransferRamService(offset);
+        offset += 2U;
+        copied += 2U;
+    }
+    if (copied < length) ExternalSram_WriteByte(ram, offset, data[copied]);
+}
+
+static void DataTransferRamRead(uint8_t *data, const ExternalSramWord *ram,
+                                uint32_t offset, uint32_t length)
+{
+    uint32_t i;
+    for (i = 0U; i < length; ++i) {
+        data[i] = ExternalSram_ReadByte(ram, offset + i);
+        DataTransferRamService(i);
+    }
+}
+
+/* Destination starts at zero; source may overlap at a higher byte offset. */
+static void DataTransferRamMove(ExternalSramWord *dest, const ExternalSramWord *source,
+                                uint32_t offset, uint32_t length)
+{
+    uint32_t i;
+    for (i = 0U; i + 1U < length; i += 2U) {
+        uint16_t value;
+        if ((offset & 1U) == 0U) value = source[(offset + i) / 2U].value;
+        else value = (uint16_t)((uint16_t)ExternalSram_ReadByte(source, offset + i) |
+                               ((uint16_t)ExternalSram_ReadByte(source, offset + i + 1U) << 8U));
+        dest[i / 2U].value = value;
+        DataTransferRamService(i);
+    }
+    if (i < length) ExternalSram_WriteByte(dest, i, ExternalSram_ReadByte(source, offset + i));
+}
 
 #if defined(__TI_COMPILER_VERSION__)
 #pragma WEAK(DataTransfer_LogPacketSent)
@@ -445,7 +531,7 @@ static uint8_t DataTransferIsInitialized(void)
 }
 
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
-static int DataTransferFlushSector(void)
+static int DataTransferFlushSector(uint32_t ramOffset)
 {
     uint8_t verify[DATA_TRANSFER_FLASH_PAGE_SIZE];
     uint32_t offset;
@@ -460,9 +546,10 @@ static int DataTransferFlushSector(void)
     {
         return -1;
     }
-    if (g_dataTransfer.ramLength != DATA_TRANSFER_FLASH_SECTOR_SIZE)
+    if ((ramOffset > g_dataTransfer.ramLength) ||
+        (g_dataTransfer.ramLength - ramOffset < DATA_TRANSFER_FLASH_SECTOR_SIZE))
     {
-        return 0;
+        return -1;
     }
     g_dataTransfer.flashLastError = 0U;
     g_dataTransfer.flashLastOffset = 0U;
@@ -529,8 +616,8 @@ static int DataTransferFlushSector(void)
         {
             chunk = DATA_TRANSFER_FLASH_PAGE_SIZE;
         }
-        if (SpiFlash_PageProgram(g_dataTransfer.head + offset,
-                                 &g_dataTransfer.ram[offset], chunk) != 0)
+        DataTransferRamRead(verify, g_dataTransferRam, ramOffset + offset, chunk);
+        if (SpiFlash_PageProgram(g_dataTransfer.head + offset, verify, chunk) != 0)
         {
             g_dataTransfer.flashLastError = 3U;
             g_dataTransfer.flashLastOffset = offset;
@@ -542,11 +629,12 @@ static int DataTransferFlushSector(void)
             g_dataTransfer.flashLastOffset = offset;
             return -1;
         }
-        if (memcmp(verify, &g_dataTransfer.ram[offset], chunk) != 0)
-        {
-            g_dataTransfer.flashLastError = 5U;
-            g_dataTransfer.flashLastOffset = offset;
-            return -1;
+        for (i = 0U; i < chunk; ++i) {
+            if (verify[i] != ExternalSram_ReadByte(g_dataTransferRam, ramOffset + offset + i)) {
+                g_dataTransfer.flashLastError = 5U;
+                g_dataTransfer.flashLastOffset = offset + i;
+                return -1;
+            }
         }
     }
     oldHead = g_dataTransfer.head;
@@ -564,8 +652,28 @@ static int DataTransferFlushSector(void)
         g_dataTransfer.flashLastError = 6U;
         return -1;
     }
-    g_dataTransfer.ramLength = 0U;
     return 0;
+}
+
+static int DataTransferFlushBatch(void)
+{
+    uint32_t committed = 0U;
+    int result = 0;
+    if (g_dataTransfer.ramLength != DATA_TRANSFER_FLASH_COMMIT_SIZE) return -1;
+    /* A full 128 KiB buffer starts this loop. Keep 8 KiB durable pointer
+     * updates so old queues, erase boundaries and interrupted writes remain
+     * compatible. Never remove bytes whose metadata was not verified. */
+    while (committed < DATA_TRANSFER_FLASH_COMMIT_SIZE) {
+        result = DataTransferFlushSector(committed);
+        if (result != 0) break;
+        committed += DATA_TRANSFER_FLASH_SECTOR_SIZE;
+    }
+    if (committed != 0U) {
+        g_dataTransfer.ramLength -= committed;
+        DataTransferRamMove(g_dataTransferRam, g_dataTransferRam,
+                            committed, g_dataTransfer.ramLength);
+    }
+    return result;
 }
 #endif
 
@@ -574,7 +682,7 @@ static uint32_t DataTransferRamLimit(void)
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
     if (g_dataTransfer.flashAvailable != 0U)
     {
-        return DATA_TRANSFER_FLASH_SECTOR_SIZE;
+        return DATA_TRANSFER_FLASH_COMMIT_SIZE;
     }
 #endif
     return DATA_TRANSFER_RAM_CAPACITY;
@@ -598,14 +706,14 @@ static int DataTransferAppendRaw(const uint8_t *data, uint32_t length)
         {
             chunk = length - copied;
         }
-        (void)memcpy(&g_dataTransfer.ram[g_dataTransfer.ramLength], &data[copied], chunk);
+        DataTransferRamWrite(g_dataTransferRam, g_dataTransfer.ramLength, &data[copied], chunk);
         g_dataTransfer.ramLength += chunk;
         copied += chunk;
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
         if ((g_dataTransfer.flashAvailable != 0U) &&
-            (g_dataTransfer.ramLength == DATA_TRANSFER_FLASH_SECTOR_SIZE))
+            (g_dataTransfer.ramLength == DATA_TRANSFER_FLASH_COMMIT_SIZE))
         {
-            if (DataTransferFlushSector() != 0)
+            if (DataTransferFlushBatch() != 0)
             {
                 return -1;
             }
@@ -718,7 +826,7 @@ static int DataTransferReadTransmitBytes(uint8_t *dest, uint32_t capacity)
         {
             chunk = capacity - copied;
         }
-        (void)memcpy(&dest[copied], &g_dataTransfer.txRam[g_dataTransfer.txRamRead], chunk);
+        DataTransferRamRead(&dest[copied], g_dataTransferTxRam, g_dataTransfer.txRamRead, chunk);
         g_dataTransfer.txRamRead += chunk;
         copied += chunk;
     }
@@ -751,9 +859,8 @@ static int DataTransferCommitTransmitCleanup(void)
         if (g_dataTransfer.ramLength > g_dataTransfer.txStartRamLength)
         {
             remaining = g_dataTransfer.ramLength - g_dataTransfer.txStartRamLength;
-            (void)memmove(g_dataTransfer.ram,
-                          &g_dataTransfer.ram[g_dataTransfer.txStartRamLength],
-                          remaining);
+            DataTransferRamMove(g_dataTransferRam, g_dataTransferRam,
+                                g_dataTransfer.txStartRamLength, remaining);
             g_dataTransfer.ramLength = remaining;
         }
         else
@@ -784,7 +891,7 @@ static void DataTransferLoadTransmitWindow(uint8_t resetSession)
     g_dataTransfer.lastPacketSeq = 0U;
     if (g_dataTransfer.txRamLength != 0U)
     {
-        (void)memcpy(g_dataTransfer.txRam, g_dataTransfer.ram, g_dataTransfer.txRamLength);
+        DataTransferRamMove(g_dataTransferTxRam, g_dataTransferRam, 0U, g_dataTransfer.txRamLength);
     }
 }
 
@@ -1560,6 +1667,7 @@ void DataTransfer_Process(void)
          g_dataTransfer.ramLength != 0U || g_dataTransfer.txRamLength != 0U)
 #endif
     );
+    if (DataTransferRequireRam() == 0U) return;
     if (busy) ResourceUsage_BeginBusy();
     DataTransfer_ProcessWork();
     if (busy) ResourceUsage_EndBusy();
@@ -1579,6 +1687,7 @@ static int DataTransferAppendRecord(uint8_t format, uint8_t type,
     }
     DataTransferEnsureInitialized();
     ramLimit = DataTransferRamLimit();
+    if (DataTransferRequireRam() == 0U) return -1;
     if ((DataTransferQueueIsValid() == 0U) ||
         (g_dataTransfer.ramLength > ramLimit) || (g_dataTransfer.storageBlocked != 0U))
     {
@@ -1625,6 +1734,7 @@ static int DataTransferAppendStructuredHeader(uint8_t type, uint16_t length)
 
     DataTransferEnsureInitialized();
     ramLimit = DataTransferRamLimit();
+    if (DataTransferRequireRam() == 0U) return -1;
     if ((DataTransferQueueIsValid() == 0U) ||
         (g_dataTransfer.ramLength > ramLimit) || (g_dataTransfer.storageBlocked != 0U))
     {
@@ -1882,6 +1992,7 @@ int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk)
 int DataTransfer_StartTransmit(void)
 {
     DataTransferEnsureInitialized();
+    if (DataTransferRequireRam() == 0U) return -1;
     if ((DataTransferQueueIsValid() == 0U) || (g_dataTransfer.storageBlocked != 0U))
     {
         return -1;
@@ -1906,6 +2017,19 @@ int DataTransfer_StartTransmit(void)
     DataTransferProcessSpi2Slave();
 #endif
     return 0;
+}
+
+uint8_t DataTransfer_CanTestSram(void)
+{
+    /* Startup must not initialize/probe Flash merely to test SRAM. */
+    if (g_dataTransferInitialized == 0U) return 1U;
+    if ((g_dataTransfer.transmitActive != 0U) || (g_dataTransfer.ramLength != 0U) ||
+        (g_dataTransfer.txRamLength != 0U) || (g_dataTransfer.txFramePending != 0U)) return 0U;
+#if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
+    if ((DataTransferSpi2SlaveDmaStopped() == 0U) ||
+        (DataTransferSpi2SlaveCsInactive() == 0U)) return 0U;
+#endif
+    return 1U;
 }
 
 void DataTransfer_StopTransmit(void)
@@ -1965,6 +2089,7 @@ uint32_t DataTransfer_ReadPending(uint32_t offset, uint8_t *data, uint32_t lengt
     }
     DataTransferEnsureInitialized();
     total = DataTransfer_GetPendingLength();
+    if (DataTransferRequireRam() == 0U) return 0U;
     if (offset >= total)
     {
         return 0U;
@@ -2019,7 +2144,7 @@ uint32_t DataTransfer_ReadPending(uint32_t offset, uint8_t *data, uint32_t lengt
         {
             chunk = g_dataTransfer.ramLength - ramOffset;
         }
-        (void)memcpy(&data[copied], &g_dataTransfer.ram[ramOffset], chunk);
+        DataTransferRamRead(&data[copied], g_dataTransferRam, ramOffset, chunk);
         copied += chunk;
     }
     return copied;
@@ -2062,6 +2187,7 @@ void DataTransfer_GetSnapshot(DataTransferSnapshot *snapshot)
     snapshot->lastPacketSeq = g_dataTransfer.lastPacketSeq;
     snapshot->transmitActive = g_dataTransfer.transmitActive;
     snapshot->txFramePending = g_dataTransfer.txFramePending;
+    snapshot->ramAvailable = DataTransferRamAvailable();
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
     snapshot->spi2SlaveProcessCount = g_dataTransfer.slaveProcessCount;
     snapshot->spi2SlaveRxReadyCount = g_dataTransfer.slaveRxReadyCount;
@@ -2102,6 +2228,7 @@ void DataTransfer_TestResetRuntimeOnly(void)
 
 void DataTransfer_TestReset(void)
 {
+    g_testSramAvailable = 1U;
     (void)memset(&g_dataTransfer, 0, sizeof(g_dataTransfer));
     (void)memset(&g_testSpi2, 0, sizeof(g_testSpi2));
     g_dataTransferInitialized = 0U;
@@ -2129,9 +2256,15 @@ void DataTransfer_TestSetTimestamp(uint32_t timestamp)
     g_testTimestamp = timestamp;
 }
 
+void DataTransfer_TestSetSramAvailable(uint8_t available)
+{
+    g_testSramAvailable = available;
+}
+
 uint32_t DataTransfer_TestCopyRamBuffer(uint8_t *dest, uint32_t capacity)
 {
     uint32_t copyLen = g_dataTransfer.ramLength;
+    if (DataTransferRamAvailable() == 0U) return 0U;
 
     if ((dest != 0) && (capacity != 0U))
     {
@@ -2139,7 +2272,7 @@ uint32_t DataTransfer_TestCopyRamBuffer(uint8_t *dest, uint32_t capacity)
         {
             copyLen = capacity;
         }
-        (void)memcpy(dest, g_dataTransfer.ram, copyLen);
+        DataTransferRamRead(dest, g_dataTransferRam, 0U, copyLen);
     }
     return g_dataTransfer.ramLength;
 }

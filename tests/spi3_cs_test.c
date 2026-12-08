@@ -30,6 +30,20 @@ static int force_timeout;
 static uint32 irq_status, irq_mask;
 static unsigned irq_calls;
 static unsigned watchdog_feeds;
+static uint8_t dt_sram_test_allowed = 1U;
+static unsigned sram_tests;
+
+uint8_t DataTransfer_CanTestSram(void) { return dt_sram_test_allowed; }
+void emif_ASYNC1Init(void) {}
+int ExternalSram_Test(ExternalSramWord* memory, uint32_t words,
+                      ExternalSramDiag* diag, void (*service)(void))
+{
+    CHECK((uintptr_t)memory == EXTERNAL_SRAM_BASE && words == EXTERNAL_SRAM_WORDS);
+    CHECK(service != NULL);
+    memset(diag, 0, sizeof(*diag));
+    ++sram_tests;
+    return 0;
+}
 
 void ExternalWatchdog_Process(uint32_t nowMs) { (void)nowMs; ++watchdog_feeds; }
 
@@ -221,6 +235,13 @@ int main(void)
     static uint8_t tx[6003], rx[6003];
     static const unsigned sizes[] = {1U, 7U, 8U, 64U, 65U, 128U, 129U, 5164U};
     unsigned i, j;
+    g_sramAvailable = 1U;
+    dt_sram_test_allowed = 0U;
+    CHECK(TK8710Tms570SramSelfTest() == TK8710_CAPTURE_ERR_BUSY);
+    CHECK(sram_tests == 0U && g_sramAvailable == 1U);
+    dt_sram_test_allowed = 1U;
+    CHECK(TK8710Tms570SramSelfTest() == 0);
+    CHECK(sram_tests == 1U && g_sramAvailable == 1U);
     configure_mibspi3();
     CHECK(registers.PC4 == (1U << PIN_CS1));
     CHECK((registers.PC1 & (1U << PIN_CS1)) != 0U);

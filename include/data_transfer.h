@@ -16,14 +16,19 @@ extern "C"
 #endif
 #endif
 
-/* Both staging buffers live in TMS570 internal SRAM. */
+/* Two x16 external SRAM buffers; queue state and SPI2 frames stay internal. */
 #ifndef DATA_TRANSFER_RAM_CAPACITY
-#define DATA_TRANSFER_RAM_CAPACITY (8UL * 1024UL)
+#define DATA_TRANSFER_RAM_CAPACITY (128UL * 1024UL)
 #endif
 
-/* Logical commit size, independent of the 256 KiB queue erase extent. */
+/* Durable pointer granularity; keep old 8 KiB metadata readable. */
 #ifndef DATA_TRANSFER_FLASH_SECTOR_SIZE
 #define DATA_TRANSFER_FLASH_SECTOR_SIZE (8UL * 1024UL)
+#endif
+
+/* Start writing Flash only after a whole staging batch has accumulated. */
+#ifndef DATA_TRANSFER_FLASH_COMMIT_SIZE
+#define DATA_TRANSFER_FLASH_COMMIT_SIZE DATA_TRANSFER_RAM_CAPACITY
 #endif
 
 /* Preserve the original metadata log extent when reducing the data block. */
@@ -47,7 +52,10 @@ extern "C"
 #endif
 
 #if (DATA_TRANSFER_FLASH_SECTOR_SIZE == 0) || \
-    (DATA_TRANSFER_FLASH_SECTOR_SIZE > DATA_TRANSFER_RAM_CAPACITY) || \
+    ((DATA_TRANSFER_RAM_CAPACITY % 2) != 0) || \
+    (DATA_TRANSFER_FLASH_COMMIT_SIZE == 0) || \
+    (DATA_TRANSFER_FLASH_COMMIT_SIZE > DATA_TRANSFER_RAM_CAPACITY) || \
+    ((DATA_TRANSFER_FLASH_COMMIT_SIZE % DATA_TRANSFER_FLASH_SECTOR_SIZE) != 0) || \
     ((DATA_TRANSFER_FLASH_SECTOR_SIZE % DATA_TRANSFER_FLASH_PAGE_SIZE) != 0) || \
     ((DATA_TRANSFER_FLASH_ERASE_SIZE % DATA_TRANSFER_FLASH_SECTOR_SIZE) != 0)
 #error Invalid data-transfer staging/flash block sizes
@@ -135,7 +143,8 @@ extern "C"
         uint32_t txFramesSent;
         uint32_t txSendErrors;
         /* 0=none, 1=unavailable, 2=erase, 3=program, 4=read,
-         * 5=data verify, 6=metadata save, 7=nonblank target, 8=invalid state.
+         * 5=data verify, 6=metadata save, 7=nonblank target, 8=invalid state,
+         * 9=external SRAM unavailable.
          * 6/7/8 require ClearPending after the underlying fault is resolved. */
         uint32_t flashLastError;
         uint32_t flashLastOffset;
@@ -145,6 +154,7 @@ extern "C"
         uint16_t lastPacketSeq;
         uint8_t transmitActive; /* ON latch; may be 1 with pending length 0. */
         uint8_t txFramePending;
+        uint8_t ramAvailable;
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
         uint32_t spi2SlaveProcessCount;
         uint32_t spi2SlaveRxReadyCount;
@@ -170,6 +180,9 @@ extern "C"
     } DataTransferSnapshot;
 
     void DataTransfer_Init(void);
+    /* Read-only, no lazy init. Full SRAM self-test is safe only with TX off,
+     * no RAM data/snapshot, and no active SPI2 DMA. Persisted Flash may remain. */
+    uint8_t DataTransfer_CanTestSram(void);
     /* Foreground only: attempts at most one 512-byte SPI2 master frame per call.
      * RX polling is bounded; errors release CS and retain the frame for retry.
      * DATA_TRANSFER_SPI2_SLAVE_TEST instead services the asynchronous DMA slave.
@@ -224,6 +237,7 @@ extern "C"
     void DataTransfer_TestResetRuntimeOnly(void);
     void DataTransfer_TestWarmReset(void);
     void DataTransfer_TestSetTimestamp(uint32_t timestamp);
+    void DataTransfer_TestSetSramAvailable(uint8_t available);
     uint32_t DataTransfer_TestCopyRamBuffer(uint8_t *dest, uint32_t capacity);
     void DataTransfer_TestReadFlash(uint32_t address, uint8_t *dest, uint32_t length);
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)

@@ -6,14 +6,14 @@
 #include <string.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); exit(1); } } while (0)
-static uint8_t expected[16U * 520U];
+static uint8_t expected[DATA_TRANSFER_RAM_CAPACITY + 520U];
 static uint8_t actual[sizeof(expected)];
 
 static void MakeExpected(void)
 {
     uint32_t n, i;
     memset(expected, 0, sizeof(expected));
-    for (n = 0; n < 16; ++n) {
+    for (n = 0; n < sizeof(expected) / 520U; ++n) {
         uint8_t *r = expected + n * 520U;
         r[4] = 2; r[5] = 0x7D; r[6] = 2; r[7] = 0;
         for (i = 0; i < 512; ++i) r[8+i] = (uint8_t)(255U - (i % 256U));
@@ -81,50 +81,56 @@ static void Timing(void)
 static void StorageAndSend(void)
 {
     uint32_t n;
+    const uint32_t records = DATA_TRANSFER_FLASH_COMMIT_SIZE / 520U + 1U;
+    const uint32_t queued = records * 520U;
     DataTransferSnapshot s;
     DataTransfer_TestReset();
     DataTransferPatternTest_Init(0);
-    for (n=1; n<=16; ++n) CHECK(DataTransferPatternTest_Process(n*5000U) == 1);
+    for (n=1; n<=records; ++n) CHECK(DataTransferPatternTest_Process(n*5000U) == 1);
     DataTransfer_GetSnapshot(&s);
-    CHECK(s.head == DATA_TRANSFER_FLASH_DATA_START+8192U && s.ramLength == 128U);
+    CHECK(s.head == DATA_TRANSFER_FLASH_DATA_START+DATA_TRANSFER_FLASH_COMMIT_SIZE &&
+          s.ramLength == queued - DATA_TRANSFER_FLASH_COMMIT_SIZE);
     CHECK(!s.transmitActive);
-    CheckQueue(8320);
+    CheckQueue(queued);
     CHECK(DataTransfer_StartTransmit() == 0);
-    Drain(8320, 0);
-    CHECK(DataTransferPatternTest_Process(85000) == 1);
+    Drain(queued, 0);
+    CHECK(DataTransferPatternTest_Process((records+1U)*5000U) == 1);
     DataTransfer_GetSnapshot(&s);
     CHECK(s.transmitActive);
     CheckQueue(520);
-    Drain(520, 17); /* The next 5-second batch sends without another ON. */
+    Drain(520, (queued+501U)/502U); /* The next 5-second batch sends without another ON. */
     DataTransfer_StopTransmit();
-    CHECK(DataTransferPatternTest_Process(90000) == 1);
+    CHECK(DataTransferPatternTest_Process((records+2U)*5000U) == 1);
     DataTransfer_Process();
     CheckQueue(520);
     DataTransfer_GetSnapshot(&s);
     CHECK(!s.transmitActive);
     CHECK(DataTransfer_StartTransmit() == 0);
     Drain(520, 0);
-    puts("PASS periodic data crosses 8 KiB Flash commit; exact SPI2 bytes/checksum; one ON sends later 5-second batches; OFF keeps new records queued");
+    puts("PASS periodic data crosses 128 KiB Flash threshold; exact SPI2 bytes/checksum; one ON sends later 5-second batches; OFF keeps new records queued");
 }
 static void UnavailableFlash(void)
 {
     uint32_t n;
+    const uint32_t records = DATA_TRANSFER_RAM_CAPACITY / 520U;
+    const uint32_t queued = records * 520U;
+    const uint32_t fullTime = (records + 1U) * 5000U;
     DataTransfer_TestReset();
     SpiFlash_TestSetInitResult(-1);
     DataTransferPatternTest_Init(0);
-    for (n=1; n<=15; ++n) CHECK(DataTransferPatternTest_Process(n*5000U) == 1);
-    CheckQueue(7800);
-    CHECK(DataTransferPatternTest_Process(80000) == -1);
-    CHECK(DataTransferPatternTest_Process(80000) == 0);
-    CHECK(DataTransferPatternTest_Process(84999) == 0);
-    CHECK(DataTransferPatternTest_Process(85000) == -1);
-    CheckQueue(7800);
+    for (n=1; n<=records; ++n) CHECK(DataTransferPatternTest_Process(n*5000U) == 1);
+    CheckQueue(queued);
+    CHECK(DataTransferPatternTest_Process(fullTime) == -1);
+    CHECK(DataTransferPatternTest_Process(fullTime) == 0);
+    CHECK(DataTransferPatternTest_Process(fullTime + 4999U) == 0);
+    CHECK(DataTransferPatternTest_Process(fullTime + 5000U) == -1);
+    CheckQueue(queued);
     CHECK(!SpiFlash_TestGetProgramCount() && !SpiFlash_TestGetEraseCount());
     CHECK(DataTransfer_StartTransmit() == 0);
-    Drain(7800, 0);
-    CHECK(DataTransferPatternTest_Process(90000) == 1);
+    Drain(queued, 0);
+    CHECK(DataTransferPatternTest_Process(fullTime + 10000U) == 1);
     CheckQueue(520);
-    Drain(520, 16);
+    Drain(520, (queued + 501U) / 502U);
     puts("PASS no-Flash RAM full: bounded rejection, retry every 5 seconds, resume after drain");
 }
 int main(void)

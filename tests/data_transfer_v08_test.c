@@ -166,9 +166,10 @@ static void EnabledIdleAndStorage(void)
     puts("PASS ON latch survives empty queues; late data sends, sequence continues, idle allows 8 KiB commit; OFF gates transmission");
 }
 
-static void InternalRamStorage(void)
+static void ExternalRamStorage(void)
 {
     static uint8_t payload[8184], expected[8192];
+    static uint8_t full[128U * 1024U];
     DataTransferSnapshot s;
     unsigned i;
     for (i=0; i<sizeof(payload); ++i) payload[i]=(uint8_t)(i*17U);
@@ -191,14 +192,96 @@ static void InternalRamStorage(void)
 
     DataTransfer_TestReset();
     SpiFlash_TestSetInitResult(-1);
-    CHECK(!DataTransfer_AppendBytes(0x7E,payload,sizeof(payload)));
+    for (i = 0U; i < sizeof(full) / sizeof(expected); ++i) {
+        unsigned j;
+        for (j = 0U; j < sizeof(payload); ++j) payload[j] = (uint8_t)(j * 17U + i * 23U);
+        memcpy(expected + 8, payload, sizeof(payload));
+        CHECK(!DataTransfer_AppendBytes(0x7E,payload,sizeof(payload)));
+        memcpy(full + i * sizeof(expected), expected, sizeof(expected));
+    }
     CHECK(DataTransfer_AppendBytes(1,payload,1) == -1);
-    CHECK(DataTransfer_GetPendingLength() == 8192);
+    CHECK(DataTransfer_GetPendingLength() == sizeof(full));
     CHECK(!SpiFlash_TestGetEraseCount() && !SpiFlash_TestGetProgramCount());
-    ReadEquals(expected,sizeof(expected));
-    SendEquals(expected,sizeof(expected));
+    ReadEquals(full,sizeof(full));
+    SendEquals(full,sizeof(full));
     CHECK(!DataTransfer_AppendBytes(1,payload,1));
-    puts("PASS unavailable flash: exact 8 KiB RAM limit, atomic overflow rejection, drain/reuse");
+    puts("PASS unavailable flash: exact 128 KiB RAM limit, atomic overflow rejection, full snapshot/drain/reuse");
+}
+
+static void SramProtectionAndOverlap(void)
+{
+    static uint8_t payload[65535], expected[65543U + 50008U];
+    uint8_t frame[512];
+    uint32_t i, offset, n;
+    DataTransferSnapshot s;
+    DataTransfer_TestReset();
+    CHECK(DataTransfer_CanTestSram());
+    CHECK(!SpiFlash_TestGetProgramCount()); /* Guard does not initialize Flash. */
+    DataTransfer_TestSetSramAvailable(0U);
+    CHECK(DataTransfer_AppendBytes(1, payload, 1) == -1);
+    CHECK(DataTransfer_StartTransmit() == -1);
+    DataTransfer_Process();
+    DataTransfer_GetSnapshot(&s);
+    CHECK(!s.ramAvailable && s.flashLastError == 9U && s.ramLength == 0U);
+    CHECK(!DataTransfer_ReadPending(0U, frame, sizeof(frame)));
+    CHECK(DataTransfer_CanTestSram());
+    DataTransfer_TestSetSramAvailable(1U);
+    CHECK(!DataTransfer_AppendBytes(1, payload, 1));
+    CHECK(!DataTransfer_CanTestSram());
+    DataTransfer_StopTransmit();
+    CHECK(!DataTransfer_CanTestSram()); /* Stopping does not discard RAM data. */
+    CHECK(!DataTransfer_ClearPending());
+    CHECK(DataTransfer_CanTestSram());
+    CHECK(!DataTransfer_StartTransmit());
+    CHECK(!DataTransfer_CanTestSram()); /* Even an enabled empty queue must stop. */
+    DataTransfer_StopTransmit();
+    CHECK(DataTransfer_CanTestSram());
+
+    DataTransfer_TestReset();
+    SpiFlash_TestSetInitResult(-1);
+    for (i = 0U; i < sizeof(payload); ++i) payload[i] = (uint8_t)(i * 31U + i / 256U);
+    CHECK(!DataTransfer_AppendBytes(0x7E, payload, sizeof(payload)));
+    CHECK(!DataTransfer_StartTransmit()); /* Snapshot length is odd, >64 KiB. */
+    for (i = 0U; i < 50000U; ++i) payload[i] = (uint8_t)(i * 19U + 7U);
+    CHECK(!DataTransfer_AppendBytes(0x7F, payload, 50000U));
+    CHECK(DataTransfer_ReadPending(0U, expected, sizeof(expected)) == sizeof(expected));
+    CHECK(R16(expected + 6) == 65535U && R16(expected + 65543U + 6U) == 50000U);
+    for (i = 0U; i < 65535U; ++i) CHECK(expected[8U + i] == (uint8_t)(i * 31U + i / 256U));
+    CHECK(!memcmp(expected + 65543U + 8U, payload, 50000U));
+    offset = 0U;
+    while (offset < sizeof(expected)) {
+        Transfer(frame);
+        n = R16(frame + 4);
+        CHECK(n && offset + n <= sizeof(expected));
+        CHECK(!memcmp(frame + 8, expected + offset, n));
+        offset += n;
+    }
+    DataTransfer_Process();
+    CHECK(!DataTransfer_GetPendingLength());
+    DataTransfer_StopTransmit();
+    CHECK(DataTransfer_CanTestSram());
+
+    /* A short first window forces actual source/destination overlap when
+     * the larger appended record is shifted down after transmission. */
+    DataTransfer_TestReset();
+    SpiFlash_TestSetInitResult(-1);
+    CHECK(!DataTransfer_AppendBytes(0x7E, payload, 1U));
+    CHECK(!DataTransfer_StartTransmit());
+    CHECK(!DataTransfer_AppendBytes(0x7F, payload, sizeof(payload)));
+    CHECK(DataTransfer_ReadPending(0U, expected, 9U + 65543U) == 9U + 65543U);
+    offset = 0U;
+    while (offset < 9U + 65543U) {
+        Transfer(frame);
+        n = R16(frame + 4);
+        CHECK(n && offset + n <= 9U + 65543U);
+        CHECK(!memcmp(frame + 8, expected + offset, n));
+        offset += n;
+    }
+    DataTransfer_Process();
+    CHECK(!DataTransfer_GetPendingLength());
+    DataTransfer_StopTransmit();
+    CHECK(DataTransfer_CanTestSram());
+    puts("PASS SRAM unavailable rejection, destructive-test guard, >64 KiB odd snapshot, append and overlapping compaction");
 }
 static void Pattern64K(void)
 {
@@ -535,7 +618,8 @@ int main(void)
     }
     RetryAndAppend();
     EnabledIdleAndStorage();
-    InternalRamStorage();
+    ExternalRamStorage();
+    SramProtectionAndOverlap();
     Pattern64K();
     AppendWhileSendingLimit();
     FlashWrap();

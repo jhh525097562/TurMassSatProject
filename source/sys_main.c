@@ -163,11 +163,8 @@ int main(void)
 #if defined(TK8710_REGISTER_RW_TEST)
     TK8710RegisterTest_Run();
 #endif
-#if !defined(FPGA_PROTOCOL_SELF_TEST)
+    /* Data-transfer buffers also require SRAM in no-TK8710 test firmware. */
     (void)SatMainSramTest();
-#else
-    SatMainLog("FPGA protocol self-test mode: external SRAM self-test skipped\r\n");
-#endif
 
 #if !defined(FPGA_PROTOCOL_SELF_TEST)
     TK8710GpioWrite(TK8710_TMS570_RST_PIN_DEFAULT, 0U);
@@ -554,7 +551,7 @@ static void SatMainPrintHelp(void)
     SatMainLog("  AT+TMTXLOG=<0|1> or AT+TMTXLOG?\r\n");
     SatMainLog("  AT+DTTXLOG=<0|1> or AT+DTTXLOG?\r\n");
     SatMainLog("  AT+SELFTEST\r\n");
-    SatMainLog("  AT+SRAMTEST (after AT+STOP; clears captured samples)\r\n");
+    SatMainLog("  AT+SRAMTEST (after AT+STOP; DT off and RAM queue empty)\r\n");
     SatMainLog("  AT+DTWRITE=S,<type>,<string>\r\n");
     SatMainLog("  AT+DTWRITE=H,<type>,<hexbytes>\r\n");
     SatMainLog("  AT+DTFILL64K\r\n");
@@ -794,7 +791,7 @@ static int SatMainSramTest(void)
     result = TK8710Tms570SramSelfTest();
     if (result == -2)
     {
-        SatMainLog("ERROR SRAM test requires idle capture\r\n");
+        SatMainLog("ERROR SRAM test requires idle capture, DT off and RAM queue empty\r\n");
         return -1;
     }
     TRM_InvalidateSweepResults();
@@ -834,7 +831,7 @@ static int SatMainSramTest(void)
     SatMainLogHex32(emifDiag.clk2cntl);
     SatMainLog(" VCLKACON1=");
     SatMainLogHex32(emifDiag.vclkacon1);
-    SatMainLog("\r\nSRAM unavailable; capture and sweep disabled\r\n");
+    SatMainLog("\r\nSRAM unavailable; capture, sweep and data transfer disabled\r\n");
     return -1;
 }
 
@@ -1156,6 +1153,12 @@ static void SatMainPrintFpgaTelemetry(void)
     SatMainLogU32(transfer.lastPacketSeq);
     SatMainLog(" txFramePending=");
     SatMainLogU32(transfer.txFramePending);
+    SatMainLog(" ramCapacity=");
+    SatMainLogU32(DATA_TRANSFER_RAM_CAPACITY);
+    SatMainLog(" flashBatch=");
+    SatMainLogU32(DATA_TRANSFER_FLASH_COMMIT_SIZE);
+    SatMainLog(" sram=");
+    SatMainLogU32(transfer.ramAvailable);
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
     SatMainLog(" spi2SlaveReady=");
     SatMainLogU32(transfer.spi2SlaveReady);

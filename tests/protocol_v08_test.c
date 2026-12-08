@@ -266,9 +266,10 @@ static void Telemetry(void)
     FpgaProtocol_TestBuildTelemetry(tm);
     CHECK(tm[114] == 93U && tm[121] == FpgaChecksum(tm, 2, 120));
     {
-        static uint8_t payload[DATA_TRANSFER_RAM_CAPACITY - 8U];
+        static uint8_t payload[DATA_TRANSFER_FLASH_SECTOR_SIZE - 8U];
         DataTransfer_TestReset();
-        CHECK(DataTransfer_AppendBytes(1U, payload, sizeof(payload)) == 0);
+        for (i=0; i<DATA_TRANSFER_FLASH_COMMIT_SIZE / DATA_TRANSFER_FLASH_SECTOR_SIZE; ++i)
+            CHECK(DataTransfer_AppendBytes(1U, payload, sizeof(payload)) == 0);
         ResourceUsage_TestSetTicks(0U);
         ResourceUsage_Init();
         ResourceUsage_BeginBusy();
@@ -276,7 +277,9 @@ static void Telemetry(void)
         ResourceUsage_EndBusy();
         ResourceUsage_TestSetTicks(10000000U);
         FpgaProtocol_TestBuildTelemetry(tm);
-        CHECK(tm[114] == 93U && tm[115] == 1U && tm[116] == 40U);
+        CHECK(tm[114] == 93U && tm[115] == DATA_TRANSFER_FLASH_COMMIT_SIZE * 100U /
+              (DATA_TRANSFER_FLASH_TOTAL_SIZE - DATA_TRANSFER_FLASH_DATA_START - DATA_TRANSFER_FLASH_SECTOR_SIZE)
+              && tm[116] == 40U);
         CHECK(tm[121] == FpgaChecksum(tm, 2, 120));
         ResourceUsage_Init();
         DataTransfer_TestReset();
