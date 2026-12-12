@@ -738,6 +738,7 @@ void vimParityErrorHandler(void)
 		}
 		if(vec == 0U)
 		{
+			esmCheckPendingLockstepFault();
 			vimREG->INTREQ0 = 1U;
 			vec = esmREG->IOFFHR - 1U;
 			
@@ -748,8 +749,12 @@ void vimParityErrorHandler(void)
 			}
 			else if (vec < 64U)
 			{
-				esmREG->SR1[1U] = (uint32)1U << (vec-32U);
-				esmGroup2Notification(vec-32U);
+				uint32 channel = vec - 32U;
+				if (channel != ESM_GROUP2_CCM_COMPARE_CHANNEL)
+				{
+					esmREG->SR1[esmGROUP2] = (uint32)1U << channel;
+				}
+				esmGroup2Notification(channel);
 			}
 			else if (vec < 96U)
 			{

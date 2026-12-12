@@ -53,6 +53,16 @@
 #include "sys_vim.h"
 
 /* USER CODE BEGIN (1) */
+#define ESM_CCM_COMPARE_MASK ((uint32)1U << ESM_GROUP2_CCM_COMPARE_CHANNEL)
+
+void esmCheckPendingLockstepFault(void)
+{
+    /* SR2 is live. SSR2 can hold a fault from before a warm reset. */
+    if ((esmREG->SR1[esmGROUP2] & ESM_CCM_COMPARE_MASK) != 0U)
+    {
+        esmGroup2Notification(ESM_GROUP2_CCM_COMPARE_CHANNEL);
+    }
+}
 /* USER CODE END */
 
 
@@ -70,7 +80,10 @@
 /* Requirements : HL_SR4 */
 void esmInit(void)
 {
+    uint32 errorPinStatus;
+
 /* USER CODE BEGIN (3) */
+    esmCheckPendingLockstepFault();
 /* USER CODE END */
 
     /** - Disable error pin channels */
@@ -83,8 +96,9 @@ void esmInit(void)
 
     /** - Clear error status flags */
     esmREG->SR1[0U] = 0xFFFFFFFFU;
-    esmREG->SR1[1U] = 0xFFFFFFFFU;
-    esmREG->SSR2  = 0xFFFFFFFFU;
+    /* Preserve a compare error that arrives during initialization. */
+    esmREG->SR1[esmGROUP2] = ~ESM_CCM_COMPARE_MASK;
+    esmREG->SSR2 = ~ESM_CCM_COMPARE_MASK;
     esmREG->SR1[2U] = 0xFFFFFFFFU;
     esmREG->SR4[0U] = 0xFFFFFFFFU;
 
@@ -92,7 +106,9 @@ void esmInit(void)
     esmREG->LTCPR = 16384U - 1U;
 
     /** - Reset error pin */
-    if (esmREG->EPSR == 0U)
+    errorPinStatus = esmREG->EPSR;
+    esmCheckPendingLockstepFault();
+    if (errorPinStatus == 0U)
     {
         esmREG->EKR = 0x00000005U;
     }
@@ -766,10 +782,13 @@ void esmGetConfigValue(esm_config_reg_t *config_reg, config_value_type_t type)
 /* Requirements : HL_SR21, HL_SR22 */
 void esmHighInterrupt(void)
 {
-    uint32 vec = esmREG->IOFFHR - 1U;
+    uint32 vec;
 
 /* USER CODE BEGIN (36) */
+    /* Reading IOFFHR acknowledges the selected Group 2 error. */
+    esmCheckPendingLockstepFault();
 /* USER CODE END */
+    vec = esmREG->IOFFHR - 1U;
 
     if (vec < 32U)
     {
@@ -778,8 +797,12 @@ void esmHighInterrupt(void)
     }
     else if (vec < 64U)
     {
-        esmREG->SR1[1U] = (uint32)1U << (vec-32U);
-        esmGroup2Notification(vec-32U);
+        uint32 channel = vec - 32U;
+        if (channel != ESM_GROUP2_CCM_COMPARE_CHANNEL)
+        {
+            esmREG->SR1[esmGROUP2] = (uint32)1U << channel;
+        }
+        esmGroup2Notification(channel);
     }
     else if (vec < 96U)
     {
@@ -789,7 +812,7 @@ void esmHighInterrupt(void)
     else
     {
         esmREG->SR4[0U] = 0xFFFFFFFFU;
-        esmREG->SR1[1U] = 0xFFFFFFFFU;
+        esmREG->SR1[esmGROUP2] = ~ESM_CCM_COMPARE_MASK;
         esmREG->SR1[0U] = 0xFFFFFFFFU;
     }
 

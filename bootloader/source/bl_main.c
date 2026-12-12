@@ -265,6 +265,8 @@ void main(void)
                                              &bootDecision,
                                              &appToBootSequence) != MIAOYUE_BOOT_TRIAL_ERR)) {
             UART_waitTxDone(UART);
+            /* The App installs its own interrupt stacks and VIM table. */
+            _disable_FIQ_interrupt_();
             ((void (*)(void))g_ulTransferAddress)();
         }
     }

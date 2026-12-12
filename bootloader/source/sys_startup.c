@@ -129,6 +129,8 @@ void _c_int00(void)
     }
     
 /* USER CODE BEGIN (8) */
+    /* Check the live CCM fault after the silicon workaround and stack setup. */
+    esmCheckPendingLockstepFault();
 /* USER CODE END */
 
     /* Enable CPU Event Export */
@@ -657,6 +659,8 @@ void _c_int00(void)
     __TI_auto_init();
 /* USER CODE BEGIN (75) */
     g_tk8710ResetCause = tk8710ResetCauseAtEntry;
+    /* VIM and ESM are ready. Leave IRQ masked until its peripherals are ready. */
+    __asm(" CPSIE f");
 /* USER CODE END */
     
     /* call the application */

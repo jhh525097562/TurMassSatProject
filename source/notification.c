@@ -66,6 +66,7 @@
 #include "emac.h" 
 
 /* USER CODE BEGIN (0) */
+#include "sys_core.h"
 /* USER CODE END */
 #pragma WEAK(esmGroup1Notification)
 void esmGroup1Notification(uint32 channel)
@@ -82,6 +83,14 @@ void esmGroup2Notification(uint32 channel)
 {
 /*  enter user code between the USER CODE BEGIN and USER CODE END. */
 /* USER CODE BEGIN (3) */
+    if (channel == ESM_GROUP2_CCM_COMPARE_CHANNEL)
+    {
+        /* Leave nERROR asserted and stop servicing the watchdog. */
+        _disable_interrupt_();
+        for (;;)
+        {
+        }
+    }
 /* USER CODE END */
 }
 
