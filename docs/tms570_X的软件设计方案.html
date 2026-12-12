@@ -1,0 +1,1004 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>tms570_X的软件设计方案</title><style>*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f4f7fa;color:#182b45;font:16px/1.85 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}aside{position:fixed;left:0;top:0;width:244px;height:100vh;padding:36px 24px;border-right:1px solid #d5dfe8;background:#fff}aside strong{display:block;font-size:22px;margin-bottom:24px}nav a{display:block;padding:8px 0;color:#52647a;text-decoration:none;line-height:1.6}nav a:hover{color:#235ca5}main{max-width:1512px;margin:28px 28px 60px 272px;background:white;border:1px solid #d5dfe8;border-radius:8px;padding:40px 48px}h1{font-size:34px;line-height:1.4;margin:0 0 24px}h2{font-size:26px;margin:56px 0 24px;padding-top:20px;border-top:1px solid #d5dfe8;scroll-margin-top:24px}h3{font-size:21px;margin:32px 0 16px}p{margin:16px 0}a{color:#235ca5;text-underline-offset:3px;overflow-wrap:anywhere}code{font-family:Consolas,"Microsoft YaHei",monospace;background:#f1f5f9;border-radius:4px;padding:2px 5px;font-size:.92em;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.7;table-layout:fixed}th,td{border:1px solid #d5dfe8;padding:12px;vertical-align:top;overflow-wrap:anywhere}th{background:#edf4fd;text-align:left}tbody tr:nth-child(even){background:#fafbfd}.table-wrap{margin:24px 0}figure{margin:32px 0;border:1px solid #d5dfe8;border-radius:8px;padding:12px;background:#fff}.diagram{display:block;border:0;background:white;padding:0;width:100%;cursor:zoom-in}.diagram svg{display:block;width:100%;height:auto}figcaption{display:flex;justify-content:space-between;gap:16px;padding:12px 8px 0;font-size:14px;color:#52647a}figcaption span{white-space:nowrap;color:#235ca5}dialog{border:1px solid #c3d0dd;border-radius:8px;max-width:96vw;width:1504px;max-height:94vh;padding:44px 16px 16px;overflow:auto}dialog::backdrop{background:#182b4599}#zoom-content svg{display:block;width:100%;height:auto}.zoom-close{position:sticky;float:right;top:0;border:1px solid #c3d0dd;background:white;padding:8px 18px;border-radius:4px;cursor:pointer}.print{margin-top:24px;padding:10px 16px;border:1px solid #8daed3;border-radius:4px;background:#edf4fd;color:#235ca5;cursor:pointer}.mobile-nav{display:none}@media(max-width:1100px){aside{display:none}main{margin:16px;padding:28px}.mobile-nav{display:block;margin-bottom:24px}h1{font-size:28px}}@media(max-width:640px){main{padding:16px;margin:8px}table{font-size:12px}th,td{padding:7px}figcaption span{display:none}h1{font-size:24px}}@page{size:A4 landscape;margin:12mm}@media print{aside,.mobile-nav,dialog,figcaption span{display:none!important}body{background:white;font-size:10pt}main{border:0;margin:0;padding:0;max-width:none}h1{font-size:24pt}h2{font-size:18pt;break-after:avoid;margin-top:20pt}h3{font-size:13pt;break-after:avoid}figure{break-inside:avoid;margin:12pt auto;padding:0;border:0}figure svg{max-height:160mm}figcaption{font-size:9pt}table{font-size:8.5pt}th,td{padding:6px}tr{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}.lightbox{display:none;position:fixed;inset:2vh 2vw;z-index:10;border:1px solid #c3d0dd;border-radius:8px;background:white;padding:16px;overflow:auto}.lightbox:target{display:block}.zoom-content{clear:both;max-width:1440px;margin:auto}.zoom-content svg{display:block;width:100%;height:auto}.zoom-close{z-index:11;text-decoration:none}.print{font-size:14px;cursor:default}@media print{.lightbox{display:none!important}}blockquote{margin:16px 0;padding:12px 18px;border-left:4px solid #8daed3;background:#f8fbfe;color:#41536b}blockquote p{margin:0}ul{margin:16px 0;padding-left:28px}li{margin:8px 0}
+    html{scroll-padding-top:14px}.sidebar{width:240px;overflow-y:auto}
+    .document{max-width:1120px}.figure,.table-wrap,figure{max-width:100%}
+    .table-wrap,figure{overflow-x:auto}.diagram{font-family:inherit}td:first-child{font-weight:500}
+    .print{cursor:pointer}.mobile-nav a{display:inline-block;padding:2px 10px}
+    @media (max-width:650px){
+      .diagram,figcaption{min-width:660px}.table-wrap table{min-width:650px}.table-wrap table.cols-2{min-width:510px}
+    }
+    @media print{.document{max-width:none}.diagram,figcaption{min-width:0}
+      .table-wrap,figure{overflow:visible}.table-wrap table{min-width:0}h1{break-after:avoid}thead{display:table-header-group}
+      body{line-height:1.5}h2{margin:17px 0 10px;padding-top:9px}
+      h3{margin:15px 0 7px}p{margin:9px 0}.table-wrap{margin:10px 0 14px}
+      table{font-size:9pt;line-height:1.52}th,td{padding:5px 7px}figure{margin:9px 0}
+      figcaption{padding-top:3px}li{margin:4px 0}
+    }</style></head><body>
+    <aside class="sidebar"><strong>tms570_X</strong><nav aria-label="章节目录"><a href="#chapter-1">1 载荷功能与设计目标</a>
+<a href="#chapter-2">2 软件规格与设计需求</a>
+<a href="#chapter-3">3 硬件平台</a>
+<a href="#chapter-4">4 软件平台</a>
+<a href="#chapter-5">5 总体设计</a>
+<a href="#chapter-6">6 模块设计与实现要求</a>
+<a href="#chapter-7">7 业务协同流程</a>
+<a href="#chapter-8">8 运行保障</a>
+<a href="#chapter-9">9 配置、维护与升级</a>
+<a href="#chapter-10">10 后续架构优化</a>
+<a href="#chapter-11">11 验证与验收</a>
+<a href="#chapter-12">附录 A 术语</a></nav><button class="print" type="button">打印 / 导出 PDF</button></aside>
+    <div class="shell"><main class="document"><details class="mobile-nav"><summary>章节目录</summary><a href="#chapter-1">1 载荷功能与设计目标</a>
+<a href="#chapter-2">2 软件规格与设计需求</a>
+<a href="#chapter-3">3 硬件平台</a>
+<a href="#chapter-4">4 软件平台</a>
+<a href="#chapter-5">5 总体设计</a>
+<a href="#chapter-6">6 模块设计与实现要求</a>
+<a href="#chapter-7">7 业务协同流程</a>
+<a href="#chapter-8">8 运行保障</a>
+<a href="#chapter-9">9 配置、维护与升级</a>
+<a href="#chapter-10">10 后续架构优化</a>
+<a href="#chapter-11">11 验证与验收</a>
+<a href="#chapter-12">附录 A 术语</a></details><h1>tms570_X 的软件设计方案</h1>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>
+<thead>
+<tr>
+<th>文档版本</th>
+<th>软件基线</th>
+<th>适用范围</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>V1.0</td>
+<td>APP v1.0.5，提交 <code>912f6d2</code></td>
+<td>窄带通信载荷 X 的 TMS570 正式板及配套联调固件</td>
+</tr>
+</tbody></table></div>
+<h2 id="chapter-1">1 载荷功能与设计目标</h2>
+<p>载荷 X 由 FPGA、TMS570 与 TK8710 协同运行。FPGA 对接整机 CAN，调度遥控、遥测、数传及镜像管理。TMS570 接收并执行载荷业务指令，控制 TK8710，采集运行状态并管理数传队列。TK8710 执行无线收发、测量及基带处理。</p>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>
+<thead>
+<tr>
+<th>业务流</th>
+<th>数据路径</th>
+<th>设计目标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>遥控与遥测</td>
+<td>整机 ↔ FPGA ↔ SPI1 ↔ TMS570</td>
+<td>一次 SPI 事务送入遥控并取回一帧遥测。可通过后续遥测观察已生效的无线配置。</td>
+</tr>
+<tr>
+<td>无线控制</td>
+<td>TMS570 应用 ↔ SPI3/GIO ↔ TK8710</td>
+<td>支持通信、单 TONE、扫频、校准、采集和灵敏度接收等工作模式。</td>
+</tr>
+<tr>
+<td>数传</td>
+<td>无线结果或诊断数据 → SRAM/Flash 队列 → SPI2 → FPGA</td>
+<td>发送开关与队列是否为空独立。用可检查的指针管理缓存、落盘及释放。</td>
+</tr>
+<tr>
+<td>运行维护</td>
+<td>维护终端 ↔ LIN UART/RS-422 ↔ TMS570</td>
+<td>提供版本、状态、自检、存储诊断、寄存器访问和日志开关。</td>
+</tr>
+</tbody></table></div>
+<h2 id="chapter-2">2 软件规格与设计需求</h2>
+<h3 id="section-2-1">2.1 功能需求</h3>
+<div class="table-wrap"><table class="cols-4"><colgroup><col style="width:11%"><col style="width:55%"><col style="width:19%"><col style="width:15%"></colgroup>
+<thead>
+<tr>
+<th>编号</th>
+<th>需求</th>
+<th>设计</th>
+<th>验收</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>F01</td>
+<td>处理 FPGA 遥控和遥测轮询，返回固定长度的运行快照。</td>
+<td>§6.1、§7.2</td>
+<td>T02、T03</td>
+</tr>
+<tr>
+<td>F02</td>
+<td>管理 TK8710 工作模式、无线参数、直流配置及采集测量。</td>
+<td>§6.2、§7.3</td>
+<td>T04、T05</td>
+</tr>
+<tr>
+<td>F03</td>
+<td>汇集数传记录，支持批量落盘、持续发送和显式关闭。</td>
+<td>§6.3、§7.4</td>
+<td>T06、T07</td>
+</tr>
+<tr>
+<td>F04</td>
+<td>上电恢复工作参数、直流配置和累计复位次数，重复配置免写。</td>
+<td>§6.4、§7.1</td>
+<td>T08</td>
+</tr>
+<tr>
+<td>F05</td>
+<td>监测模拟量、运行状态、资源占用和异常，支持串口诊断。</td>
+<td>§6.5、§8、§9.1</td>
+<td>T01、T09、T10</td>
+</tr>
+<tr>
+<td>F06</td>
+<td>提供 APP 交付镜像，与 FPGA 的启动和镜像管理职责衔接。</td>
+<td>§9.2</td>
+<td>T11</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-2-2">2.2 性能与容量需求</h3>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:10%"><col style="width:77%"><col style="width:13%"></colgroup>
+<thead>
+<tr>
+<th>编号</th>
+<th>需求与约束</th>
+<th>验收</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P01</td>
+<td>SPI1 每个 CS 有效区间完成 122 字节全双工传输。FPGA 空闲轮询周期为 1 秒，帧间须容纳从机重装。</td>
+<td>T02</td>
+</tr>
+<tr>
+<td>P02</td>
+<td>SPI2 固定发送 512 字节帧，最大有效载荷 502 字节，正式板主机时钟约 509.554 kHz。</td>
+<td>T06</td>
+</tr>
+<tr>
+<td>P03</td>
+<td>数传的输入与发送快照各占 128 KiB 片外 SRAM。外部 NOR Flash 为 64 MiB，队列有效容量 66,838,528 字节。</td>
+<td>T06、T07、T09</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-2-3">2.3 可靠性与可用性需求</h3>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:10%"><col style="width:77%"><col style="width:13%"></colgroup>
+<thead>
+<tr>
+<th>编号</th>
+<th>需求与约束</th>
+<th>验收</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>R01</td>
+<td>启动检查片外 SRAM 和 TK8710 通信。记录失效原因，并限制依赖故障外设的功能。</td>
+<td>T01、T04</td>
+</tr>
+<tr>
+<td>R02</td>
+<td>存储写入故障或掉电后，按校验、提交状态和地址边界处理。允许未入 Flash 的缓存丢失。</td>
+<td>T07、T08</td>
+</tr>
+<tr>
+<td>R03</td>
+<td>运行期间监护看门狗，记录复位来源，提供故障状态及计数。</td>
+<td>T01、T10</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-2-4">2.4 安全性需求</h3>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:10%"><col style="width:77%"><col style="width:13%"></colgroup>
+<thead>
+<tr>
+<th>编号</th>
+<th>需求与约束</th>
+<th>验收</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>S01</td>
+<td>校验外部输入的帧头、命令、校验和与参数范围。对 Flash 操作地址进行范围和对齐检查。</td>
+<td>T03、T05、T07</td>
+</tr>
+<tr>
+<td>S02</td>
+<td>复位、升级、回滚的遥控由 APP 记录，整机动作由 FPGA 管理。维护口的写操作由整机维护流程和物理接入管理。</td>
+<td>T05、T10、T11</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-2-5">2.5 易用性与可维护性需求</h3>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:10%"><col style="width:77%"><col style="width:13%"></colgroup>
+<thead>
+<tr>
+<th>编号</th>
+<th>需求与约束</th>
+<th>验收</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>M01</td>
+<td>通过 AT 查询故障、配置、存储和版本。按需打开帧日志。</td>
+<td>T09、T10</td>
+</tr>
+<tr>
+<td>M02</td>
+<td>正式 APP、双从 SPI 联调、数传图案测试和寄存器测试使用可识别的构建配置及交付路径。</td>
+<td>T11</td>
+</tr>
+</tbody></table></div>
+<h2 id="chapter-3">3 硬件平台</h2>
+<figure id="figure-hardware"><button class="diagram" type="button" aria-label="放大图示"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 365" role="img" aria-labelledby="hardware-title"><title id="hardware-title">载荷硬件与接口边界</title><defs><marker id="hardware-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56738c"/></marker></defs><rect width="1140" height="365" fill="#fff"/><g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"><rect x="30" y="42" width="200" height="110" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="38" data-right="222" x="130" y="76" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">FPGA</text>
+<text data-left="38" data-right="222" x="130" y="103" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">整机 CAN</text>
+<text data-left="38" data-right="222" x="130" y="130" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">启动与镜像管理</text>
+<rect x="30" y="246" width="200" height="72" rx="9" fill="#f3f6fa" stroke="#b4c4d4" stroke-width="1.4"/>
+<text data-left="38" data-right="222" x="130" y="274.5" text-anchor="middle" font-size="22" fill="#29465e" font-weight="700">维护终端</text>
+<text data-left="38" data-right="222" x="130" y="301.5" text-anchor="middle" font-size="18" fill="#29465e" font-weight="400">AT 命令与日志</text>
+<rect x="424" y="38" width="258" height="287" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="432" data-right="674" x="553" y="147" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">TMS570LS3137</text>
+<text data-left="432" data-right="674" x="553" y="174" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">载荷控制与状态采集</text>
+<text data-left="432" data-right="674" x="553" y="201" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">参数和数传队列</text>
+<text data-left="432" data-right="674" x="553" y="228" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">ADC1 采集 / GIOA0 监护</text>
+<rect x="916" y="28" width="194" height="74" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="924" data-right="1102" x="1013" y="57.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">TK8710</text>
+<text data-left="924" data-right="1102" x="1013" y="84.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">无线收发与测量</text>
+<rect x="916" y="145" width="194" height="74" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="924" data-right="1102" x="1013" y="174.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">外部 NOR Flash</text>
+<text data-left="924" data-right="1102" x="1013" y="201.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">数传持久队列</text>
+<rect x="916" y="260" width="194" height="74" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="924" data-right="1102" x="1013" y="289.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">外部 SRAM</text>
+<text data-left="924" data-right="1102" x="1013" y="316.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">业务工作区</text>
+<text data-left="236" data-right="419" x="327.5" y="65" text-anchor="middle" font-size="18" fill="#29465e" font-weight="400">SPI1 遥控与遥测</text>
+<polyline points="230,79 424,79" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#hardware-arrow)" marker-start="url(#hardware-arrow)"/>
+<text data-left="236" data-right="419" x="327.5" y="113" text-anchor="middle" font-size="18" fill="#29465e" font-weight="400">SPI2 数传</text>
+<polyline points="424,127 230,127" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#hardware-arrow)"/>
+<text data-left="236" data-right="419" x="327.5" y="269" text-anchor="middle" font-size="17" fill="#29465e" font-weight="400">LIN UART / RS-422</text>
+<polyline points="230,283 424,283" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#hardware-arrow)" marker-start="url(#hardware-arrow)"/>
+<text data-left="692" data-right="906" x="799" y="53" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">SPI3 / GPIO</text>
+<polyline points="682,65 916,65" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#hardware-arrow)" marker-start="url(#hardware-arrow)"/>
+<text data-left="692" data-right="906" x="799" y="170" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">SPI5</text>
+<polyline points="682,182 916,182" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#hardware-arrow)" marker-start="url(#hardware-arrow)"/>
+<text data-left="692" data-right="906" x="799" y="285" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">EMIF CS2</text>
+<polyline points="682,297 916,297" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#hardware-arrow)" marker-start="url(#hardware-arrow)"/></g></svg></button><figcaption>图1 载荷硬件与接口边界<span>点击放大</span></figcaption></figure>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>
+<thead>
+<tr>
+<th>硬件或接口</th>
+<th>TMS570 侧配置</th>
+<th>用途与约束</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>TMS570LS3137</td>
+<td>Cortex-R4F 锁步，CPU 160 MHz，相关外设时钟 80 MHz</td>
+<td>裸机运行，应用可用一个逻辑执行核。片内 Flash 3 MiB，片内 RAM 256 KiB。</td>
+</tr>
+<tr>
+<td>MibSPI1</td>
+<td>从机，CS0，标准 Mode 0，16 位，MSB first</td>
+<td>FPGA 提供时钟，联调标称 1 MHz。每帧为 61 个字，CS 低有效。</td>
+</tr>
+<tr>
+<td>SPI2</td>
+<td>主机，CS0，标准 Mode 0，8 位，MSB first</td>
+<td>80 MHz ÷ 157。正式板由 TMS570 驱动时钟与片选。</td>
+</tr>
+<tr>
+<td>MibSPI3</td>
+<td>主机，CS1，标准 Mode 0，8 MHz</td>
+<td>访问 TK8710。另由 GPIO 提供复位和中断信号。</td>
+</tr>
+<tr>
+<td>MibSPI5</td>
+<td>主机，CS0，标准 Mode 0，10 MHz，8 位</td>
+<td>访问数传 NOR Flash。使用 JEDEC ID 识别器件及擦除粒度。</td>
+</tr>
+<tr>
+<td>EMIF CS2</td>
+<td>异步 16 位 SRAM，基址 <code>0x60000000</code>，容量 1 MiB</td>
+<td>存放采集、FFT、扫频和数传缓存。连续地址以 2 字节为步长。</td>
+</tr>
+<tr>
+<td>LIN UART / RS-422</td>
+<td>115200 baud，8N1</td>
+<td>串口维护与日志。板上 RS-422 为物理接口，LIN 外设工作在 UART 模式。</td>
+</tr>
+<tr>
+<td>ADC1 / 看门狗</td>
+<td>AD1IN0～4，3.3 V 参考；GIOA0 接 WDIA</td>
+<td>测量温度及电压。GPIO 翻转为板级看门狗提供喂狗信号。</td>
+</tr>
+</tbody></table></div>
+<p>标准 Mode 0 的时钟空闲为低，数据在上升沿采样。在本项目的 TI SPI 格式寄存器中，对应 <code>POLARITY=0、PHASE=1</code>。</p>
+<h2 id="chapter-4">4 软件平台</h2>
+<h3 id="section-4-1">4.1 运行环境与依赖</h3>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>
+<thead>
+<tr>
+<th>平台组件</th>
+<th>用途</th>
+<th>主要定位</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>HALCoGen 与 TI ARM C 编译工具链</td>
+<td>生成时钟、中断和外设底层，链接 APP 并生成固件</td>
+<td><code>source/system.c</code>、<code>source/sys_link.cmd</code>、<code>scripts/build-tms570.ps1</code></td>
+</tr>
+<tr>
+<td>TK8710 移植层、驱动及 TRM</td>
+<td>适配 SPI/中断/时基，完成无线参数配置、时隙和收发调度</td>
+<td><code>rk3506_8710/port/tk8710_tms570.c</code> 及驱动、TRM 子目录</td>
+</tr>
+<tr>
+<td>F021 Flash API 与写入仲裁</td>
+<td>操作 Bank7，按所属区域控制参数写入</td>
+<td><code>source/flash_txn.c</code>、<code>source/fpga_param_store.c</code></td>
+</tr>
+<tr>
+<td>RTI、MibSPI 多缓冲、VIM</td>
+<td>提供时间基准、SPI1 预装收发以及中断分派</td>
+<td><code>source/rti.c</code>、<code>source/fpga_protocol.c</code>、<code>source/sys_vim.c</code></td>
+</tr>
+<tr>
+<td>主机测试与联调 GUI</td>
+<td>在主机模拟边界和故障，连接外部主机适配器进行双从 SPI 联调</td>
+<td><code>scripts/run-host-tests.ps1</code>、<code>tools/combined_spi_gui_tester</code></td>
+</tr>
+</tbody></table></div>
+<h3 id="section-4-2">4.2 平台执行约束</h3>
+<p>主循环依次处理无线事件和无线应用、运行遥测采样、外部看门狗、FPGA 协议、数传、AT 命令与帧日志。SPI1 完成中断、串口接收中断及 TK8710 事件入口负责保存数据或事件标志。需要访问无线参数、重装遥测或修改 Flash 指针的工作由前台串行执行。正式 SPI2 在前台轮询发送，SPI2 从机的联调分支使用 DMA。Flash 擦写、SPI2 发送和 UART 输出均可能占用前台时间，板级验收须检查这些操作叠加时的服务间隔。</p>
+<h2 id="chapter-5">5 总体设计</h2>
+<h3 id="section-5-1">5.1 软件分层和模块边界</h3>
+<figure id="figure-software"><button class="diagram" type="button" aria-label="放大图示"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 366" role="img" aria-labelledby="software-title"><title id="software-title">软件分层与模块依赖</title><defs><marker id="software-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56738c"/></marker></defs><rect width="1140" height="366" fill="#fff"/><g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"><rect x="70" y="30" width="1000" height="68" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="78" data-right="1062" x="570" y="56.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">接口层</text>
+<text data-left="78" data-right="1062" x="570" y="83.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">FPGA 协议与遥测　|　串口维护</text>
+<rect x="70" y="147" width="1000" height="72" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="78" data-right="1062" x="570" y="175.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">业务层</text>
+<text data-left="78" data-right="1062" x="570" y="202.5" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">无线应用　|　数传　|　状态监测</text>
+<rect x="70" y="270" width="1000" height="66" rx="9" fill="#f3f6fa" stroke="#b4c4d4" stroke-width="1.4"/>
+<text data-left="78" data-right="1062" x="570" y="295.5" text-anchor="middle" font-size="22" fill="#29465e" font-weight="700">平台层</text>
+<text data-left="78" data-right="1062" x="570" y="322.5" text-anchor="middle" font-size="18" fill="#29465e" font-weight="400">外设驱动　|　参数与 Flash 存储　|　时基与运行监护</text>
+<polyline points="568,98 568,147" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#software-arrow)" marker-start="url(#software-arrow)"/>
+<polyline points="568,219 568,270" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#software-arrow)" marker-start="url(#software-arrow)"/>
+<text data-left="586" data-right="781" x="683.5" y="130" text-anchor="middle" font-size="17" fill="#29465e" font-weight="400">指令 / 快照</text>
+<text data-left="586" data-right="781" x="683.5" y="250" text-anchor="middle" font-size="17" fill="#29465e" font-weight="400">驱动访问 / 状态</text></g></svg></button><figcaption>图2 软件分层与模块依赖<span>点击放大</span></figcaption></figure>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>
+<thead>
+<tr>
+<th>分层</th>
+<th>模块</th>
+<th>管理对象</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>接口层</td>
+<td>FPGA 协议、串口维护</td>
+<td>遥控分派、遥测帧、AT 命令输入与诊断输出。</td>
+</tr>
+<tr>
+<td>业务层</td>
+<td>无线应用、数传、状态监测</td>
+<td>候选与活动无线参数、工作模式、数传记录与发送窗口、故障和资源统计。</td>
+</tr>
+<tr>
+<td>平台层</td>
+<td>外设驱动、参数存储、片外存储、时基与监护</td>
+<td>SPI/ADC/EMIF/GIO 访问，Bank7 记录与 NOR Flash 几何边界。</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-5-2">5.2 数据与存储归属</h3>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>
+<thead>
+<tr>
+<th>存储区</th>
+<th>布局</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>片内 Flash APP</td>
+<td><code>0x00180000</code>～<code>0x002FFFFF</code></td>
+<td>APP 入口、向量及可执行镜像。</td>
+</tr>
+<tr>
+<td>Bank7 Sector0/1</td>
+<td><code>0xF0200000</code>、<code>0xF0204000</code></td>
+<td>兼容 Bootloader 的镜像元数据、启动标记及旧参数迁移暂存。</td>
+</tr>
+<tr>
+<td>Bank7 Sector2/3</td>
+<td><code>0xF0208000</code>、<code>0xF020C000</code>，各 16 KiB</td>
+<td>V4 参数双副本。详见 §6.4。</td>
+</tr>
+<tr>
+<td>片内 RAM</td>
+<td><code>0x08000000</code> 起</td>
+<td>5,376 字节 CPU 模式栈。基线链接报告的普通 RAM 区使用 222,788 字节，余 33,980 字节。发送帧、控制状态和 DMA 缓冲在片内。</td>
+</tr>
+<tr>
+<td>片外 SRAM</td>
+<td><code>0x60000000</code> 起，NOINIT</td>
+<td>采集与 FFT 等 672 KiB，数传输入 <code>0x600A8000</code> 和快照 <code>0x600C8000</code> 各 128 KiB，扫频 36 KiB，余 60 KiB。</td>
+</tr>
+<tr>
+<td>片外 NOR Flash</td>
+<td><code>0x00000000</code> 起为元数据及预留，<code>0x00040000</code> 起为数据环</td>
+<td>Flash 偏移与 CPU 映射地址独立。环预留一个 8 KiB 块以区分满和空。</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-5-3">5.3 关键设计取舍</h3>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>决策</th>
+<th>依据与影响</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>SPI1 预装遥测</td>
+<td>FPGA 从首个时钟起就可读取完整帧。该事务接收的新命令在前台处理完成后进入后续快照，处理结果具有事务边界。</td>
+</tr>
+<tr>
+<td>SPI2 按会话持续发送</td>
+<td>发送开关由显式命令控制，空队列时停止时钟，后续入队数据自动发送。发送结束以本地完整帧为单位。</td>
+</tr>
+<tr>
+<td>SRAM 批量落盘，Flash 分段提交</td>
+<td>128 KiB 缓冲容纳多个业务记录，满批触发写入。将持久化提交边界保持在 8 KiB，以兼容旧队列和限制部分失败的范围。</td>
+</tr>
+<tr>
+<td>参数双副本追加记录</td>
+<td>工作参数、直流配置与复位次数形成统一快照。写入新记录前可验证旧副本是否仍可读，记录未变更时跳过写入。</td>
+</tr>
+</tbody></table></div>
+<h2 id="chapter-6">6 模块设计与实现要求</h2>
+<h3 id="section-6-1">6.1 FPGA 协议与遥测</h3>
+<p>遥控包为 10 字节。B0～B1 为 <code>76 25</code>，B2 为命令，B3～B8 为参数，B9 为 B2～B8 累加和的低 8 位。遥测轮询只使用帧头，后 8 字节全为零。收到完整事务后，中断提取前 10 字节，轮询单独识别，业务遥控由前台解析。接收队列容量为 32 条，队满计数可通过 <code>AT+FPGATM</code> 读取。</p>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>命令</th>
+<th>行为</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>01</code>～<code>06</code></td>
+<td>工作模式、速率、时隙配置号、发射功率、频率及射频通道。时隙遥控保存并回报配置号，时隙参数由无线应用独立构建。遥测速率和频率取无线应用的活动参数。当前候选值可用 <code>AT+FPGATM</code> 查看。</td>
+</tr>
+<tr>
+<td><code>07</code>、<code>08</code>、<code>0C</code></td>
+<td>记录复位、升级和回滚命令，交由 FPGA 负责整机动作。</td>
+</tr>
+<tr>
+<td><code>09</code></td>
+<td>开关 SPI2 数传。0 为关闭，1 为开启。</td>
+</tr>
+<tr>
+<td><code>0A</code>、<code>0B</code></td>
+<td>寄存器写入和读取。读结果写入遥测的设备、地址、值字段。</td>
+</tr>
+<tr>
+<td><code>0D</code></td>
+<td>同步从 UTC 2009 年 1 月 1 日 00:00:00 开始的秒数，供时间与数传记录使用。</td>
+</tr>
+<tr>
+<td><code>0E</code></td>
+<td>按天线 1～8 设置有符号 16 位 I/Q 直流值，并保存有效位和配置。</td>
+</tr>
+</tbody></table></div>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>遥测字节（从 B0 计）</th>
+<th>字段</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>B0～B19</td>
+<td>帧头 <code>EB 90</code>，8 路噪声和扫频频点编号。</td>
+</tr>
+<tr>
+<td>B20～B43</td>
+<td>工作模式、速率、时隙、功率码、频率、RF 掩码、APP 版本、运行秒数及无线收发计数。</td>
+</tr>
+<tr>
+<td>B44～B53</td>
+<td>ADC1～5，各 2 字节，依次为 ARM 温度、PA 温度、射频 3.3 V、射频 1.2 V、PA 电压。</td>
+</tr>
+<tr>
+<td>B54～B71</td>
+<td>最近接收 RSSI、SNR、频偏和帧序号，B59～B61 保留为 0，随后为 TK8710 中断计数及寄存器读结果。</td>
+</tr>
+<tr>
+<td>B72～B111</td>
+<td>ACM 通道 4～8 的 I/Q 系数，每路两个 32 位字段。</td>
+</tr>
+<tr>
+<td>B112～B120</td>
+<td>复位次数、复位来源、RAM/Flash/CPU 占用率、32 位异常位图。复位次数在此处饱和到 255。</td>
+</tr>
+<tr>
+<td>B121</td>
+<td>B2～B120 累加和的低 8 位。多字节字段使用大端。</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-6-2">6.2 无线应用</h3>
+<p>无线应用（<code>tk8710_sat_payload_app.c</code>）生成 TK8710 与 TRM 配置，维护候选和活动参数，接收无线事件和结果。速率码 0/1/2 对应 TK8710 rateMode 6/7/8。遥控发射功率码 15/14/13 分别对应 TK8710 <code>txGain=46/44/42</code>，其他码值只保存并回报功率码。实际射频输出以板级测量为准。无有效持久工作参数时采用默认模式 3、中心频率 506.5 MHz、<code>txGain=46</code>。已保存的工作参数和直流值按启动流程恢复。</p>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>模式</th>
+<th>工作内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>扫频，输出频点编号、各天线噪声及测量结果。</td>
+</tr>
+<tr>
+<td>1、2、3</td>
+<td>通信模式 A、B、C，按相应无线模式处理收发和调度。</td>
+</tr>
+<tr>
+<td>4</td>
+<td>单 TONE 发射。射频中心频率和 RF 增益由工作配置给出，单 TONE 数字发生器另用 <code>toneFreq</code>、<code>toneGain</code>。</td>
+</tr>
+<tr>
+<td>5</td>
+<td>专用天线校准。首次进入时发起请求，随后在任务空闲且累计 10 个 S0 周期时再次发起。</td>
+</tr>
+<tr>
+<td>6</td>
+<td>采集，按任务获取和整理采样数据。</td>
+</tr>
+<tr>
+<td>7</td>
+<td>灵敏度接收，使用一组速率及接收时隙配置。</td>
+</tr>
+</tbody></table></div>
+<p>模式 C 保留每 10 分钟的 ACM 请求，实际受理取决于校准任务是否空闲。串口可用 <code>AT+ACM</code> 请求校准。</p>
+<h3 id="section-6-3">6.3 数传记录、缓存和发送</h3>
+<p>数传模块（<code>data_transfer.c</code>）将运行状态、首个用户信息、采集原始数据、扫频噪声及 AT 注入数据封装为记录。8 字节记录头依次为 4 字节时间、1 字节格式、1 字节类型和 2 字节载荷长度，多字节字段用大端。读取顺序为 Flash 的既有数据在前，SRAM 尚未提交的记录在后。发送窗口通过第二块 SRAM 保留其所需的缓存视图。发送窗口占用原缓存时，追加数据受满批边界约束，防止落盘搬移破坏窗口。</p>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>发送帧字节</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>B0～B3</td>
+<td>帧头 <code>1A CF FC 1D</code>。</td>
+</tr>
+<tr>
+<td>B4～B5</td>
+<td>本帧有效字节数，最大 502。</td>
+</tr>
+<tr>
+<td>B6～B7</td>
+<td>16 位包号，新会话从 0 开始，完整发送后递增并自然回绕。</td>
+</tr>
+<tr>
+<td>B8～B509</td>
+<td>数传记录字节流，余下位置填 <code>5A</code>。</td>
+</tr>
+<tr>
+<td>B510～B511</td>
+<td>B0～B509 按大端 16 位字累加后的低 16 位。</td>
+</tr>
+</tbody></table></div>
+<p>SPI2 传输失败时保留待发帧和包号，恢复外设后重试。完成日志 <code>DT TX seq=N</code> 只表示 TMS570 已完成该帧发送。FPGA 端通过帧头、长度、包号和校验核对接收情况。</p>
+<h3 id="section-6-4">6.4 工作参数和直流配置保存</h3>
+<figure id="figure-params"><button class="diagram" type="button" aria-label="放大图示"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 284" role="img" aria-labelledby="params-title"><title id="params-title">片内参数双副本与提交顺序</title><defs><marker id="params-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56738c"/></marker></defs><rect width="1140" height="284" fill="#fff"/><g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"><rect x="30" y="40" width="233" height="88" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="38" data-right="255" x="146.5" y="76.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">合并更新</text>
+<text data-left="38" data-right="255" x="146.5" y="103.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">读取最新有效快照</text>
+<rect x="306" y="40" width="233" height="88" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="314" data-right="531" x="422.5" y="76.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">比较内容</text>
+<text data-left="314" data-right="531" x="422.5" y="103.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">一致时结束事务</text>
+<rect x="582" y="40" width="233" height="88" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="590" data-right="807" x="698.5" y="76.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">Sector2</text>
+<text data-left="590" data-right="807" x="698.5" y="103.5" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">写入并提交新记录</text>
+<rect x="858" y="40" width="252" height="88" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="866" data-right="1102" x="984" y="76.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">Sector3</text>
+<text data-left="866" data-right="1102" x="984" y="103.5" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">建立同序号副本</text>
+<polyline points="263,84 306,84" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#params-arrow)"/>
+<polyline points="539,84 582,84" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#params-arrow)"/>
+<polyline points="815,84 858,84" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#params-arrow)"/>
+<polyline points="422,128 422,172 255,172 255,194" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#params-arrow)" stroke-dasharray="6 5"/>
+<text data-left="529" data-right="592" x="560.5" y="68" text-anchor="middle" font-size="14" fill="#29465e" font-weight="400">内容变化</text>
+<rect x="117" y="194" width="276" height="60" rx="9" fill="#f3f6fa" stroke="#b4c4d4" stroke-width="1.4"/>
+<text data-left="125" data-right="385" x="255" y="230" text-anchor="middle" font-size="22" fill="#29465e" font-weight="700">已有双副本且内容一致</text>
+<rect x="582" y="194" width="528" height="60" rx="9" fill="#fcf2e5" stroke="#d0a476" stroke-width="1.4"/>
+<text data-left="590" data-right="1102" x="846" y="230" text-anchor="middle" font-size="22" fill="#74501f" font-weight="700">单侧降级时先修复有效快照，再接收新值</text></g></svg></button><figcaption>图3 片内参数双副本与提交顺序<span>点击放大</span></figcaption></figure>
+<p>参数存储（<code>fpga_param_store.c</code>、<code>param_record.c</code>）使用 256 字节 V4 记录，包含统一参数快照、64 位序号、CRC 和单独写入的提交标记。前台使用 Flash 事务读取有效快照，合并待更新字段并比较。已有完整双副本且内容相同则结束事务，工作参数和直流配置无需重新编程。启动后的复位次数递增属于独立更新。</p>
+<p>新记录先编程数据区并回读，再写提交标记和复检。按有效记录的序号选择最新值，保留可读副本再补写另一侧。单侧异常可形成降级读取，冲突、未知格式或无法确认的读写状态会限制后续写入。兼容旧记录时，先将合并快照写到 Sector1 的迁移暂存区，确认两侧建立 V4 后才清理暂存。Sector1 有待处理的启动标记时，迁移需要等该标记清除。</p>
+<h3 id="section-6-5">6.5 监测、ADC 和日志</h3>
+<p>五路 ADC 均使用 12 位采样和 3.3 V 参考。ADC1、ADC2 按热敏电阻换算，以有符号 16 位摄氏度上报。ADC3～5 通过外部 1/2 分压接入，采样换算为引脚毫伏后乘 2，以无符号 16 位毫伏上报。故障定位时同时检查原始采集、输入顺序和实际参考电压。</p>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>资源字段</th>
+<th>统计口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>片内 RAM</td>
+<td>已分配的链接段和预留栈占 256 KiB 片内 RAM 的比例。采集与数传的片外 SRAM 单独预算。</td>
+</tr>
+<tr>
+<td>片外 Flash</td>
+<td>环形队列内尚未释放的数传数据占有效容量的比例。SRAM 中未提交的数据单独计数。</td>
+</tr>
+<tr>
+<td>CPU</td>
+<td>RTI 最近一个完整 1 秒窗口内，已计量的业务和中断忙碌时间比例。前台同步外设等待计入。</td>
+</tr>
+</tbody></table></div>
+<p>线上的占用率按整数百分比向下取整，上限 99。统计尚无有效值时填 0，串口可查 <code>flashValid</code>、<code>cpuValid</code> 及实际 <code>flashBytes</code>。串口保持数传包号日志，遥测与数传的全帧日志由独立开关控制。</p>
+<h2 id="chapter-7">7 业务协同流程</h2>
+<h3 id="section-7-1">7.1 启动与配置恢复</h3>
+<figure id="figure-startup"><button class="diagram" type="button" aria-label="放大图示"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 280" role="img" aria-labelledby="startup-title"><title id="startup-title">APP 启动与异常分支</title><defs><marker id="startup-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56738c"/></marker></defs><rect width="1140" height="280" fill="#fff"/><g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"><rect x="34" y="44" width="224" height="78" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="42" data-right="250" x="146" y="75.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">平台初始化</text>
+<text data-left="42" data-right="250" x="146" y="102.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">时钟、外设与监护</text>
+<rect x="312" y="44" width="224" height="78" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="320" data-right="528" x="424" y="75.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">SRAM 自检</text>
+<text data-left="320" data-right="528" x="424" y="102.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">数据线、地址与图案</text>
+<rect x="590" y="44" width="224" height="78" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="598" data-right="806" x="702" y="75.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">TK8710 探测</text>
+<text data-left="598" data-right="806" x="702" y="102.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">复位并读取版本</text>
+<rect x="868" y="44" width="238" height="78" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="876" data-right="1098" x="987" y="75.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">进入主循环</text>
+<text data-left="876" data-right="1098" x="987" y="102.5" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">恢复状态并预装遥测</text>
+<polyline points="258,83 312,83" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)"/>
+<polyline points="536,83 590,83" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)"/>
+<polyline points="814,83 868,83" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)"/>
+<rect x="300" y="176" width="248" height="72" rx="9" fill="#fcf2e5" stroke="#d0a476" stroke-width="1.4"/>
+<text data-left="308" data-right="540" x="424" y="204.5" text-anchor="middle" font-size="22" fill="#74501f" font-weight="700">SRAM 不可用</text>
+<text data-left="308" data-right="540" x="424" y="231.5" text-anchor="middle" font-size="18" fill="#74501f" font-weight="400">限制相关业务</text>
+<rect x="578" y="176" width="248" height="72" rx="9" fill="#fcf2e5" stroke="#d0a476" stroke-width="1.4"/>
+<text data-left="586" data-right="818" x="702" y="204.5" text-anchor="middle" font-size="22" fill="#74501f" font-weight="700">TK8710 探测失败</text>
+<text data-left="586" data-right="818" x="702" y="231.5" text-anchor="middle" font-size="18" fill="#74501f" font-weight="400">记录故障并停在启动</text>
+<polyline points="424,122 424,176" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)" stroke-dasharray="6 5"/>
+<polyline points="702,122 702,176" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)" stroke-dasharray="6 5"/>
+<polyline points="548,212 561,212 561,107 590,107" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)" stroke-dasharray="6 5"/></g></svg></button><figcaption>图4 APP 启动与异常分支<span>点击放大</span></figcaption></figure>
+<p>FPGA 完成启动与镜像选择后，APP 初始化时钟、外设、诊断和监护。启动 SRAM 自检覆盖数据线、地址别名和全片图案。正式构建随后复位 TK8710 并读取版本寄存器。版本读取失败、全 0 或全 1 时停留在启动故障路径，AT 主循环尚未建立。SRAM 自检失败时继续检查无线通信，限制采集、扫频与数传。无线应用、数传及 FPGA 协议初始化后，恢复持久化配置与 Flash 队列状态，装入首帧遥测并建立 <code>SAT&gt;</code> 控制台。</p>
+<h3 id="section-7-2">7.2 遥控与遥测交换</h3>
+<figure id="figure-spi1"><button class="diagram" type="button" aria-label="放大图示"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 360" role="img" aria-labelledby="spi1-title"><title id="spi1-title">SPI1 遥控与预装遥测交互</title><defs><marker id="spi1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56738c"/></marker></defs><rect width="1140" height="360" fill="#fff"/><g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"><rect x="120" y="22" width="226" height="61" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="128" data-right="338" x="233" y="58.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">FPGA（SPI1 主机）</text>
+<rect x="767" y="22" width="280" height="61" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="775" data-right="1039" x="907" y="58.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">TMS570（SPI1 从机）</text>
+<polyline points="233,83 233,333" fill="none" stroke="#56738c" stroke-width="2" stroke-dasharray="6 5"/>
+<polyline points="907,83 907,333" fill="none" stroke="#56738c" stroke-width="2" stroke-dasharray="6 5"/>
+<text data-left="245" data-right="895" x="570" y="122" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">事务 N · CS 低，MOSI 发 10 字节请求 + 112 字节补零</text>
+<polyline points="233,135 907,135" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#spi1-arrow)"/>
+<text data-left="245" data-right="895" x="570" y="165" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">同一时钟区间 · MISO 返回已预装的 122 字节</text>
+<polyline points="907,178 233,178" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#spi1-arrow)"/>
+<rect x="685" y="204" width="425" height="57" rx="9" fill="#f3f6fa" stroke="#b4c4d4" stroke-width="1.4"/>
+<text data-left="693" data-right="1102" x="897.5" y="238.5" text-anchor="middle" font-size="22" fill="#29465e" font-weight="700">CS 释放后处理请求，重装快照</text>
+<text data-left="245" data-right="895" x="570" y="293" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">事务 N+1 · 读取下一份预装快照</text>
+<polyline points="233,306 907,306" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#spi1-arrow)"/></g></svg></button><figcaption>图5 SPI1 遥控与预装遥测交互<span>点击放大</span></figcaption></figure>
+<p>有遥控时 FPGA 立即发送并从本次交互刷新 1 秒定时。空闲时每秒发送一次轮询。FPGA 将 10 字节请求和 112 字节补零置于 MOSI，保持 CS 有效并连续提供 976 个时钟，同时从 MISO 读取遥测。帧内无需停顿。帧结束时释放 CS，前台处理请求并重装下一事务的应答。最小安全帧间隔取决于前台处理和外设等待，须使用正式板测量。</p>
+<h3 id="section-7-3">7.3 无线配置生效</h3>
+<ol>
+<li>遥控或 AT 将参数送入无线应用。应用检查范围及当前模式的组合约束。</li>
+<li>应用依据参数和模式选取立即应用、重新建立模式或等待下一次启动的路径。模式切换建立失败时尝试恢复先前活动模式及参数。</li>
+<li>遥测从活动配置采样。跨事务检查参数生效时，应同时确认模式结果及 <code>AT+TM</code> 的实际值。</li>
+</ol>
+<h3 id="section-7-4">7.4 数传入队、落盘与发送</h3>
+<figure id="figure-data"><button class="diagram" type="button" aria-label="放大图示"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 315" role="img" aria-labelledby="data-title"><title id="data-title">数传缓存、Flash 提交和 SPI2 发送</title><defs><marker id="data-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56738c"/></marker></defs><rect width="1140" height="315" fill="#fff"/><g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"><rect x="28" y="42" width="223" height="76" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="36" data-right="243" x="139.5" y="72.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">业务记录</text>
+<text data-left="36" data-right="243" x="139.5" y="99.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">无线结果或 AT 注入</text>
+<rect x="309" y="42" width="213" height="76" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="317" data-right="514" x="415.5" y="72.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">输入缓存</text>
+<text data-left="317" data-right="514" x="415.5" y="99.5" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">SRAM 128 KiB</text>
+<rect x="639" y="42" width="241" height="76" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="647" data-right="872" x="759.5" y="72.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">NOR Flash 队列</text>
+<text data-left="647" data-right="872" x="759.5" y="99.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">8 KiB 校验并提交</text>
+<rect x="639" y="191" width="241" height="76" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="647" data-right="872" x="759.5" y="221.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">发送窗口</text>
+<text data-left="647" data-right="872" x="759.5" y="248.5" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">保留快照与进度</text>
+<rect x="943" y="191" width="169" height="76" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="951" data-right="1104" x="1027.5" y="221.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">SPI2 → FPGA</text>
+<text data-left="951" data-right="1104" x="1027.5" y="248.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">每帧 512 字节</text>
+<polyline points="251,80 309,80" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#data-arrow)"/>
+<text data-left="526" data-right="634" x="580" y="64" text-anchor="middle" font-size="16" fill="#29465e" font-weight="400">满 128 KiB</text>
+<polyline points="522,80 639,80" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#data-arrow)"/>
+<text data-left="768" data-right="853" x="810.5" y="156" text-anchor="middle" font-size="16" fill="#29465e" font-weight="400">已提交</text>
+<polyline points="758,118 758,191" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#data-arrow)"/>
+<text data-left="320" data-right="625" x="472.5" y="216" text-anchor="middle" font-size="18" fill="#29465e" font-weight="400">ON 后可直接取 SRAM 数据</text>
+<polyline points="416,118 416,183 604,183 604,229 639,229" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#data-arrow)"/>
+<polyline points="880,229 943,229" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#data-arrow)"/>
+<text data-left="658" data-right="1090" x="874" y="301" text-anchor="middle" font-size="18" fill="#29465e" font-weight="400">完整帧发送后推进包号与消费进度</text></g></svg></button><figcaption>图6 数传缓存、Flash 提交和 SPI2 发送<span>点击放大</span></figcaption></figure>
+<ol>
+<li>未发送的数据先进入 SRAM，累计满 128 KiB（含记录头）时触发批次写入。Flash 内部按 256 字节分页编程并回读，每 8 KiB 完成一次数据校验和指针提交。</li>
+<li><code>head</code> 进入新的 256 KiB 管理块时按器件几何擦除。同一管理块内连续两批正常写入时，后一批使用后半块。环满需要复用擦除块时按队列策略释放受影响的最旧数据。</li>
+<li><code>CMD_09 ON</code> 后，前台择取待发数据生成 512 字节帧。不满 128 KiB 的 SRAM 记录也可直接发送。队列清空时保持开启，CS 释放且时钟停止。新记录入队后继续发送。</li>
+<li><code>CMD_09 OFF</code> 停止发送并保留待传数据。显式清队列或重新初始化会关闭会话。Flash 批次中断时只移除已确认提交的前缀，保留未提交后缀。</li>
+</ol>
+<h2 id="chapter-8">8 运行保障</h2>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>
+<thead>
+<tr>
+<th>风险或状态</th>
+<th>软件策略</th>
+<th>现场观测</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>启动 SRAM 自检失败</td>
+<td>保持自检结果，限制依赖 SRAM 的功能。</td>
+<td>启动打印阶段、故障地址与读写值。通过 <code>AT+TM</code> 的 <code>sram</code> 查看状态。</td>
+</tr>
+<tr>
+<td>TK8710 未响应或版本无效</td>
+<td>正式 APP 标记通信故障并停在相关启动阶段。</td>
+<td>比对版本读数、SPI3 时钟和 CS1，检查供电、复位和中断。</td>
+</tr>
+<tr>
+<td>数传 Flash 初始化失败</td>
+<td>可在 SRAM 暂存，满 128 KiB 后拒绝继续追加。</td>
+<td><code>AT+DTFLASHID</code>、<code>AT+DTFLASHSTAT</code> 及 <code>AT+FPGATM</code> 的 <code>flashErr</code>。</td>
+</tr>
+<tr>
+<td>断电、异常指针或数据回读失败</td>
+<td>启动校验元数据、地址区间与 8 KiB 对齐。遇到不可确认的存储状态时进入保护。</td>
+<td>检查 <code>head/tail</code>、<code>flashValid</code>、错误码与偏移。已提交数据的可恢复性取决于元数据是否完整。</td>
+</tr>
+<tr>
+<td>前台长操作</td>
+<td>数传与 Flash 等待路径安排看门狗服务。完整帧 HEX 日志按需打开。</td>
+<td>观察复位原因、包号、运行忙碌率和 SPI1 帧间服务时间。</td>
+</tr>
+<tr>
+<td>遥控坏帧、越界或存储失败</td>
+<td>拒绝无效请求并记录相应错误，遥测输出故障位图。</td>
+<td><code>rxFrames</code>、<code>rxErrors</code>、<code>unsupported</code>、<code>rxOverflow</code> 和 <code>AT+SELFTEST</code>。</td>
+</tr>
+</tbody></table></div>
+<h2 id="chapter-9">9 配置、维护与升级</h2>
+<h3 id="section-9-1">9.1 本地维护</h3>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>目的</th>
+<th>接口</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>查看版本、活动配置、候选配置及状态</td>
+<td><code>AT+VER</code>、<code>AT+TM</code>、<code>AT+FPGATM</code>、<code>AT+STATE</code></td>
+</tr>
+<tr>
+<td>查看自检、条件允许时重测 SRAM</td>
+<td><code>AT+SELFTEST</code>、<code>AT+SRAMTEST</code>。重测前停止无线模式、关闭数传，确保 SRAM 队列和发送快照为空且 DMA 空闲。</td>
+</tr>
+<tr>
+<td>确认 Flash 和队列</td>
+<td><code>AT+DTFLASHID</code>、<code>AT+DTFLASHSTAT</code>、<code>AT+DTFILL64K</code>、<code>AT+DTPRINT</code>。<code>AT+DTCLEAR</code> 丢弃全部待传记录。</td>
+</tr>
+<tr>
+<td>验证 TK8710</td>
+<td><code>AT+RREG</code>、<code>AT+WREG</code>、<code>AT+RRF</code>、<code>AT+WRF</code>、<code>AT+REGTEST</code>。独立寄存器测试固件用于板上通信诊断。</td>
+</tr>
+<tr>
+<td>控制帧打印</td>
+<td><code>AT+TMTXLOG=&lt;0或1&gt;</code>、<code>AT+DTTXLOG=&lt;0或1&gt;</code>。以 <code>?</code> 查询开关。</td>
+</tr>
+</tbody></table></div>
+<p>本地 AT 提供写寄存器、队列清理及复位能力，使用整机维护授权与物理接入控制维护口。SPI1/2 帧校验用于检测传输错误。</p>
+<h3 id="section-9-2">9.2 镜像交付和启动责任</h3>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>用途</th>
+<th>构建与交付</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>正式 APP</td>
+<td>从仓库根目录运行 <code>scripts/build-tms570.ps1 -Configuration Debug</code>，省略测试开关。需要 HEX/BIN 时，以编译生成的 OUT 为输入运行 <code>scripts/export-app-image.py</code>。APP 从 <code>0x00180000</code> 运行，归档名为 <code>tms570_app_v&lt;版本号&gt;.{out,hex,bin}</code>。</td>
+</tr>
+<tr>
+<td>无 TK8710、双从 SPI 联调</td>
+<td>APP 构建附加 <code>-FpgaSelfTest -DataTransferSpi2SlaveTest</code>。GUI 提供两路时钟。该方案覆盖协议与数传链路，SRAM 仍参加检测。</td>
+</tr>
+<tr>
+<td>专项诊断</td>
+<td><code>-RegisterRwTest</code> 与 <code>-DataTransferPatternTest</code> 分别输出到 <code>Diagnostics</code> 下的独立目录。数传图案固件每 5 秒产生 512 字节递减载荷。</td>
+</tr>
+<tr>
+<td>兼容 Bootloader 烧录</td>
+<td>使用 <code>scripts/build-bootloader.ps1</code> 与 <code>scripts/build-combined-image.ps1</code>，以匹配的 APP 输入生成 Boot、APP 和启动长度/CRC 元数据的合并 HEX。</td>
+</tr>
+<tr>
+<td>兼容回滚镜像</td>
+<td><code>-RollbackVersion &lt;版本号&gt;</code> 输出到独立 <code>Rollback</code> 目录。兼容 Bootloader 的备份区为 <code>0x00020000</code>，回滚时复制到 APP 运行地址。遥测版本取正在运行的 APP。</td>
+</tr>
+</tbody></table></div>
+<p>正式产品的启动控制、升级和回滚由 FPGA 实现。合并及兼容回滚文件用于仓库内保留的 Bootloader 路径，镜像及地址应按部署所走的路径核对。</p>
+<h2 id="chapter-10">10 后续架构优化</h2>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:23%"><col style="width:37%"><col style="width:40%"></colgroup>
+<thead>
+<tr>
+<th>优化方向</th>
+<th>拟实施方案</th>
+<th>验证依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>控制链路时延</td>
+<td>采集正式板的 SPI1 最小安全帧间隔和峰值处理时延。若现有余量不足，协商 READY 或明确延时预算，并考虑拆分长 Flash 操作。</td>
+<td>同时运行数传、无线和串口诊断，核对命令与快照连续性。</td>
+</tr>
+<tr>
+<td>参数反馈</td>
+<td>与 FPGA 协议协商请求、已接收和已生效状态的编码规则，明确失败原因及重新发送条件。</td>
+<td>注入拒绝、模式切换失败与重复写，检查状态归属。</td>
+</tr>
+<tr>
+<td>数传持久性</td>
+<td>验证各种擦除边界下的掉电窗口，评估元数据块双副本与分段回收。</td>
+<td>在编程、校验、提交及擦除各阶段断电，检查恢复后队列边界。</td>
+</tr>
+<tr>
+<td>版本与整机验收</td>
+<td>建立 APP、FPGA、板卡修订和 Flash 型号的联测矩阵，保存实测时序、镜像校验和故障结果。</td>
+<td>通过对应版本的正式固件完成第 11 章验收。</td>
+</tr>
+</tbody></table></div>
+<h2 id="chapter-11">11 验证与验收</h2>
+<div class="table-wrap"><table class="cols-3"><colgroup><col style="width:10%"><col style="width:21%"><col style="width:69%"></colgroup>
+<thead>
+<tr>
+<th>编号</th>
+<th>对应需求</th>
+<th>验证方法与通过条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>T01</td>
+<td>F05、R01、R03</td>
+<td>上电记录版本、复位原因及 SRAM 自检。断开 SRAM 与 TK8710 分别检查故障分支。连续运行并观察看门狗和串口可达性。</td>
+</tr>
+<tr>
+<td>T02</td>
+<td>F01、P01</td>
+<td>在 FPGA 或 GUI 侧采集 CS/SCLK/MOSI/MISO。每次为 976 个时钟，遥测从首字节开始，<code>EB 90</code> 和校验正确。验证有遥控时立即发送，空闲按 1 秒轮询。</td>
+</tr>
+<tr>
+<td>T03</td>
+<td>F01、S01</td>
+<td>发送坏帧头、错误校验和及越界参数，检查状态保护和计数。合法事务的处理结果在完成前台处理后的遥测中体现。</td>
+</tr>
+<tr>
+<td>T04</td>
+<td>F02、R01</td>
+<td>正式板验证通信模式、单 TONE、扫频、校准、采集与灵敏度接收。对比活动配置、模式状态与仪表结果，记录频率、功率及接收测量条件。</td>
+</tr>
+<tr>
+<td>T05</td>
+<td>F02、S01、S02</td>
+<td>验证三档遥控速率与功率码映射、寄存器读写和直流参数范围。记录 <code>07/08/0C</code> 的 APP 日志及 FPGA 对应动作。</td>
+</tr>
+<tr>
+<td>T06</td>
+<td>F03、P02、P03</td>
+<td>数传 ON 后等待现有数据发完，再追加新记录，接收端继续取得有效帧且包号连续。校验 512 字节格式、512 字节图案跨帧拼接、OFF 队列保留及再次 ON。</td>
+</tr>
+<tr>
+<td>T07</td>
+<td>F03、P03、R02、S01</td>
+<td>清空队列并保持 OFF。第一次 <code>AT+DTFILL64K</code> 后应为 <code>flashBytes=0 ram=66560</code>，第二次为 <code>flashBytes=131072 ram=2048</code>。覆盖第二批、管理块切换、回绕和各阶段掉电。确认地址合法、数据可校验、故障状态可查。</td>
+</tr>
+<tr>
+<td>T08</td>
+<td>F04、R02</td>
+<td>对已提交配置重复下发，确认无额外参数写入。修改工作参数或直流值后掉电，再启动核对当前值、复位次数与双副本。模拟单侧失效并核对降级状态。</td>
+</tr>
+<tr>
+<td>T09</td>
+<td>F05、P03、M01</td>
+<td>以已知输入核对五路 ADC 和字节序。对照链接图、数传字节计数与已知忙碌窗口验证占用率。</td>
+</tr>
+<tr>
+<td>T10</td>
+<td>F05、R03、S02、M01</td>
+<td>检查 AT 查询、自检、日志开关、复位原因和异常点定位。执行 SRAM 重测前确认互锁，冲突时须拒绝。</td>
+</tr>
+<tr>
+<td>T11</td>
+<td>F06、S02、M02</td>
+<td>比对 ELF/HEX/BIN、加载地址、版本、诊断构建开关和镜像校验。分别按正式 FPGA 与兼容 Bootloader 路径验证启动和回滚。</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-11-1">11.1 基线证据与适用范围</h3>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>证据</th>
+<th>覆盖范围</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>《片外 SRAM 适配说明》2026-12-03</td>
+<td>记录 22 个主机测试程序通过，覆盖 16 位 SRAM、128 KiB 数传落盘及协议回归。正式 APP 241,664 字节，CRC32 为 <code>E2CED553</code>，APP 与当次合并镜像校验通过。</td>
+</tr>
+<tr>
+<td>《全功能回归报告》《SPI1 预装遥测板测记录》《8 KB 数传板上验证记录》</td>
+<td>提供早期实板证据。遥测长度、缓存位置和落盘批量变更后，按上表使用正式板及配套 FPGA 复核。</td>
+</tr>
+<tr>
+<td>正式板联合验收</td>
+<td>以实际 FPGA、TK8710、片外 SRAM 和 NOR Flash 为一组，保存 SPI 波形、串口输出、射频仪表结果和断电恢复记录。</td>
+</tr>
+</tbody></table></div>
+<h3 id="section-11-2">11.2 配套资料</h3>
+<ul>
+<li>遥测字段以《窄带通信载荷CAN与SPI1接口数据格式定义说明_20261125》为准。遥控和数传沿用《TMS570L与FPGA接口和协议定义_v0.8》及后续变更，本方案给出 122 字节遥测、8 位复位计数、工作参数双副本和 128 KiB 落盘的交付口径。</li>
+<li>联调与维护参考《载荷X软件测试方案_v0.7》《FPGA遥控包示例与联调说明_v1.0》《AT指令》《编译烧录说明》。</li>
+<li>SRAM 与资源统计参考《片外SRAM适配说明_20261203》《资源占用率遥测实现与验证_20261126》。</li>
+</ul>
+<h2 id="chapter-12">附录 A 术语</h2>
+<div class="table-wrap"><table class="cols-2"><colgroup><col style="width:25%"><col style="width:75%"></colgroup>
+<thead>
+<tr>
+<th>术语</th>
+<th>本方案中的含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>ACM</td>
+<td>项目射频校准流程，生成天线通道校准结果。</td>
+</tr>
+<tr>
+<td>EMIF</td>
+<td>External Memory Interface，连接外部并行 SRAM 的存储接口。</td>
+</tr>
+<tr>
+<td>F021</td>
+<td>TI 片内 Flash 操作接口。</td>
+</tr>
+<tr>
+<td>NOINIT</td>
+<td>链接区属性。启动初始化保留该区域，应用在完成自检后管理其中的数据有效性。</td>
+</tr>
+<tr>
+<td>RTI</td>
+<td>Real-Time Interrupt，提供运行时计时基准的硬件模块。</td>
+</tr>
+<tr>
+<td>TRM</td>
+<td>TK8710 上层无线管理组件，组织工作配置、时隙与业务回调。</td>
+</tr>
+<tr>
+<td>VIM</td>
+<td>Vectored Interrupt Manager，负责中断向量分派。</td>
+</tr>
+<tr>
+<td>WDIA</td>
+<td>板上外部看门狗的喂狗信号。</td>
+</tr>
+</tbody></table></div>
+</main></div>
+    <dialog id="zoom" aria-label="图表放大查看"><button class="zoom-close" type="button">关闭</button><div id="zoom-content"></div></dialog>
+    <script>
+    const dialog = document.querySelector('dialog');
+    for (const button of document.querySelectorAll('figure .diagram')) {
+      button.addEventListener('click', () => {
+        const svg = button.querySelector('svg').cloneNode(true);
+        const names = new Map();
+        for (const element of svg.querySelectorAll('[id]')) {
+          names.set(element.id, 'zoom-' + element.id);
+          element.id = 'zoom-' + element.id;
+        }
+        for (const element of [svg, ...svg.querySelectorAll('[marker-end],[marker-start]')]) {
+          for (const attribute of ['marker-end', 'marker-start', 'aria-labelledby']) {
+            const old = element.getAttribute(attribute);
+            const name = old && old.replace(/^url\(#|\)$/g, '');
+            if (name && names.has(name)) {
+              element.setAttribute(attribute, attribute === 'aria-labelledby' ? names.get(name) : 'url(#' + names.get(name) + ')');
+            }
+          }
+        }
+        document.getElementById('zoom-content').replaceChildren(svg);
+        dialog.showModal();
+      });
+    }
+    document.querySelector('.zoom-close').addEventListener('click', () => dialog.close());
+    document.querySelector('.print').addEventListener('click', () => window.print());
+  </script></body></html>

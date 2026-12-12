@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 280" role="img" aria-labelledby="startup-title"><title id="startup-title">APP 启动与异常分支</title><defs><marker id="startup-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56738c"/></marker></defs><rect width="1140" height="280" fill="#fff"/><g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"><rect x="34" y="44" width="224" height="78" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="42" data-right="250" x="146" y="75.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">平台初始化</text>
+<text data-left="42" data-right="250" x="146" y="102.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">时钟、外设与监护</text>
+<rect x="312" y="44" width="224" height="78" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="320" data-right="528" x="424" y="75.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">SRAM 自检</text>
+<text data-left="320" data-right="528" x="424" y="102.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">数据线、地址与图案</text>
+<rect x="590" y="44" width="224" height="78" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="598" data-right="806" x="702" y="75.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">TK8710 探测</text>
+<text data-left="598" data-right="806" x="702" y="102.5" text-anchor="middle" font-size="18" fill="#153e67" font-weight="400">复位并读取版本</text>
+<rect x="868" y="44" width="238" height="78" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="876" data-right="1098" x="987" y="75.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">进入主循环</text>
+<text data-left="876" data-right="1098" x="987" y="102.5" text-anchor="middle" font-size="18" fill="#245847" font-weight="400">恢复状态并预装遥测</text>
+<polyline points="258,83 312,83" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)"/>
+<polyline points="536,83 590,83" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)"/>
+<polyline points="814,83 868,83" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)"/>
+<rect x="300" y="176" width="248" height="72" rx="9" fill="#fcf2e5" stroke="#d0a476" stroke-width="1.4"/>
+<text data-left="308" data-right="540" x="424" y="204.5" text-anchor="middle" font-size="22" fill="#74501f" font-weight="700">SRAM 不可用</text>
+<text data-left="308" data-right="540" x="424" y="231.5" text-anchor="middle" font-size="18" fill="#74501f" font-weight="400">限制相关业务</text>
+<rect x="578" y="176" width="248" height="72" rx="9" fill="#fcf2e5" stroke="#d0a476" stroke-width="1.4"/>
+<text data-left="586" data-right="818" x="702" y="204.5" text-anchor="middle" font-size="22" fill="#74501f" font-weight="700">TK8710 探测失败</text>
+<text data-left="586" data-right="818" x="702" y="231.5" text-anchor="middle" font-size="18" fill="#74501f" font-weight="400">记录故障并停在启动</text>
+<polyline points="424,122 424,176" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)" stroke-dasharray="6 5"/>
+<polyline points="702,122 702,176" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)" stroke-dasharray="6 5"/>
+<polyline points="548,212 561,212 561,107 590,107" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#startup-arrow)" stroke-dasharray="6 5"/></g></svg>

@@ -77,6 +77,9 @@ extern "C" {
 */
 #define esmGROUP2 1U
 
+/* TMS570LS3137 ESM Group 2 channel for CCM-R4F compare mismatch. */
+#define ESM_GROUP2_CCM_COMPARE_CHANNEL 2U
+
 /** @def esmGROUP3
 *   @brief Alias name for ESM group 3
 *

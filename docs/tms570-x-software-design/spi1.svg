@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 360" role="img" aria-labelledby="spi1-title"><title id="spi1-title">SPI1 遥控与预装遥测交互</title><defs><marker id="spi1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56738c"/></marker></defs><rect width="1140" height="360" fill="#fff"/><g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif"><rect x="120" y="22" width="226" height="61" rx="9" fill="#e8f1fb" stroke="#8aadd1" stroke-width="1.4"/>
+<text data-left="128" data-right="338" x="233" y="58.5" text-anchor="middle" font-size="22" fill="#153e67" font-weight="700">FPGA（SPI1 主机）</text>
+<rect x="767" y="22" width="280" height="61" rx="9" fill="#e8f4ef" stroke="#8fbaa9" stroke-width="1.4"/>
+<text data-left="775" data-right="1039" x="907" y="58.5" text-anchor="middle" font-size="22" fill="#245847" font-weight="700">TMS570（SPI1 从机）</text>
+<polyline points="233,83 233,333" fill="none" stroke="#56738c" stroke-width="2" stroke-dasharray="6 5"/>
+<polyline points="907,83 907,333" fill="none" stroke="#56738c" stroke-width="2" stroke-dasharray="6 5"/>
+<text data-left="245" data-right="895" x="570" y="122" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">事务 N · CS 低，MOSI 发 10 字节请求 + 112 字节补零</text>
+<polyline points="233,135 907,135" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#spi1-arrow)"/>
+<text data-left="245" data-right="895" x="570" y="165" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">同一时钟区间 · MISO 返回已预装的 122 字节</text>
+<polyline points="907,178 233,178" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#spi1-arrow)"/>
+<rect x="685" y="204" width="425" height="57" rx="9" fill="#f3f6fa" stroke="#b4c4d4" stroke-width="1.4"/>
+<text data-left="693" data-right="1102" x="897.5" y="238.5" text-anchor="middle" font-size="22" fill="#29465e" font-weight="700">CS 释放后处理请求，重装快照</text>
+<text data-left="245" data-right="895" x="570" y="293" text-anchor="middle" font-size="20" fill="#29465e" font-weight="400">事务 N+1 · 读取下一份预装快照</text>
+<polyline points="233,306 907,306" fill="none" stroke="#56738c" stroke-width="2" marker-end="url(#spi1-arrow)"/></g></svg>

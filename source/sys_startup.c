@@ -685,6 +685,8 @@ void _c_int00(void)
     g_tk8710ResetCause = tk8710ResetCauseAtEntry;
     g_appStartupSkippedTests = BOOT_ABORT_VECTOR_SELF_LOOP ?
         APP_STARTUP_SKIP_RAM_ECC : 0U;
+    /* The VIM and ESM are ready. Handle fatal FIQ before main starts I/O. */
+    __asm(" CPSIE f");
 /* USER CODE END */
     
     /* call the application */

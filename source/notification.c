@@ -66,6 +66,7 @@
 #include "emac.h" 
 
 /* USER CODE BEGIN (0) */
+#include "sys_core.h"
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
 #include "data_transfer.h"
 #endif
@@ -88,6 +89,15 @@ void esmGroup2Notification(uint32 channel)
 {
 /*  enter user code between the USER CODE BEGIN and USER CODE END. */
 /* USER CODE BEGIN (3) */
+    if (channel == ESM_GROUP2_CCM_COMPARE_CHANNEL)
+    {
+        /* Keep nERROR asserted and stop servicing the external watchdog.
+         * A CPU compare fault makes further application execution unsafe. */
+        _disable_interrupt_();
+        for (;;)
+        {
+        }
+    }
 /* USER CODE END */
 }
 
