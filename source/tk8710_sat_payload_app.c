@@ -665,15 +665,19 @@ static void SatPayloadSensitivityRx(TK8710IrqResult* result)
             uint8_t snr;
             if (TK8710GetRxUserSignalQuality((uint8_t)user, &rssi, &snr,
                                             &frequency) == TK8710_OK) {
+                unsigned int snrDb = snr / 4U;
                 int32_t offset = (int32_t)(frequency & 0x03FFFFFFU);
                 if ((offset & 0x02000000L) != 0) {
                     offset -= 0x04000000L;
+                }
+                if (snrDb > 28U) {
+                    snrDb = 28U;
                 }
                 valid++;
                 TRM_LOG_INFO("RX SENS user=%lu rssi=%ld snr=%u freq=%ldHz",
                              (unsigned long)user,
                              (long)(((int32_t)rssi - 2048) / 4),
-                             (unsigned int)(snr / 4U), (long)(offset / 128));
+                             snrDb, (long)(offset / 128));
             }
         }
     }
