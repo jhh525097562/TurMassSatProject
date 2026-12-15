@@ -935,6 +935,10 @@ static SatPayloadResult SatPayloadStartSensitivity(const SatPayloadWorkParams* p
             return SAT_PAYLOAD_ERR_DRIVER;
         }
     }
+    /* RX SENS: put all eight SX1255 paths in receive-only mode. */
+    if (tk8710_rf_write(0xFFU, 0x8002U >> 8, 0x8002U & 0xFFU) != TK8710_OK) {
+        return SAT_PAYLOAD_ERR_DRIVER;
+    }
     if (TK8710Start(TK8710_MODE_SLAVE, TK8710_WORK_MODE_CONTINUOUS) != TK8710_OK) {
         return SAT_PAYLOAD_ERR_DRIVER;
     }
