@@ -24,8 +24,13 @@
 #endif
 
 #define DATA_TRANSFER_METADATA_MAGIC 0x44545846UL
-#define DATA_TRANSFER_METADATA_VERSION 1U
-#define DATA_TRANSFER_METADATA_LEN 24U
+#define DATA_TRANSFER_METADATA_VERSION 2U
+#define DATA_TRANSFER_METADATA_V1_LEN 24U
+#define DATA_TRANSFER_FLASH_MAX_GAPS 24U
+#define DATA_TRANSFER_METADATA_LEN (32U + 8U * DATA_TRANSFER_FLASH_MAX_GAPS)
+#if DATA_TRANSFER_METADATA_LEN > DATA_TRANSFER_FLASH_PAGE_SIZE
+#error Data transfer metadata must fit in one Flash page
+#endif
 #define DATA_TRANSFER_RECORD_HEADER_LEN 8U
 #define DATA_TRANSFER_RUNTIME_MAGIC 0x44545254UL
 #define DATA_TRANSFER_PAYLOAD_VERSION 1U
@@ -53,6 +58,22 @@
 #define DATA_TRANSFER_DMA_ESM_ERROR_MASK (((uint32_t)1U << 5U) | ((uint32_t)1U << 13U))
 #endif
 
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+typedef struct
+{
+    uint32_t start;
+    uint32_t end;
+} DataTransferFlashGap;
+
+typedef struct
+{
+    /* Offsets are measured from the sector-aligned physical tail. */
+    uint32_t headPartial;
+    uint32_t gapCount;
+    DataTransferFlashGap gap[DATA_TRANSFER_FLASH_MAX_GAPS];
+} DataTransferFlashLayout;
+#endif
+
 typedef struct
 {
     uint32_t runtimeMagic;
@@ -61,6 +82,12 @@ typedef struct
     uint32_t metadataSequence;
     uint32_t metadataNext;
     uint32_t ramLength;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    DataTransferFlashLayout flashLayout;
+    uint32_t ramContinuation; /* Bytes to the first record boundary after head. */
+    uint32_t appendRemaining; /* Bytes of the current record still to copy. */
+    uint32_t appendCopied;
+#endif
     uint32_t utcBaseSeconds;
     uint32_t utcSyncLocalSeconds;
     uint32_t txFlashRead;
@@ -339,21 +366,39 @@ static uint32_t DataTransferAdvanceSector(uint32_t address)
 }
 #endif
 
-static void DataTransferSetEmptyState(void)
-{
-    g_dataTransfer.head = DATA_TRANSFER_FLASH_DATA_START;
-    g_dataTransfer.tail = DATA_TRANSFER_FLASH_DATA_START;
-    g_dataTransfer.metadataSequence = 0U;
-    g_dataTransfer.metadataNext = 0U;
-}
-
 static void DataTransferSetEmptyPending(void)
 {
     g_dataTransfer.head = DATA_TRANSFER_FLASH_DATA_START;
     g_dataTransfer.tail = DATA_TRANSFER_FLASH_DATA_START;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    g_dataTransfer.flashLayout.headPartial = 0U;
+    g_dataTransfer.flashLayout.gapCount = 0U;
+    g_dataTransfer.ramContinuation = 0U;
+    g_dataTransfer.appendRemaining = 0U;
+    g_dataTransfer.appendCopied = 0U;
+#endif
+}
+
+static void DataTransferSetEmptyState(void)
+{
+    g_dataTransfer.metadataSequence = 0U;
+    g_dataTransfer.metadataNext = 0U;
+    DataTransferSetEmptyPending();
 }
 
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint32_t DataTransferFlashDistance(uint32_t from, uint32_t to)
+{
+    if (to >= from) return to - from;
+    return (DATA_TRANSFER_FLASH_TOTAL_SIZE - from) + (to - DATA_TRANSFER_FLASH_DATA_START);
+}
+
+static uint32_t DataTransferFlashAddress(uint32_t tail, uint32_t offset)
+{
+    if (offset < DATA_TRANSFER_FLASH_TOTAL_SIZE - tail) return tail + offset;
+    return DATA_TRANSFER_FLASH_DATA_START + (offset - (DATA_TRANSFER_FLASH_TOTAL_SIZE - tail));
+}
+
 static uint8_t DataTransferAddressInDataRegion(uint32_t address)
 {
     return ((address >= DATA_TRANSFER_FLASH_DATA_START) &&
@@ -363,17 +408,26 @@ static uint8_t DataTransferAddressInDataRegion(uint32_t address)
                : 0U;
 }
 
-static void DataTransferBuildMetadata(uint8_t *record, uint32_t sequence,
-                                      uint32_t head, uint32_t tail)
+static void DataTransferBuildMetadata(uint8_t *record)
 {
+    const DataTransferFlashLayout *layout = &g_dataTransfer.flashLayout;
+    uint32_t i;
+
     (void)memset(record, 0xFF, DATA_TRANSFER_METADATA_LEN);
     DataTransferWriteBe32(&record[0], DATA_TRANSFER_METADATA_MAGIC);
     DataTransferWriteBe16(&record[4], DATA_TRANSFER_METADATA_VERSION);
     DataTransferWriteBe16(&record[6], DATA_TRANSFER_METADATA_LEN);
-    DataTransferWriteBe32(&record[8], sequence);
-    DataTransferWriteBe32(&record[12], head);
-    DataTransferWriteBe32(&record[16], tail);
-    DataTransferWriteBe32(&record[20], DataTransferChecksum32(record, 20U));
+    DataTransferWriteBe32(&record[8], g_dataTransfer.metadataSequence);
+    DataTransferWriteBe32(&record[12], g_dataTransfer.head);
+    DataTransferWriteBe32(&record[16], g_dataTransfer.tail);
+    DataTransferWriteBe32(&record[20], layout->headPartial);
+    DataTransferWriteBe32(&record[24], layout->gapCount);
+    for (i = 0U; i < layout->gapCount; ++i) {
+        DataTransferWriteBe32(&record[28U + i * 8U], layout->gap[i].start);
+        DataTransferWriteBe32(&record[32U + i * 8U], layout->gap[i].end);
+    }
+    DataTransferWriteBe32(&record[DATA_TRANSFER_METADATA_LEN - 4U],
+                          DataTransferChecksum32(record, DATA_TRANSFER_METADATA_LEN - 4U));
 }
 
 static uint8_t DataTransferMetadataIsBlank(const uint8_t *record)
@@ -390,30 +444,59 @@ static uint8_t DataTransferMetadataIsBlank(const uint8_t *record)
     return 1U;
 }
 
-static uint8_t DataTransferMetadataIsValid(const uint8_t *record)
+static uint8_t DataTransferDecodeMetadata(const uint8_t *record, uint8_t *legacy)
 {
-    uint32_t head;
-    uint32_t tail;
+    uint32_t format = (uint32_t)record[4] << 8U | record[5];
+    uint32_t length = (uint32_t)record[6] << 8U | record[7];
+    uint32_t head = DataTransferReadBe32(&record[12]);
+    uint32_t tail = DataTransferReadBe32(&record[16]);
+    uint32_t count = 0U;
+    uint32_t partial = 0U;
+    uint32_t i, end = 0U, span;
 
-    if ((DataTransferReadBe32(&record[0]) != DATA_TRANSFER_METADATA_MAGIC) ||
-        (((uint16_t)record[4] << 8U | record[5]) != DATA_TRANSFER_METADATA_VERSION) ||
-        (((uint16_t)record[6] << 8U | record[7]) != DATA_TRANSFER_METADATA_LEN) ||
-        (DataTransferReadBe32(&record[20]) != DataTransferChecksum32(record, 20U)))
-    {
+    if (DataTransferReadBe32(record) != DATA_TRANSFER_METADATA_MAGIC ||
+        DataTransferAddressInDataRegion(head) == 0U ||
+        DataTransferAddressInDataRegion(tail) == 0U) return 0U;
+    if (!((format == 1U && length == DATA_TRANSFER_METADATA_V1_LEN) ||
+          (format == DATA_TRANSFER_METADATA_VERSION && length == DATA_TRANSFER_METADATA_LEN)))
         return 0U;
+    if (DataTransferReadBe32(&record[length - 4U]) != DataTransferChecksum32(record, length - 4U))
+        return 0U;
+    if (format == DATA_TRANSFER_METADATA_VERSION) {
+        span = DataTransferFlashDistance(tail, head);
+        partial = DataTransferReadBe32(&record[20]);
+        count = DataTransferReadBe32(&record[24]);
+        if (count > DATA_TRANSFER_FLASH_MAX_GAPS || partial > span ||
+            partial >= DATA_TRANSFER_RECORD_HEADER_LEN + 0xFFFFUL) return 0U;
+        for (i = 0U; i < count; ++i) {
+            uint32_t start = DataTransferReadBe32(&record[28U + i * 8U]);
+            if (start < end) return 0U;
+            end = DataTransferReadBe32(&record[32U + i * 8U]);
+            if (end <= start || end > span - partial ||
+                (start != 0U && (end % DATA_TRANSFER_FLASH_SECTOR_SIZE) != 0U))
+                return 0U;
+        }
     }
-    head = DataTransferReadBe32(&record[12]);
-    tail = DataTransferReadBe32(&record[16]);
-    return ((DataTransferAddressInDataRegion(head) != 0U) &&
-            (DataTransferAddressInDataRegion(tail) != 0U))
-               ? 1U
-               : 0U;
+    g_dataTransfer.head = head;
+    g_dataTransfer.tail = tail;
+    g_dataTransfer.metadataSequence = DataTransferReadBe32(&record[8]);
+    g_dataTransfer.flashLayout.headPartial = partial;
+    g_dataTransfer.flashLayout.gapCount = count;
+    for (i = 0U; i < count; ++i) {
+        g_dataTransfer.flashLayout.gap[i].start = DataTransferReadBe32(&record[28U + i * 8U]);
+        g_dataTransfer.flashLayout.gap[i].end = DataTransferReadBe32(&record[32U + i * 8U]);
+    }
+    *legacy = (format == 1U) ? 1U : 0U;
+    return 1U;
 }
+
+static void DataTransferRecoverRecords(uint8_t legacy);
 
 static void DataTransferLoadMetadata(void)
 {
     uint8_t record[DATA_TRANSFER_METADATA_LEN];
     uint32_t offset;
+    uint8_t legacy = 0U;
 
     DataTransferSetEmptyState();
     for (offset = DATA_TRANSFER_FLASH_METADATA_START;
@@ -425,20 +508,17 @@ static void DataTransferLoadMetadata(void)
             g_dataTransfer.storageBlocked = 1U;
             g_dataTransfer.flashLastError = 8U;
             g_dataTransfer.flashLastOffset = offset;
-            return;
+            break;
         }
         if (DataTransferMetadataIsBlank(record) != 0U)
         {
             g_dataTransfer.metadataNext = offset;
-            return;
+            break;
         }
         /* Never program a partially written metadata page again. */
         g_dataTransfer.metadataNext = offset + DATA_TRANSFER_FLASH_PAGE_SIZE;
-        if (DataTransferMetadataIsValid(record) != 0U)
+        if (DataTransferDecodeMetadata(record, &legacy) != 0U)
         {
-            g_dataTransfer.metadataSequence = DataTransferReadBe32(&record[8]);
-            g_dataTransfer.head = DataTransferReadBe32(&record[12]);
-            g_dataTransfer.tail = DataTransferReadBe32(&record[16]);
             /* A later committed record supersedes an earlier torn one. */
             g_dataTransfer.storageBlocked = 0U;
             g_dataTransfer.flashLastError = 0U;
@@ -451,6 +531,7 @@ static void DataTransferLoadMetadata(void)
             g_dataTransfer.flashLastOffset = offset;
         }
     }
+    DataTransferRecoverRecords(legacy);
 }
 #endif
 
@@ -496,8 +577,7 @@ static int DataTransferSaveMetadata(void)
         g_dataTransfer.metadataNext = DATA_TRANSFER_FLASH_METADATA_START;
     }
     g_dataTransfer.metadataSequence++;
-    DataTransferBuildMetadata(record, g_dataTransfer.metadataSequence,
-                              g_dataTransfer.head, g_dataTransfer.tail);
+    DataTransferBuildMetadata(record);
     address = g_dataTransfer.metadataNext;
     g_dataTransfer.metadataNext += DATA_TRANSFER_FLASH_PAGE_SIZE;
     if ((SpiFlash_PageProgram(address, record, sizeof(record)) != 0) ||
@@ -531,7 +611,172 @@ static uint8_t DataTransferIsInitialized(void)
 }
 
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
-static int DataTransferFlushSector(uint32_t ramOffset)
+/* Locate a run of useful data, skipping discarded fragments and the ring
+ * wrap. Offsets are physical until they reach this helper. */
+static uint32_t DataTransferFlashRun(uint32_t *offset, uint32_t limit)
+{
+    const DataTransferFlashLayout *layout = &g_dataTransfer.flashLayout;
+    uint32_t i, address;
+    for (i = 0U; (i < layout->gapCount) && (*offset < limit); ++i) {
+        const DataTransferFlashGap *gap = &layout->gap[i];
+        if (*offset < gap->start) {
+            if (limit > gap->start) limit = gap->start;
+            break;
+        }
+        if (*offset < gap->end) *offset = gap->end;
+    }
+    if (*offset >= limit) {
+        *offset = limit;
+        return 0U;
+    }
+    address = DataTransferFlashAddress(g_dataTransfer.tail, *offset);
+    return (limit - *offset < DATA_TRANSFER_FLASH_TOTAL_SIZE - address)
+        ? limit - *offset : DATA_TRANSFER_FLASH_TOTAL_SIZE - address;
+}
+
+/* Walk record headers only. Cache a page so short records need no separate
+ * SPI transaction per header. Used for legacy migration and before eviction. */
+static int DataTransferFindBoundary(uint32_t target, uint32_t limit, uint32_t *pos)
+{
+    uint8_t page[DATA_TRANSFER_FLASH_PAGE_SIZE];
+    uint8_t header[DATA_TRANSFER_RECORD_HEADER_LEN];
+    uint32_t cached = DATA_TRANSFER_FLASH_TOTAL_SIZE;
+    uint32_t offset = 0U;
+    while (offset < target) {
+        uint32_t run = DataTransferFlashRun(&offset, limit);
+        uint32_t half = offset;
+        uint32_t i;
+        uint32_t length;
+        if (offset >= target || run == 0U) break;
+        if (limit - offset < sizeof(header)) break;
+        for (i = 0U; i < sizeof(header); ++i) {
+            uint32_t address;
+            uint32_t base;
+            if (DataTransferFlashRun(&half, limit) == 0U || half != offset + i) return -2;
+            address = DataTransferFlashAddress(g_dataTransfer.tail, half++);
+            base = address - (address % DATA_TRANSFER_FLASH_PAGE_SIZE);
+            if (base != cached) {
+                if (SpiFlash_Read(base, page, sizeof(page)) != 0) return -1;
+                cached = base;
+                DataTransferRamService(0U);
+            }
+            header[i] = page[address - base];
+        }
+        if (header[4] != DATA_TRANSFER_RECORD_FORMAT_STRING &&
+            header[4] != DATA_TRANSFER_RECORD_FORMAT_BINARY) return -2;
+        length = sizeof(header) + ((uint32_t)header[6] << 8U) + header[7];
+        if (length > limit - offset) break;
+        offset += length;
+    }
+    *pos = offset;
+    return 0;
+}
+
+/* Translate the surviving ranges to a new aligned tail. The first range
+ * may begin with a continuation of the evicted record. */
+static void DataTransferMoveTail(uint32_t shift, uint32_t firstRecord)
+{
+    DataTransferFlashLayout *layout = &g_dataTransfer.flashLayout;
+    uint32_t first = 0U, i, count, leading;
+    if (firstRecord > shift && layout->gapCount == DATA_TRANSFER_FLASH_MAX_GAPS &&
+        firstRecord < layout->gap[0].end) {
+        /* If no older gap was retired, retire through the first gap. */
+        shift = layout->gap[0].end;
+        firstRecord = shift;
+    }
+    while (first < layout->gapCount && layout->gap[first].end <= firstRecord) ++first;
+    leading = (firstRecord > shift) ? 1U : 0U;
+    count = layout->gapCount - first;
+    (void)memmove(&layout->gap[leading], &layout->gap[first], count * sizeof(layout->gap[0]));
+    for (i = leading; i < leading + count; ++i) {
+        layout->gap[i].start -= shift;
+        layout->gap[i].end -= shift;
+    }
+    if (firstRecord > shift) {
+        layout->gap[0].start = 0U;
+        layout->gap[0].end = firstRecord - shift;
+    }
+    layout->gapCount = leading + count;
+    g_dataTransfer.tail = DataTransferFlashAddress(g_dataTransfer.tail, shift);
+}
+
+static void DataTransferDiscardFragment(uint32_t span)
+{
+    DataTransferFlashLayout *layout = &g_dataTransfer.flashLayout;
+    uint32_t count = layout->gapCount;
+    uint32_t start = span - layout->headPartial;
+    if (layout->headPartial == 0U) return;
+    if ((count != 0U) && (layout->gap[count - 1U].end == start)) {
+        layout->gap[count - 1U].end = span;
+    } else {
+        if (count == DATA_TRANSFER_FLASH_MAX_GAPS) {
+            uint32_t shift = layout->gap[0].end;
+            /* Recovery gaps end at a physical head. A leading tail trim
+             * may end between blocks, so retire through the next gap. */
+            if ((shift % DATA_TRANSFER_FLASH_SECTOR_SIZE) != 0U)
+                shift = layout->gap[1].end;
+            DataTransferMoveTail(shift, shift);
+            start -= shift;
+            span -= shift;
+            count = layout->gapCount;
+        }
+        layout->gap[count].start = start;
+        layout->gap[count].end = span;
+        layout->gapCount = count + 1U;
+    }
+    layout->headPartial = 0U;
+}
+
+static void DataTransferRecoverRecords(uint8_t legacy)
+{
+    uint32_t span = DataTransferFlashDistance(g_dataTransfer.tail, g_dataTransfer.head);
+    if (legacy != 0U && span != 0U) {
+        uint32_t boundary;
+        int result = DataTransferFindBoundary(span, span, &boundary);
+        if (result == -1) {
+            g_dataTransfer.storageBlocked = 1U;
+            g_dataTransfer.flashLastError = 4U;
+            g_dataTransfer.flashLastOffset = g_dataTransfer.tail;
+            boundary = 0U;
+        } else if (result != 0) {
+            /* A legacy tail can point inside a record after ring eviction.
+             * Its layout has no trustworthy record boundary. */
+            boundary = 0U;
+        }
+        g_dataTransfer.flashLayout.headPartial = span - boundary;
+    }
+    DataTransferDiscardFragment(span);
+}
+
+static int DataTransferRetireFlash(uint32_t nextTail)
+{
+    uint32_t tail = g_dataTransfer.tail;
+    uint32_t span = DataTransferFlashDistance(tail, g_dataTransfer.head);
+    uint32_t shift = DataTransferFlashDistance(tail, nextTail);
+    uint32_t limit = span - g_dataTransfer.flashLayout.headPartial;
+    uint32_t boundary;
+    DataTransferFlashLayout layout = g_dataTransfer.flashLayout;
+    if (shift > span) return -1;
+    if (shift > limit) {
+        /* A record started in the retired region and continues into RAM.
+         * Its bytes will no longer be usable. */
+        return -1;
+    }
+    if (DataTransferFindBoundary(shift, limit, &boundary) != 0 || boundary < shift) {
+        g_dataTransfer.flashLastError = 4U;
+        g_dataTransfer.flashLastOffset = tail;
+        return -1;
+    }
+    DataTransferMoveTail(shift, boundary);
+    if (DataTransferSaveMetadata() != 0) {
+        g_dataTransfer.tail = tail;
+        g_dataTransfer.flashLayout = layout;
+        return -1;
+    }
+    return 0;
+}
+
+static int DataTransferFlushSector(uint32_t ramOffset, uint32_t headPartial)
 {
     uint8_t verify[DATA_TRANSFER_FLASH_PAGE_SIZE];
     uint32_t offset;
@@ -539,7 +784,7 @@ static int DataTransferFlushSector(uint32_t ramOffset)
     uint32_t nextHead;
     uint32_t eraseAddress;
     uint32_t oldHead;
-    uint32_t oldTail;
+    uint32_t oldPartial;
     uint32_t i;
 
     if ((DataTransferQueueIsValid() == 0U) || (g_dataTransfer.storageBlocked != 0U))
@@ -568,18 +813,10 @@ static int DataTransferFlushSector(uint32_t ramOffset)
             ((g_dataTransfer.tail / DATA_TRANSFER_FLASH_ERASE_SIZE) ==
              (eraseAddress / DATA_TRANSFER_FLASH_ERASE_SIZE)))
         {
-            uint32_t oldTail = g_dataTransfer.tail;
-            g_dataTransfer.tail = eraseAddress + DATA_TRANSFER_FLASH_ERASE_SIZE;
-            if (g_dataTransfer.tail >= DATA_TRANSFER_FLASH_TOTAL_SIZE)
-            {
-                g_dataTransfer.tail = DATA_TRANSFER_FLASH_DATA_START;
-            }
-            if (DataTransferSaveMetadata() != 0)
-            {
-                g_dataTransfer.tail = oldTail;
-                g_dataTransfer.flashLastError = 6U;
-                return -1;
-            }
+            uint32_t nextTail = eraseAddress + DATA_TRANSFER_FLASH_ERASE_SIZE;
+            if (nextTail >= DATA_TRANSFER_FLASH_TOTAL_SIZE)
+                nextTail = DATA_TRANSFER_FLASH_DATA_START;
+            if (DataTransferRetireFlash(nextTail) != 0) return -1;
         }
         if (SpiFlash_EraseSector(eraseAddress) != 0)
         {
@@ -590,6 +827,10 @@ static int DataTransferFlushSector(uint32_t ramOffset)
     /* A reset may leave data programmed at the old head without committed
      * metadata. Do not write new data over it or erase neighbouring records.
      * Fail closed; AT+DTCLEAR explicitly abandons the queue and restarts it. */
+    nextHead = DataTransferAdvanceSector(g_dataTransfer.head);
+    if (nextHead == g_dataTransfer.tail &&
+        DataTransferRetireFlash(DataTransferAdvanceSector(g_dataTransfer.tail)) != 0)
+        return -1;
     for (offset = 0U; offset < DATA_TRANSFER_FLASH_SECTOR_SIZE; offset += DATA_TRANSFER_FLASH_PAGE_SIZE)
     {
         if (SpiFlash_Read(g_dataTransfer.head + offset, verify, sizeof(verify)) != 0)
@@ -638,17 +879,13 @@ static int DataTransferFlushSector(uint32_t ramOffset)
         }
     }
     oldHead = g_dataTransfer.head;
-    oldTail = g_dataTransfer.tail;
-    nextHead = DataTransferAdvanceSector(g_dataTransfer.head);
-    if (nextHead == g_dataTransfer.tail)
-    {
-        g_dataTransfer.tail = DataTransferAdvanceSector(g_dataTransfer.tail);
-    }
+    oldPartial = g_dataTransfer.flashLayout.headPartial;
     g_dataTransfer.head = nextHead;
+    g_dataTransfer.flashLayout.headPartial = headPartial;
     if (DataTransferSaveMetadata() != 0)
     {
         g_dataTransfer.head = oldHead;
-        g_dataTransfer.tail = oldTail;
+        g_dataTransfer.flashLayout.headPartial = oldPartial;
         g_dataTransfer.flashLastError = 6U;
         return -1;
     }
@@ -658,16 +895,37 @@ static int DataTransferFlushSector(uint32_t ramOffset)
 static int DataTransferFlushBatch(void)
 {
     uint32_t committed = 0U;
+    uint32_t recordEnd = g_dataTransfer.ramContinuation;
+    uint32_t continuation = recordEnd;
     int result = 0;
     if (g_dataTransfer.ramLength != DATA_TRANSFER_FLASH_COMMIT_SIZE) return -1;
     /* A full 128 KiB buffer starts this loop. Keep 8 KiB durable pointer
      * updates so old queues, erase boundaries and interrupted writes remain
      * compatible. Never remove bytes whose metadata was not verified. */
     while (committed < DATA_TRANSFER_FLASH_COMMIT_SIZE) {
-        result = DataTransferFlushSector(committed);
+        uint32_t blockEnd = committed + DATA_TRANSFER_FLASH_SECTOR_SIZE;
+        uint32_t partial = 0U;
+        if (recordEnd > blockEnd) {
+            partial = g_dataTransfer.flashLayout.headPartial + DATA_TRANSFER_FLASH_SECTOR_SIZE;
+        }
+        while (recordEnd < blockEnd) {
+            uint32_t start = recordEnd;
+            if ((g_dataTransfer.ramLength - start) < DATA_TRANSFER_RECORD_HEADER_LEN) {
+                /* The in-flight record's header straddles the write boundary. */
+                recordEnd = g_dataTransfer.ramLength + g_dataTransfer.appendRemaining;
+            } else {
+                uint32_t length = (uint32_t)ExternalSram_ReadByte(g_dataTransferRam, start + 6U) << 8U;
+                length |= ExternalSram_ReadByte(g_dataTransferRam, start + 7U);
+                recordEnd = start + DATA_TRANSFER_RECORD_HEADER_LEN + length;
+            }
+            if (recordEnd > blockEnd) partial = blockEnd - start;
+        }
+        result = DataTransferFlushSector(committed, partial);
         if (result != 0) break;
-        committed += DATA_TRANSFER_FLASH_SECTOR_SIZE;
+        committed = blockEnd;
+        continuation = recordEnd - committed;
     }
+    g_dataTransfer.ramContinuation = continuation;
     if (committed != 0U) {
         g_dataTransfer.ramLength -= committed;
         DataTransferRamMove(g_dataTransferRam, g_dataTransferRam,
@@ -710,6 +968,8 @@ static int DataTransferAppendRaw(const uint8_t *data, uint32_t length)
         g_dataTransfer.ramLength += chunk;
         copied += chunk;
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
+        g_dataTransfer.appendRemaining -= chunk;
+        g_dataTransfer.appendCopied += chunk;
         if ((g_dataTransfer.flashAvailable != 0U) &&
             (g_dataTransfer.ramLength == DATA_TRANSFER_FLASH_COMMIT_SIZE))
         {
@@ -723,51 +983,46 @@ static int DataTransferAppendRaw(const uint8_t *data, uint32_t length)
     return 0;
 }
 
-#if DATA_TRANSFER_SPI_FLASH_ENABLED
-static uint32_t DataTransferFlashBytesAvailable(void)
+static int DataTransferFinishAppend(int result)
 {
-    if (g_dataTransfer.txFlashRead == g_dataTransfer.txFlashEnd)
-    {
-        return 0U;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    if (result != 0 && g_dataTransfer.appendRemaining != 0U) {
+        uint32_t copied = g_dataTransfer.appendCopied;
+        if (copied > g_dataTransfer.ramLength) {
+            DataTransferDiscardFragment(DataTransferFlashDistance(g_dataTransfer.tail, g_dataTransfer.head));
+            g_dataTransfer.ramLength = 0U;
+            g_dataTransfer.ramContinuation = 0U;
+        } else {
+            g_dataTransfer.ramLength -= copied;
+        }
     }
-    if (g_dataTransfer.txFlashRead < g_dataTransfer.txFlashEnd)
-    {
-        return g_dataTransfer.txFlashEnd - g_dataTransfer.txFlashRead;
-    }
-    return DATA_TRANSFER_FLASH_TOTAL_SIZE - g_dataTransfer.txFlashRead;
+    g_dataTransfer.appendRemaining = 0U;
+    g_dataTransfer.appendCopied = 0U;
+#endif
+    return result;
+}
+
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+static uint32_t DataTransferFlashSpan(void)
+{
+    return DataTransferFlashDistance(g_dataTransfer.tail, g_dataTransfer.head);
 }
 #endif
 
 static uint32_t DataTransferPersistedLength(void)
 {
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
-    if (g_dataTransfer.head == g_dataTransfer.tail)
-    {
-        return 0U;
+    uint32_t length = DataTransferFlashSpan();
+    uint32_t i;
+    for (i = 0U; i < g_dataTransfer.flashLayout.gapCount; ++i) {
+        const DataTransferFlashGap *gap = &g_dataTransfer.flashLayout.gap[i];
+        length -= gap->end - gap->start;
     }
-    if (g_dataTransfer.head > g_dataTransfer.tail)
-    {
-        return g_dataTransfer.head - g_dataTransfer.tail;
-    }
-    return (DATA_TRANSFER_FLASH_TOTAL_SIZE - g_dataTransfer.tail) +
-           (g_dataTransfer.head - DATA_TRANSFER_FLASH_DATA_START);
+    return length;
 #else
     return 0U;
 #endif
 }
-
-#if DATA_TRANSFER_SPI_FLASH_ENABLED
-static uint32_t DataTransferAddressFromPendingOffset(uint32_t offset)
-{
-    uint32_t address = g_dataTransfer.tail + offset;
-
-    if (address >= DATA_TRANSFER_FLASH_TOTAL_SIZE)
-    {
-        address = DATA_TRANSFER_FLASH_DATA_START + (address - DATA_TRANSFER_FLASH_TOTAL_SIZE);
-    }
-    return address;
-}
-#endif
 
 static int DataTransferReadTransmitBytes(uint8_t *dest, uint32_t capacity)
 {
@@ -783,17 +1038,16 @@ static int DataTransferReadTransmitBytes(uint8_t *dest, uint32_t capacity)
         return -1;
     }
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
-    if ((g_dataTransfer.txFlashRead != g_dataTransfer.txFlashEnd) &&
-        ((g_dataTransfer.txFlashRead < DATA_TRANSFER_FLASH_DATA_START) ||
-         (g_dataTransfer.txFlashRead >= DATA_TRANSFER_FLASH_TOTAL_SIZE) ||
-         (DataTransferAddressInDataRegion(g_dataTransfer.txFlashEnd) == 0U)))
+    if (g_dataTransfer.txFlashRead > g_dataTransfer.txFlashEnd ||
+        g_dataTransfer.txFlashEnd > DataTransferFlashSpan())
     {
         return -1;
     }
 
     while (copied < capacity)
     {
-        chunk = DataTransferFlashBytesAvailable();
+        uint32_t address;
+        chunk = DataTransferFlashRun(&g_dataTransfer.txFlashRead, g_dataTransfer.txFlashEnd);
         if (chunk == 0U)
         {
             break;
@@ -802,19 +1056,16 @@ static int DataTransferReadTransmitBytes(uint8_t *dest, uint32_t capacity)
         {
             chunk = capacity - copied;
         }
-        if (SpiFlash_Read(g_dataTransfer.txFlashRead, &dest[copied], chunk) != 0)
+        address = DataTransferFlashAddress(g_dataTransfer.tail, g_dataTransfer.txFlashRead);
+        if (SpiFlash_Read(address, &dest[copied], chunk) != 0)
         {
             /* A frame may span the ring end: retry from its first byte. */
             g_dataTransfer.flashLastError = 4U;
-            g_dataTransfer.flashLastOffset = g_dataTransfer.txFlashRead;
+            g_dataTransfer.flashLastOffset = address;
             g_dataTransfer.txFlashRead = flashReadBefore;
             return -1;
         }
         g_dataTransfer.txFlashRead += chunk;
-        if (g_dataTransfer.txFlashRead >= DATA_TRANSFER_FLASH_TOTAL_SIZE)
-        {
-            g_dataTransfer.txFlashRead = DATA_TRANSFER_FLASH_DATA_START;
-        }
         copied += chunk;
     }
 #endif
@@ -847,11 +1098,25 @@ static int DataTransferCommitTransmitCleanup(void)
     {
         oldTail = g_dataTransfer.tail;
         g_dataTransfer.tail = g_dataTransfer.txStartHead;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+        {
+            DataTransferFlashLayout oldLayout = g_dataTransfer.flashLayout;
+            g_dataTransfer.flashLayout.headPartial = 0U;
+            g_dataTransfer.flashLayout.gapCount = 0U;
+            if (DataTransferSaveMetadata() != 0) {
+                g_dataTransfer.tail = oldTail;
+                g_dataTransfer.flashLayout = oldLayout;
+                return -1;
+            }
+            g_dataTransfer.ramContinuation = 0U;
+        }
+#else
         if (DataTransferSaveMetadata() != 0)
         {
             g_dataTransfer.tail = oldTail;
             return -1;
         }
+#endif
     }
 
     if (g_dataTransfer.txStartRamLength != 0U)
@@ -873,8 +1138,10 @@ static int DataTransferCommitTransmitCleanup(void)
 
 static void DataTransferLoadTransmitWindow(uint8_t resetSession)
 {
-    g_dataTransfer.txFlashRead = g_dataTransfer.tail;
-    g_dataTransfer.txFlashEnd = g_dataTransfer.head;
+    g_dataTransfer.txFlashRead = 0U;
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    g_dataTransfer.txFlashEnd = DataTransferFlashSpan();
+#endif
     g_dataTransfer.txRamLength = g_dataTransfer.ramLength;
     g_dataTransfer.txRamRead = 0U;
     g_dataTransfer.txStartTail = g_dataTransfer.tail;
@@ -897,8 +1164,8 @@ static void DataTransferLoadTransmitWindow(uint8_t resetSession)
 
 static void DataTransferClearTransmitWindow(void)
 {
-    g_dataTransfer.txFlashRead = g_dataTransfer.tail;
-    g_dataTransfer.txFlashEnd = g_dataTransfer.tail;
+    g_dataTransfer.txFlashRead = 0U;
+    g_dataTransfer.txFlashEnd = 0U;
     g_dataTransfer.txRamLength = 0U;
     g_dataTransfer.txRamRead = 0U;
     g_dataTransfer.txStartTail = g_dataTransfer.tail;
@@ -1714,15 +1981,18 @@ static int DataTransferAppendRecord(uint8_t format, uint8_t type,
     header[4] = format;
     header[5] = type;
     DataTransferWriteBe16(&header[6], length);
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    g_dataTransfer.appendRemaining = recordLength;
+#endif
     if (DataTransferAppendRaw(header, sizeof(header)) != 0)
     {
-        return -1;
+        return DataTransferFinishAppend(-1);
     }
     if (length != 0U)
     {
-        return DataTransferAppendRaw(data, length);
+        return DataTransferFinishAppend(DataTransferAppendRaw(data, length));
     }
-    return 0;
+    return DataTransferFinishAppend(0);
 }
 
 static int DataTransferAppendStructuredHeader(uint8_t type, uint16_t length)
@@ -1760,7 +2030,11 @@ static int DataTransferAppendStructuredHeader(uint8_t type, uint16_t length)
     header[4] = DATA_TRANSFER_RECORD_FORMAT_BINARY;
     header[5] = type;
     DataTransferWriteBe16(&header[6], length);
-    return DataTransferAppendRaw(header, sizeof(header));
+#if DATA_TRANSFER_SPI_FLASH_ENABLED
+    g_dataTransfer.appendRemaining = recordLength;
+#endif
+    if (DataTransferAppendRaw(header, sizeof(header)) != 0) return DataTransferFinishAppend(-1);
+    return 0;
 }
 
 int DataTransfer_AppendBytes(uint8_t type, const uint8_t *data, uint16_t length)
@@ -1920,9 +2194,9 @@ int DataTransfer_AppendCaptureRawData(const DataTransferCaptureChunk *chunk)
     }
     if (DataTransferAppendRaw(header, sizeof(header)) != 0)
     {
-        return -1;
+        return DataTransferFinishAppend(-1);
     }
-    return (chunk->length == 0U) ? 0 : DataTransferAppendRaw(chunk->data, chunk->length);
+    return DataTransferFinishAppend((chunk->length == 0U) ? 0 : DataTransferAppendRaw(chunk->data, chunk->length));
 }
 
 int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk)
@@ -1968,7 +2242,7 @@ int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk)
     }
     if (DataTransferAppendRaw(header, sizeof(header)) != 0)
     {
-        return -1;
+        return DataTransferFinishAppend(-1);
     }
     for (pointIndex = 0U; pointIndex < chunk->pointCount; pointIndex++)
     {
@@ -1983,10 +2257,10 @@ int DataTransfer_AppendSweepBackgroundNoise(const DataTransferSweepChunk *chunk)
         }
         if (DataTransferAppendRaw(point, sizeof(point)) != 0)
         {
-            return -1;
+            return DataTransferFinishAppend(-1);
         }
     }
-    return 0;
+    return DataTransferFinishAppend(0);
 }
 
 int DataTransfer_StartTransmit(void)
@@ -2079,10 +2353,6 @@ uint32_t DataTransfer_ReadPending(uint32_t offset, uint8_t *data, uint32_t lengt
     uint32_t flashLen;
     uint32_t copied = 0U;
     uint32_t chunk;
-#if DATA_TRANSFER_SPI_FLASH_ENABLED
-    uint32_t address;
-#endif
-
     if ((data == 0) || (length == 0U))
     {
         return 0U;
@@ -2104,34 +2374,24 @@ uint32_t DataTransfer_ReadPending(uint32_t offset, uint8_t *data, uint32_t lengt
     flashLen = DataTransferPersistedLength();
     if (offset < flashLen)
     {
-        chunk = flashLen - offset;
-        if (chunk > length)
-        {
-            chunk = length;
+        uint32_t physical = offset;
+        uint32_t i;
+        const DataTransferFlashLayout *layout = &g_dataTransfer.flashLayout;
+        for (i = 0U; i < layout->gapCount && physical >= layout->gap[i].start; ++i) {
+            physical += layout->gap[i].end - layout->gap[i].start;
         }
-        address = DataTransferAddressFromPendingOffset(offset);
-        if ((address + chunk) > DATA_TRANSFER_FLASH_TOTAL_SIZE)
-        {
-            chunk = DATA_TRANSFER_FLASH_TOTAL_SIZE - address;
-        }
-        if (SpiFlash_Read(address, data, chunk) != 0)
-        {
-            return 0U;
-        }
-        copied += chunk;
-        if ((copied < length) && ((offset + copied) < flashLen))
-        {
-            chunk = flashLen - offset - copied;
-            if (chunk > (length - copied))
-            {
-                chunk = length - copied;
-            }
-            address = DataTransferAddressFromPendingOffset(offset + copied);
+        while (copied < length) {
+            uint32_t address;
+            chunk = DataTransferFlashRun(&physical, DataTransferFlashSpan());
+            if (chunk == 0U) break;
+            if (chunk > length - copied) chunk = length - copied;
+            address = DataTransferFlashAddress(g_dataTransfer.tail, physical);
             if (SpiFlash_Read(address, &data[copied], chunk) != 0)
             {
                 return copied;
             }
             copied += chunk;
+            physical += chunk;
         }
     }
 #endif
@@ -2161,7 +2421,7 @@ int DataTransfer_GetFlashUsage(uint32_t *used, uint32_t *capacity)
         (g_dataTransfer.flashAvailable == 0U) ||
         (g_dataTransfer.storageBlocked != 0U) || (DataTransferQueueIsValid() == 0U))
         return -1;
-    *used = DataTransferPersistedLength();
+    *used = DataTransferFlashSpan();
     return (*used <= *capacity) ? 0 : -1;
 }
 

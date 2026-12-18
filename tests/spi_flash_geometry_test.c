@@ -154,8 +154,9 @@ static void RepeatedAtFill(uint32_t id, uint32_t eraseSize)
     }
     CheckData(16U * 66560U);
     DataTransfer_TestWarmReset();
-    CHECK(DataTransfer_GetPendingLength() == 8U * DATA_TRANSFER_FLASH_COMMIT_SIZE);
-    CheckData(8U * DATA_TRANSFER_FLASH_COMMIT_SIZE); /* Uncommitted 16 KiB is lost. */
+    /* Only whole 520-byte records survive the loss of SRAM. */
+    CHECK(DataTransfer_GetPendingLength() == (8U * DATA_TRANSFER_FLASH_COMMIT_SIZE / 520U) * 520U);
+    CheckData((8U * DATA_TRANSFER_FLASH_COMMIT_SIZE / 520U) * 520U);
     CHECK(DataTransfer_ClearPending() == 0);
     ResourceUsage_GetSnapshot(&usage);
     CHECK(usage.flashValid && !usage.flashPendingBytes && !usage.flashPercent);

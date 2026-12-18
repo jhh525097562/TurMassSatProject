@@ -84,6 +84,9 @@ static void ThresholdAndErase(void)
 }
 static void AtFills(void)
 {
+    const uint32_t complete = 252U * 520U;
+    const uint8_t extra[] = {0xFF, 0xFE, 0xFD};
+    uint32_t i;
     DataTransferSnapshot s;
     DataTransfer_TestReset();
     CHECK(!DataTransfer_AppendAlphabetPattern64K(0x7E));
@@ -94,9 +97,24 @@ static void AtFills(void)
     DataTransfer_GetSnapshot(&s);
     CHECK(s.head==DATA_TRANSFER_FLASH_DATA_START+BATCH && s.ramLength==2048U);
     CHECK(DataTransfer_GetPendingLength()==133120U);
+    CHECK(DataTransfer_ReadPending(0,expected,133120U)==133120U);
     DataTransfer_TestWarmReset();
-    CHECK(DataTransfer_GetPendingLength()==BATCH);
-    puts("PASS first AT+DTFILL64K stays in SRAM, second writes 128 KiB and leaves 2048 bytes");
+    ReadEquals(expected,complete);
+    /* Append another two fills, committing new data beyond the discarded
+     * fragment. A second reboot must still omit the earlier 32 bytes. */
+    CHECK(!DataTransfer_AppendAlphabetPattern64K(0x7E));
+    CHECK(!DataTransfer_AppendAlphabetPattern64K(0x7E));
+    for(i=0;i<complete;i+=520U) memcpy(expected+complete+i,expected+i,520U);
+    DataTransfer_TestWarmReset();
+    ReadEquals(expected,2U*complete);
+    CHECK(!DataTransfer_AppendBytes(0x7D,extra,sizeof(extra)));
+    memset(expected+2U*complete,0,8U);
+    expected[2U*complete+4U]=2;
+    expected[2U*complete+5U]=0x7D;
+    expected[2U*complete+7U]=sizeof(extra);
+    memcpy(expected+2U*complete+8U,extra,sizeof(extra));
+    Drain(expected,2U*complete+8U+sizeof(extra));
+    puts("PASS reboot drops only split records across two batches; new records send without partial bytes");
 }
 static void ActiveSnapshot(void)
 {
@@ -113,6 +131,29 @@ static void ActiveSnapshot(void)
     CHECK(!SpiFlash_TestGetProgramCount());
     Drain(expected,120U*1024U);
     puts("PASS active snapshot permits >8 KiB append, refuses full-buffer flush, drains subsequent data");
+}
+static void WrapAtRecordBoundary(void)
+{
+    const uint32_t first = (DATA_TRANSFER_FLASH_ERASE_SIZE + 519U) / 520U;
+    const uint32_t end = 7U * BATCH / 520U;
+    uint8_t record[520];
+    uint32_t i, n;
+    DataTransferSnapshot s;
+
+    DataTransfer_TestReset();
+    for (i = 0U; i < 14U; ++i) CHECK(!DataTransfer_AppendAlphabetPattern64K(0x7E));
+    DataTransfer_GetSnapshot(&s);
+    CHECK(s.tail == DATA_TRANSFER_FLASH_DATA_START + DATA_TRANSFER_FLASH_ERASE_SIZE);
+    CHECK(DataTransfer_GetPendingLength() == (14U * 128U - first) * sizeof(record));
+    DataTransfer_TestWarmReset();
+    CHECK(DataTransfer_GetPendingLength() == (end - first) * sizeof(record));
+    for (n = first; n < end; ++n) {
+        uint32_t offset = (n % 128U) * 512U;
+        CHECK(DataTransfer_ReadPending((n - first) * sizeof(record), record, sizeof(record)) == sizeof(record));
+        CHECK(record[4] == 2U && record[5] == 0x7EU && record[6] == 2U && record[7] == 0U);
+        for (i = 0U; i < 512U; ++i) CHECK(record[8U + i] == (uint8_t)('A' + (offset + i) % 26U));
+    }
+    puts("PASS Flash ring eviction and reboot omit partial records at both ends");
 }
 static void PartialBatchFailure(void)
 {
@@ -176,7 +217,7 @@ static void LegacyAndWrap(void)
 }
 int main(void)
 {
-    ThresholdAndErase();AtFills();ActiveSnapshot();PartialBatchFailure();LegacyAndWrap();
+    ThresholdAndErase();AtFills();ActiveSnapshot();WrapAtRecordBoundary();PartialBatchFailure();LegacyAndWrap();
     puts("DATA_TRANSFER_BATCH PASS");
     return 0;
 }

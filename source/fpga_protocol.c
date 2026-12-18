@@ -13,6 +13,7 @@
 
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 #include "mibspi.h"
+#include "rti.h"
 #include "tk8710_hal.h"
 #include "sys_vim.h"
 #endif
@@ -42,6 +43,14 @@
 /* FPGA RC/TM is physically wired to MIBSPI1. */
 #define FPGA_MIBSPI_REG mibspiREG1
 #define FPGA_MIBSPI_RAM mibspiRAM1
+#define FPGA_SPI1_CS0_MASK 0x01U
+#define FPGA_SPI1_GROUP_ENABLED (1UL << 31U)
+#define FPGA_SPI1_COMPLETE_FLAG (1UL << (16U + FPGA_SPI_GROUP))
+#define FPGA_SPI1_CURRENT_MASK 0x7FU
+#define FPGA_SPI1_DLENERR_MASK 0x01U
+/* RTI1 compare 0, counter block 0: 80 MHz VCLK / 8 = 10 MHz. */
+#define FPGA_SPI1_RECOVERY_VIM_CHANNEL 2U
+#define FPGA_SPI1_RECOVERY_TICKS 1000U
 #endif
 
 typedef enum
@@ -100,6 +109,7 @@ static struct {
     volatile uint32_t head;
     volatile uint32_t tail;
     volatile uint32_t physicalFrames;
+    volatile uint32_t shortFrames;
     volatile uint32_t overflows;
     volatile uint8_t lastFrame[FPGA_PROTOCOL_RC_FRAME_LEN];
     volatile uint8_t frames[FPGA_RC_QUEUE_CAPACITY][FPGA_PROTOCOL_RC_FRAME_LEN];
@@ -1268,7 +1278,7 @@ void FpgaProtocol_GetSnapshot(FpgaProtocolSnapshot *snapshot)
     for (i = 0U; i < FPGA_PROTOCOL_RC_FRAME_LEN; ++i)
         snapshot->lastPhysicalRxFrame[i] = g_spiRx.lastFrame[i];
     FpgaResumeSpiIrq(irqEnabled);
-    snapshot->rxErrorCount = g_fpga.rxErrorCount;
+    snapshot->rxErrorCount = g_fpga.rxErrorCount + g_spiRx.shortFrames;
     snapshot->unsupportedCommandCount = g_fpga.unsupportedCount;
     snapshot->lastCommandId = g_fpga.lastCommandId;
     snapshot->workMode = g_fpga.activeMode;
@@ -1396,6 +1406,8 @@ static void FpgaArmTransfer(void)
     mibspiTransfer(FPGA_MIBSPI_REG, FPGA_SPI_GROUP);
 }
 
+static void FpgaRecoverSpi1ShortTransfer(void);
+
 #pragma CODE_STATE(FpgaSpi1Interrupt, 32)
 #pragma INTERRUPT(FpgaSpi1Interrupt, IRQ)
 static void FpgaSpi1Interrupt(void)
@@ -1404,11 +1416,16 @@ static void FpgaSpi1Interrupt(void)
     static uint16_t words[FPGA_PROTOCOL_SPI_WORD_COUNT];
     ResourceUsage_BeginBusy();
     if (mibspiIsTransferComplete(FPGA_MIBSPI_REG, FPGA_SPI_GROUP) != FALSE) {
-        (void)mibspiGetData(FPGA_MIBSPI_REG, FPGA_SPI_GROUP, words);
-        FpgaReceiveSpiWords(words);
-        /* ONESHOT has stopped the group. Foreground applies this command,
-         * preloads the NEXT snapshot and rearms; no dummy transfer is needed. */
-        g_fpga.spiTransferNeedsRearm = 1U;
+        uint32_t errors = mibspiGetData(FPGA_MIBSPI_REG, FPGA_SPI_GROUP, words);
+        /* An incomplete final character can raise both DLENERR and the
+         * group-complete flag. It must never make the command eligible. */
+        if (errors != 0U || (FPGA_MIBSPI_REG->FLG & FPGA_SPI1_DLENERR_MASK) != 0U) {
+            FpgaRecoverSpi1ShortTransfer();
+        } else {
+            FpgaReceiveSpiWords(words);
+            /* Foreground applies the command and arms the next snapshot. */
+            g_fpga.spiTransferNeedsRearm = 1U;
+        }
     }
     ResourceUsage_EndBusy();
 }
@@ -1502,6 +1519,55 @@ static void FpgaConfigMibspi1Slave(void)
                            (uint32_t)((uint32_t)1U << 11U);
     FPGA_MIBSPI_REG->GCR1 = (FPGA_MIBSPI_REG->GCR1 & 0xFEFFFFFFU) | 0x01000000U;
 }
+
+#pragma CODE_STATE(FpgaSpi1WatchCsInterrupt, 32)
+#pragma INTERRUPT(FpgaSpi1WatchCsInterrupt, IRQ)
+static void FpgaSpi1WatchCsInterrupt(void)
+{
+    static uint8_t shortCandidate;
+    uint32_t group;
+    rtiREG1->INTFLAG = rtiNOTIFICATION_COMPARE0;
+    group = FPGA_MIBSPI_REG->TGCTRL[FPGA_SPI_GROUP];
+    if ((FPGA_MIBSPI_REG->PC2 & FPGA_SPI1_CS0_MASK) == 0U ||
+        (group & FPGA_SPI1_GROUP_ENABLED) == 0U ||
+        (FPGA_MIBSPI_REG->TGINTFLG & FPGA_SPI1_COMPLETE_FLAG) != 0U ||
+        ((group & FPGA_SPI1_CURRENT_MASK) == 0U &&
+         (FPGA_MIBSPI_REG->FLG & FPGA_SPI1_DLENERR_MASK) == 0U)) {
+        shortCandidate = 0U;
+        return;
+    }
+    /* The last word of a normal group is committed on CS rising. Wait for
+     * another sample so the normal completion IRQ has a chance to run. */
+    if (shortCandidate == 0U) {
+        shortCandidate = 1U;
+        return;
+    }
+    shortCandidate = 0U;
+    ResourceUsage_BeginBusy();
+    FpgaRecoverSpi1ShortTransfer();
+    ResourceUsage_EndBusy();
+}
+
+static void FpgaRecoverSpi1ShortTransfer(void)
+{
+    /* Only the SPI1 peripheral is reset. Reuse the armed snapshot, discard
+     * all partial RX bits and preload byte zero for the next assertion. */
+    FpgaConfigMibspi1Slave();
+    mibspiEnableGroupNotification(FPGA_MIBSPI_REG, FPGA_SPI_GROUP, 0U);
+    FpgaWriteSpiTxRam();
+    FpgaArmTransfer();
+    g_spiRx.shortFrames++;
+}
+
+static void FpgaStartSpi1CsWatch(void)
+{
+    rtiREG1->CMP[0U].UDCPx = FPGA_SPI1_RECOVERY_TICKS;
+    rtiREG1->CMP[0U].COMPx = rtiREG1->CNT[0U].FRCx + FPGA_SPI1_RECOVERY_TICKS;
+    vimChannelMap(FPGA_SPI1_RECOVERY_VIM_CHANNEL, FPGA_SPI1_RECOVERY_VIM_CHANNEL,
+                  &FpgaSpi1WatchCsInterrupt);
+    rtiEnableNotification(rtiNOTIFICATION_COMPARE0);
+    vimEnableInterrupt(FPGA_SPI1_RECOVERY_VIM_CHANNEL, SYS_IRQ);
+}
 #endif
 
 static void FpgaPrepareNextTransfer(void)
@@ -1586,6 +1652,9 @@ void FpgaProtocol_Init(void)
 #endif
 
     g_fpga.initialized = 1U;
+#if !defined(FPGA_PROTOCOL_HOST_TEST)
+    FpgaStartSpi1CsWatch();
+#endif
 }
 
 void FpgaProtocol_Process(void)
@@ -1844,7 +1913,7 @@ int FpgaProtocol_TestHandleRxFrameNoReset(const uint8_t *frame, uint32_t *errorC
     FpgaFlushPendingRcLog();
     if (errorCount != 0)
     {
-        *errorCount = g_fpga.rxErrorCount + g_fpga.unsupportedCount;
+        *errorCount = g_fpga.rxErrorCount + g_fpga.unsupportedCount + g_spiRx.shortFrames;
     }
     return result;
 }
