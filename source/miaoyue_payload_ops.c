@@ -47,6 +47,8 @@ static void InitDefaultParams(MiaoyuePayloadWorkParams *params)
     params->tone_gain = MIAOYUE_DEFAULT_TONE_GAIN;
     params->acm_calib_count = MIAOYUE_DEFAULT_ACM_CALIB_COUNT;
     params->acm_snr_threshold = MIAOYUE_DEFAULT_ACM_SNR_THRESHOLD;
+    params->local_sync = 1U; /* local sync */
+    params->local_sync_valid = 1U;
 }
 
 static int OpsSetWorkMode(void *user, uint8_t mode)
@@ -66,6 +68,11 @@ static int OpsSetWorkParams(void *user, const MiaoyueAdpRuntimeParams *params)
 
     if ((context == 0) || (params == 0) || (context->backend == 0) ||
         (context->backend->set_work_params == 0)) {
+        return -1;
+    }
+
+    if (params->local_sync_valid > 1U ||
+        (params->local_sync_valid != 0U && params->local_sync > 1U)) {
         return -1;
     }
 
@@ -91,6 +98,13 @@ static int OpsSetWorkParams(void *user, const MiaoyueAdpRuntimeParams *params)
     }
     if (params->rf_mask_valid != 0U) {
         candidate.rf_mask = params->rf_mask;
+    }
+    if (params->local_sync_valid != 0U) {
+        candidate.local_sync = params->local_sync;
+        candidate.local_sync_valid = 1U;
+    } else if (candidate.local_sync_valid == 0U) {
+        candidate.local_sync = 1U;
+        candidate.local_sync_valid = 1U;
     }
 
     if (context->backend->set_work_params(context->backend_user, &candidate) != 0) {
@@ -605,6 +619,8 @@ static void CopyTargetParams(const MiaoyuePayloadWorkParams *src,
     dest->toneGain = src->tone_gain;
     dest->acmCalibCount = src->acm_calib_count;
     dest->acmSnrThreshold = src->acm_snr_threshold;
+    dest->localSync = src->local_sync;
+    dest->localSyncValid = src->local_sync_valid;
 }
 
 static void CopyPayloadParams(const SatPayloadWorkParams *src,
@@ -634,6 +650,8 @@ static void CopyPayloadParams(const SatPayloadWorkParams *src,
     dest->tone_gain = src->toneGain;
     dest->acm_calib_count = src->acmCalibCount;
     dest->acm_snr_threshold = src->acmSnrThreshold;
+    dest->local_sync = src->localSync;
+    dest->local_sync_valid = src->localSyncValid;
 }
 
 static int TargetSetWorkMode(void *user, uint8_t mode)

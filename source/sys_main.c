@@ -725,7 +725,7 @@ static void SatMainPrintHelp(void)
     SatMainLog("  AT+HELP\r\n");
     SatMainLog("  AT+PRINTMODE=<target>,<mode> (reserved, unsupported)\r\n");
     SatMainLog("  AT+PARAMSTORE\r\n");
-    SatMainLog("  AT+SETPARAM=<rate>,<s0len>,<s0gap>,<s1len>,<s1gap>,<s2len>,<s2gap>,<s3len>,<s3gap>,<freq>,<rxgain>,<txgain>,<antmask>,<rfmask>\r\n");
+    SatMainLog("  AT+SETPARAM=<rate>,<s0len>,<s0gap>,<s1len>,<s1gap>,<s2len>,<s2gap>,<s3len>,<s3gap>,<freq>,<rxgain>,<txgain>,<antmask>,<rfmask>[,<localSync:0=external/1=local>]\r\n");
     SatMainLog("  AT+SETSWEEP=<startHz>,<endHz>,<sweepMode>\r\n");
     SatMainLog("  AT+SWEEPRESULT=<startIndex>,<count>\r\n");
     SatMainLog("  AT+SETMODE=<0..7>\r\n");
@@ -1194,6 +1194,8 @@ static void SatMainPrintMiaoyueParams(void)
     SatMainLogU32(paramsToPrint->antennaMask);
     SatMainLog(" rfMask=");
     SatMainLogU32(paramsToPrint->rfMask);
+    SatMainLog(" localSync=");
+    SatMainLogU32(paramsToPrint->localSync);
     SatMainLog(" state=");
     SatMainLog(SatPayloadApp_StateName(tm.state));
     SatMainLog(" result=");
@@ -1851,7 +1853,7 @@ static int SatMainDataTransferPrint(char *line)
 
 static int SatMainHandleCommand(char *line)
 {
-    uint32 values[14];
+    uint32 values[15];
     uint32 value;
     uint32 stepFreq;
     SatPayloadWorkParams params;
@@ -1894,9 +1896,20 @@ static int SatMainHandleCommand(char *line)
     }
     if (strncmp(line, "AT+SETPARAM=", 12) == 0)
     {
-        if (SatMainParseList(line + 12, values, 14U) != 0)
+        uint32 count = 1U;
+        const char *cursor = line + 12;
+        while (*cursor != '\0') {
+            if (*cursor == ',') count++;
+            cursor++;
+        }
+        if ((count != 14U && count != 15U) ||
+            SatMainParseList(line + 12, values, count) != 0)
         {
-            SatMainLog("ERROR SETPARAM needs 14 values\r\n");
+            SatMainLog("ERROR SETPARAM needs 14 or 15 values\r\n");
+            return -1;
+        }
+        if (count == 15U && values[14] > TK8710_SYNC_MODE_LOCAL) {
+            SatMainLog("ERROR SETPARAM localSync must be 0 or 1\r\n");
             return -1;
         }
         if ((values[0] > 255U) || (values[1] > 1023U) ||
@@ -1909,6 +1922,8 @@ static int SatMainHandleCommand(char *line)
             return -1;
         }
         SatPayloadApp_GetConfiguredParams(&params);
+        params.localSync = (count == 15U) ? (uint8_t)values[14] : TK8710_SYNC_MODE_LOCAL;
+        params.localSyncValid = 1U;
         params.rateCount = DEFAULT_RATE_COUNT;
         params.rates[0].rateMode = (uint8_t)values[0];
         params.rates[0].slots[0].byteLen = (uint16_t)values[1];

@@ -35,6 +35,8 @@ typedef struct {
     uint8_t tone_gain;
     uint8_t acm_calib_count;
     uint8_t acm_snr_threshold;
+    uint8_t local_sync;
+    uint8_t local_sync_valid;
 } MiaoyuePayloadWorkParams;
 
 typedef struct {

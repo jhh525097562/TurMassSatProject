@@ -205,6 +205,8 @@ static void SatPayloadApp_InitDefaultParams(SatPayloadWorkParams *params)
     }
 
     (void)memset(params, 0, sizeof(*params));
+    params->localSync = TK8710_SYNC_MODE_LOCAL;
+    params->localSyncValid = 1U;
     params->centerFreqHz = SAT_PAYLOAD_DEFAULT_FREQ;
     params->rateCount = SAT_PAYLOAD_DEFAULT_RATE_COUNT;
     params->slotConfig = 0U;
@@ -275,6 +277,9 @@ static SatPayloadResult SatPayloadValidateParams(const SatPayloadWorkParams* par
         (params->rateCount == 0U) ||
         (params->rateCount != 1U) ||
         (params->bcnBits > 31U) ||
+        (params->localSyncValid > 1U) ||
+        ((params->localSyncValid != 0U) &&
+         (params->localSync > TK8710_SYNC_MODE_LOCAL)) ||
         (params->maxFrameCount == 0U) ||
         (params->maxFrameCount > SAT_PAYLOAD_SLOT_MAX_SUPER_FRAMES)) {
         return SAT_PAYLOAD_ERR_PARAM;
@@ -340,7 +345,8 @@ static void SatPayloadCopyWorkParamsToStored(const SatPayloadWorkParams* params,
     stored->acmCalibCount = params->acmCalibCount;
     stored->acmSnrThreshold = params->acmSnrThreshold;
     stored->plCrcEnable = params->plCrcEnable;
-    stored->localSync = params->localSync;
+    /* The current remote protocol has no synchronization selector. */
+    stored->localSync = TK8710_SYNC_MODE_LOCAL;
     stored->rxDelay = params->rxDelay;
 }
 
@@ -374,7 +380,10 @@ static void SatPayloadCopyStoredToWorkParams(const FpgaStoredParams* stored,
     params->acmCalibCount = stored->acmCalibCount;
     params->acmSnrThreshold = stored->acmSnrThreshold;
     params->plCrcEnable = stored->plCrcEnable;
-    params->localSync = stored->localSync;
+    /* Existing on-board records predate functional sync selection.
+     * Keep the default local mode until the remote protocol exposes it. */
+    params->localSync = TK8710_SYNC_MODE_LOCAL;
+    params->localSyncValid = 1U;
     params->rxDelay = stored->rxDelay;
 }
 
@@ -549,6 +558,11 @@ static SatPayloadResult SatPayloadBuildSlotConfig(SatPayloadWorkParams* params,
                      (unsigned long)calculated->dlGap);
     }
 
+    if (TRM_SetAcmPpsSchedule(
+            params->localSync == TK8710_SYNC_MODE_EXTERNAL ? calcOutput.frameCount : 0U,
+            params->localSync == TK8710_SYNC_MODE_EXTERNAL ? params->rateCount : 0U) != TRM_OK) {
+        return SAT_PAYLOAD_ERR_DRIVER;
+    }
     TRM_LOG_INFO("SAT APP slot period: raw=%lu adjusted=%lu frames=%lu addedGap=%lu",
                  (unsigned long)calcOutput.totalRawPeriod,
                  (unsigned long)calcOutput.framePeriod,
@@ -907,6 +921,7 @@ static SatPayloadResult SatPayloadStartSensitivity(const SatPayloadWorkParams* p
         return SAT_PAYLOAD_ERR_DRIVER;
     }
     cfg.msMode = TK8710_MODE_SLAVE;
+    cfg.local_sync = TK8710_SYNC_MODE_EXTERNAL;
     cfg.plCrcEn = 1U;
     cfg.antEn = 0xFFU;
     cfg.rfSel = 0xFFU;
@@ -1316,6 +1331,14 @@ void SatPayloadApp_Process(void)
     TRM_SweepResultInfo sweepInfo;
 
     if (g_sensitivityActive == 0U) {
+        if (g_satPayload.halActive && TRM_IsShutdownRequested() &&
+            g_satPayload.state != SAT_PAYLOAD_STATE_FAULT) {
+            TRM_LOG_ERROR("ACM sync or calibration fault, consecutive failures=%lu",
+                          (unsigned long)TRM_GetAcmConsecutiveFailureCount());
+            (void)SatPayloadApp_Stop();
+            g_satPayload.state = SAT_PAYLOAD_STATE_FAULT;
+            return;
+        }
         TRM_ProcessBackground();
     }
 
@@ -1431,6 +1454,12 @@ SatPayloadResult SatPayloadApp_SetWorkParams(const SatPayloadWorkParams* params)
         saved=SatPayloadSaveWorkParams(params);
         if(FpgaParamStore_ResultHasSnapshot(saved)) {
             g_satPayload.pendingParams=*params;
+            if (params->localSyncValid == 0U) {
+                g_satPayload.pendingParams.localSync = TK8710_SYNC_MODE_LOCAL;
+            }
+            g_satPayload.pendingParams.localSyncValid = 1U;
+            TRM_LOG_INFO("SAT APP work params accepted: localSync=%u",
+                         (unsigned int)g_satPayload.pendingParams.localSync);
             g_satPayload.pendingValid=1U;
         }
         if(saved!=0) result=SAT_PAYLOAD_ERR_DRIVER;

@@ -391,6 +391,12 @@ uint32_t TRM_GetCurrentFrame(void);
  */
 int TRM_RequestAcmCalibration(const TRM_AcmCalibRequest* request);
 
+/* Call after Init, before Start. (0,0) selects business superframe timing.
+ * frameCount counts complete rate cycles in one external sync interval. */
+int TRM_SetAcmPpsSchedule(uint32_t frameCount, uint8_t rateCount);
+uint8_t TRM_IsShutdownRequested(void);
+uint32_t TRM_GetAcmConsecutiveFailureCount(void);
+
 int TRM_GetAcmCalibrationStatus(TRM_AcmCalibStatus* status);
 int TRM_GetAcmCalibrationResult(TRM_AcmCalibResult* result);
 

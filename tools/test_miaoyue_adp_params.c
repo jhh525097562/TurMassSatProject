@@ -84,6 +84,19 @@ int main(void)
         assert(reserved.type == MIAOYUE_ADP_ACTION_NONE);
     }
 
+    action.type = MIAOYUE_ADP_ACTION_SET_SYNC_MODE;
+    action.value.local_sync = 0U;
+    assert(MiaoyueAdp_ExecuteAction(&context, &ops, &action) == MIAOYUE_ADP_OK);
+    assert(state.last.local_sync_valid == 1U && state.last.local_sync == 0U);
+    action.value.local_sync = 1U;
+    assert(MiaoyueAdp_ExecuteAction(&context, &ops, &action) == MIAOYUE_ADP_OK);
+    assert(state.last.local_sync_valid == 1U && state.last.local_sync == 1U);
+    action.value.local_sync = 2U;
+    assert(MiaoyueAdp_ExecuteAction(&context, &ops, &action) == MIAOYUE_ADP_ERR_RANGE);
+    action.type = MIAOYUE_ADP_ACTION_SET_RATE;
+    action.value.rate = 1U;
+    assert(MiaoyueAdp_ExecuteAction(&context, &ops, &action) == MIAOYUE_ADP_OK);
+    assert(state.last.local_sync_valid == 0U);
     puts("MIAOYUE_ADP_PARAMS_PASS");
     return 0;
 }

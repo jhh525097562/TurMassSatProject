@@ -58,6 +58,15 @@ int TK8710GetConfig(TK8710ConfigType type, void* params);
  * @return 0-成功, 非0-失败(ACM时表示异常天线位)
  */
 int TK8710Ctrl(TK8710CtrlType type, const void* params);
+/* Driver唤醒模块生命周期/IRQ路由，仅内部使用。 */
+uint8_t TK8710WakeupBusy(void);
+uint8_t TK8710WakeupOwnsIrq(void);
+int TK8710WakeupPrepareInit(void);
+void TK8710WakeupInitComplete(void);
+void TK8710WakeupResetComplete(void);
+uint8_t TK8710WakeupProcessIrq(void);
+void TK8710WakeupDispatchCompletion(void);
+
 int TK8710FastStartPrepare(uint8_t workType, uint8_t workMode);
 int TK8710FastStartTrigger(uint8_t workType);
 

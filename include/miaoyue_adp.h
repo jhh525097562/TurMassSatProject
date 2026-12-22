@@ -33,7 +33,8 @@ typedef enum {
     MIAOYUE_ADP_ACTION_SET_UTC,
     MIAOYUE_ADP_ACTION_SET_RF_TX_DC,
     MIAOYUE_ADP_ACTION_CONFIRM_TRIAL,
-    MIAOYUE_ADP_ACTION_EXIT_UPGRADE
+    MIAOYUE_ADP_ACTION_EXIT_UPGRADE,
+    MIAOYUE_ADP_ACTION_SET_SYNC_MODE
 } MiaoyueAdpActionType;
 
 typedef struct {
@@ -61,6 +62,7 @@ typedef struct {
         uint8_t tx_power;
         uint32_t frequency_hz;
         uint8_t rf_mask;
+        uint8_t local_sync; /* 0 external, 1 local */
         uint8_t data_transfer_enabled;
         uint32_t utc_seconds;
         MiaoyueAdpRegisterAction write_reg;
@@ -80,6 +82,8 @@ typedef struct {
     uint8_t rf_mask_valid;
     uint8_t frequency_valid;
     uint32_t frequency_hz;
+    uint8_t local_sync;
+    uint8_t local_sync_valid; /* partial configuration: 0 means unspecified */
 } MiaoyueAdpRuntimeParams;
 
 typedef struct {

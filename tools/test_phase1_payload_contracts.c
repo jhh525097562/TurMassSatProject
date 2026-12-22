@@ -69,6 +69,22 @@ int main(void)
     writeFailure=0;
     assert(ops.set_work_params(&ctx,&update)==0 && sets==2);
     assert(stored.center_freq_hz==473200000 && ctx.params.center_freq_hz==473200000);
+    /* A zero initialized partial command must keep the local default. */
+    assert(stored.local_sync_valid==1U && stored.local_sync==1U);
+    memset(&update,0,sizeof(update));
+    update.local_sync_valid=1U; update.local_sync=0U;
+    assert(ops.set_work_params(&ctx,&update)==0 && stored.local_sync==0U);
+    memset(&update,0,sizeof(update));
+    update.frequency_valid=1U; update.frequency_hz=506500000U;
+    assert(ops.set_work_params(&ctx,&update)==0 && stored.local_sync==0U);
+    update.local_sync_valid=1U; update.local_sync=2U;
+    {
+        unsigned before=sets;
+        assert(ops.set_work_params(&ctx,&update)<0 && sets==before);
+        assert(stored.local_sync==0U);
+    }
+    update.local_sync=1U;
+    assert(ops.set_work_params(&ctx,&update)==0 && stored.local_sync==1U);
     puts("PAYLOAD_CONTRACTS_PASS public9,null,missing_flash,confirmed_owned_copy,read_failure_no_write,write_failure_recovery");
     return 0;
 }

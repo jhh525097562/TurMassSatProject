@@ -477,6 +477,7 @@ int tk8710_rf_read(uint8_t rfSel, uint16_t addr, uint32_t* data)
  */
 int TK8710Init(const ChipConfig* initConfig)
 {
+    if (TK8710WakeupPrepareInit() != TK8710_OK) return TK8710_ERR;
     int ret;
     s_init_0 init0;
     s_init_5 init5;
@@ -719,6 +720,7 @@ int TK8710Init(const ChipConfig* initConfig)
     defaultLogConfig.level = TK8710_LOG_WARN;
     TK8710LogInit(&defaultLogConfig);
     
+    TK8710WakeupInitComplete();
     TK8710_LOG_CORE_INFO("TK8710 initialized successfully");
     return TK8710_OK;
 }
@@ -729,6 +731,34 @@ int TK8710Init(const ChipConfig* initConfig)
  * @param workMode 工作模式: 1=连续, 2=单次
  * @return 0-成功, 1-失败, 2-超时
  */
+/* Master sync direction is selected by the slot config.
+ * Local mode retains the TMS570 board's existing sync-output setting. */
+static int tk8710_configure_master_sync(const slotCfg_t* slotCfg)
+{
+    s_init_12 init12;
+    int ret;
+    if (slotCfg == NULL ||
+        (slotCfg->local_sync != TK8710_SYNC_MODE_LOCAL &&
+         slotCfg->local_sync != TK8710_SYNC_MODE_EXTERNAL)) {
+        return TK8710_ERR;
+    }
+
+    ret = TK8710ReadReg(TK8710_REG_TYPE_GLOBAL,
+                        MAC_BASE + offsetof(struct mac, init_12), &init12.data);
+    if (ret != TK8710_OK) return ret;
+    init12.data = TK8710_S_INIT_12_LS_EN_SET(init12.data, 1U);
+    init12.data = TK8710_S_INIT_12_LS_MASTER_SET(init12.data,
+        slotCfg->local_sync == TK8710_SYNC_MODE_LOCAL ? 1U : 0U);
+    ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL,
+                         MAC_BASE + offsetof(struct mac, init_12), init12.data);
+    if (ret == TK8710_OK) {
+        TK8710_LOG_CORE_INFO("Master sync mode=%s, init12=0x%08lX",
+            slotCfg->local_sync == TK8710_SYNC_MODE_LOCAL ? "local" : "external",
+            (unsigned long)init12.data);
+    }
+    return ret;
+}
+
 static int tk8710_start_once(uint8_t workType, uint8_t workMode)
 {
     int ret;
@@ -772,25 +802,8 @@ static int tk8710_start_once(uint8_t workType, uint8_t workMode)
             slotCfg_t* slotCfg = (slotCfg_t*)TK8710GetSlotConfig();
             slotCfg->msMode = TK8710_MODE_MASTER;
             
-            /* 配置init12寄存器，启用本地同步功能 */
-            {
-                s_init_12 init12;
-                ret = TK8710ReadReg(TK8710_REG_TYPE_GLOBAL, MAC_BASE + offsetof(struct mac, init_12), &init12.data);
-                if (ret == TK8710_OK) {
-                    init12.data = TK8710_S_INIT_12_LS_EN_SET(init12.data, 1U);
-                    init12.data = TK8710_S_INIT_12_LS_MASTER_SET(init12.data, 1U); //1表示Master模式启用本地同步，0表示Slave模式启用本地同步
-                    ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, MAC_BASE + offsetof(struct mac, init_12), init12.data);
-                    if (ret == TK8710_OK) {
-                        TK8710_LOG_DEBUG(TK8710_LOG_MODULE_CORE, "Set init12.ls_en = 1 for local sync mode");
-                    } else {
-                        TK8710_LOG_ERROR(TK8710_LOG_MODULE_CORE, "Failed to set init12.ls_en: %d", ret);
-                        return ret;
-                    }
-                } else {
-                    TK8710_LOG_ERROR(TK8710_LOG_MODULE_CORE, "Failed to read init12 register: %d", ret);
-                    return ret;
-                }
-            }
+            ret = tk8710_configure_master_sync(slotCfg);
+            if (ret != TK8710_OK) return ret;
 
             ret = tk8710ApplyIrqCtrl0ForStart(TK8710_MODE_MASTER,
                                               slotCfg,
@@ -903,6 +916,7 @@ static int tk8710_start_once(uint8_t workType, uint8_t workMode)
 
 int TK8710Start(uint8_t workType, uint8_t workMode)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     uint8_t enableSlaveBcnWatchdog =
         (workType == TK8710_MODE_SLAVE &&
          workMode == TK8710_WORK_MODE_CONTINUOUS) ? 1U : 0U;
@@ -955,6 +969,7 @@ void TK8710StartSlaveBcnWatchdog(void)
 
 void TK8710ProcessRuntimeWatchdog(void)
 {
+    if (TK8710WakeupOwnsIrq()) return;
     uint32_t nowMs;
     int ret;
 
@@ -1098,6 +1113,7 @@ int TK8710FastStart(uint8_t workType, uint8_t workMode)
 
 int TK8710FastStartPrepare(uint8_t workType, uint8_t workMode)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     int ret;
     slotCfg_t* slotCfg = (slotCfg_t*)TK8710GetSlotConfig();
     s_init_5 init5;
@@ -1118,7 +1134,6 @@ int TK8710FastStartPrepare(uint8_t workType, uint8_t workMode)
 
     if (workType == TK8710_MODE_MASTER) {
         uint32_t bcnBits;
-        s_init_12 init12;
         s_init_9 init9;
 
         if (slotCfg == NULL) return TK8710_ERR;
@@ -1155,16 +1170,7 @@ int TK8710FastStartPrepare(uint8_t workType, uint8_t workMode)
         ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL, 0x7814, bcnBits);
         if (ret != TK8710_OK) return ret;
 
-        ret = TK8710ReadReg(TK8710_REG_TYPE_GLOBAL,
-                            MAC_BASE + offsetof(struct mac, init_12),
-                            &init12.data);
-        if (ret != TK8710_OK) return ret;
-
-        init12.data = TK8710_S_INIT_12_LS_EN_SET(init12.data, 1U);
-        init12.data = TK8710_S_INIT_12_LS_MASTER_SET(init12.data, 1U);
-        ret = TK8710WriteReg(TK8710_REG_TYPE_GLOBAL,
-                             MAC_BASE + offsetof(struct mac, init_12),
-                             init12.data);
+        ret = tk8710_configure_master_sync(slotCfg);
         if (ret != TK8710_OK) return ret;
 
         ret = tk8710ApplyIrqCtrl0ForStart(TK8710_MODE_MASTER,
@@ -1209,6 +1215,7 @@ int TK8710FastStartPrepare(uint8_t workType, uint8_t workMode)
 
 int TK8710FastStartTrigger(uint8_t workType)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     int ret;
 
     if (workType == TK8710_MODE_MASTER || workType == TK8710_MODE_LOOPBACK) {
@@ -1250,6 +1257,7 @@ int TK8710FastStartTrigger(uint8_t workType)
  */
 int TK8710RfConfig(const ChiprfConfig* initrfConfig)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     int ret;
     int i;
     s_tx_config_29 txConfig29;
@@ -1540,6 +1548,7 @@ int TK8710Txbcnctl(uint8_t bcnantennasel, uint8_t bcnbits)
  */
 int TK8710Reset(uint8_t rstType)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     int ret;
     uint8_t resetConfig = 0;
 
@@ -1563,6 +1572,7 @@ int TK8710Reset(uint8_t rstType)
     
     /* 调用HAL层SPI复位命令 */
     ret = TK8710SpiReset(resetConfig);
+    if (ret == 0) TK8710WakeupResetComplete();
     
     return (ret == 0) ? TK8710_OK : TK8710_ERR;
 }

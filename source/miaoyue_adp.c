@@ -222,6 +222,14 @@ int MiaoyueAdp_ExecuteAction(MiaoyueAdpContext *context,
             context->pending_params.frequency_valid = 1U;
             return CallSetWorkParams(context, ops);
 
+        case MIAOYUE_ADP_ACTION_SET_SYNC_MODE:
+            if (action->value.local_sync > 1U) {
+                return MIAOYUE_ADP_ERR_RANGE;
+            }
+            context->pending_params.local_sync = action->value.local_sync;
+            context->pending_params.local_sync_valid = 1U;
+            return CallSetWorkParams(context, ops);
+
         case MIAOYUE_ADP_ACTION_SET_RF_MASK:
             context->pending_params.rf_mask = action->value.rf_mask;
             context->pending_params.rf_mask_valid = 1U;

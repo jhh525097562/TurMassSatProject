@@ -23,6 +23,7 @@
 #include "../port/tk8710_tms570.h"
 #endif
 #include "driver/tk8710_log.h"
+#include "trm_acm_pps.h"
 #include <stddef.h>
 #include <string.h>
 #include <stdio.h>
@@ -84,7 +85,7 @@ static uint8_t g_sweepPointRetryCount = 0U;
 
 #define TRM_ACM_DEFAULT_CALIB_COUNT       1
 #define TRM_ACM_DEFAULT_SNR_THRESHOLD     28
-#define TRM_ACM_DEFAULT_RESTART_ADVANCE_US 90
+#define TRM_ACM_DEFAULT_RESTART_ADVANCE_US 400
 #define TRM_ACM_DEFAULT_GUARD_US          1000
 #define TRM_ACM_BUSY_WAIT_US              2000
 #define TRM_ACM_S0_PERIOD_WARN_US         5000
@@ -100,6 +101,11 @@ typedef struct {
     uint32_t completedCount;
 } TRM_AcmCalibState;
 
+#define TRM_ACM_CALIB_TIME_BUDGET_US 28000U
+#define TRM_ACM_MAX_CONSECUTIVE_FAILURES 20U
+static TrmAcmPpsClock g_acmPpsClock;
+static uint32_t g_acmFailureCount;
+static uint8_t g_acmShutdown;
 static volatile TRM_AcmCalibState g_acmCalibState = {
     .pending = 0,
     .running = 0,
@@ -219,6 +225,11 @@ int TRM_Init(const TRM_InitConfig* config)
 
     TRM_SatelliteInit(&g_trmCtx.config);
     
+    g_acmCalibState.pending = 0;
+    g_acmCalibState.running = 0;
+    g_acmShutdown = 0;
+    g_acmFailureCount = 0;
+    (void)TRM_SetAcmPpsSchedule(0, 0);
     g_trmCtx.state = TRM_STATE_INIT;
     TRM_LOG_INFO("TRM system initialized, state: INIT");
     
@@ -261,6 +272,8 @@ int TRM_Deinit(void)
 
     TRM_SatelliteDeinit();
     
+    g_acmCalibState.pending = 0;
+    g_acmCalibState.running = 0;
     g_trmCtx.state = TRM_STATE_UNINIT;
     TRM_LOG_INFO("TRM system cleaned, state: UNINIT");
     
@@ -316,6 +329,37 @@ uint32_t TRM_GetCurrentFrame(void)
     return g_trmCurrentFrame;
 }
 
+int TRM_SetAcmPpsSchedule(uint32_t frameCount, uint8_t rateCount)
+{
+    if ((frameCount == 0U) != (rateCount == 0U) || rateCount > 4U) {
+        return TRM_ERR_PARAM;
+    }
+    if (g_acmCalibState.pending || g_acmCalibState.running) return TRM_ERR_STATE;
+    memset(&g_acmPpsClock, 0, sizeof(g_acmPpsClock));
+    g_acmPpsClock.cycle_count = frameCount;
+    g_acmPpsClock.rate_count = rateCount;
+    return TRM_OK;
+}
+
+uint8_t TRM_IsShutdownRequested(void)
+{
+    return g_acmShutdown;
+}
+
+uint32_t TRM_GetAcmConsecutiveFailureCount(void)
+{
+    return g_acmFailureCount;
+}
+
+static void TRM_RecordAcmOutcome(int result)
+{
+    if (result > 0) {
+        g_acmFailureCount = 0;
+    } else if (++g_acmFailureCount >= TRM_ACM_MAX_CONSECUTIVE_FAILURES) {
+        g_acmShutdown = 1;
+    }
+}
+
 int TRM_RequestAcmCalibration(const TRM_AcmCalibRequest* request)
 {
     TRM_AcmCalibRequest normalized;
@@ -325,10 +369,20 @@ int TRM_RequestAcmCalibration(const TRM_AcmCalibRequest* request)
         return TRM_ERR_STATE;
     }
 
-    if (g_acmCalibState.pending || g_acmCalibState.running) {
+    if (g_acmShutdown || g_acmCalibState.pending || g_acmCalibState.running) {
         TRM_LOG_WARN("TRM: ACM calibration request rejected, pending=%d running=%d",
                      g_acmCalibState.pending, g_acmCalibState.running);
         return TRM_ERR_STATE;
+    }
+
+    {
+        const slotCfg_t* slotCfg = TK8710GetSlotConfig();
+        if (slotCfg != NULL && slotCfg->local_sync == TK8710_SYNC_MODE_EXTERNAL &&
+            (g_acmPpsClock.cycle_count == 0U ||
+             g_acmPpsClock.rate_count != slotCfg->rateCount)) {
+            TRM_LOG_WARN("TRM: external-sync ACM requires a configured PPS cycle");
+            return TRM_ERR_STATE;
+        }
     }
 
     if (request != NULL) {
@@ -776,6 +830,13 @@ static void TRM_OnDriverSlotEndAdapter(TK8710IrqResult* irqResult)
     
     switch (irqResult->irq_type) {
         case TK8710_IRQ_S0:
+            if (g_acmPpsClock.cycle_count != 0U &&
+                TK8710GetSlotConfig() != NULL &&
+                TK8710GetSlotConfig()->local_sync == TK8710_SYNC_MODE_EXTERNAL &&
+                TrmAcmPpsObserveS0(&g_acmPpsClock, irqResult->currentRateIndex) != 0) {
+                g_acmShutdown = 1;
+                g_acmCalibState.pending = 0;
+            }
             slotType = 0; slotIndex = 0;  /* BCN时隙 */
             break;
         case TK8710_IRQ_S2:
@@ -991,6 +1052,7 @@ static void TRM_OnDriverTxSlot(uint8_t slotIndex, uint8_t maxUserCount, TK8710Ir
 {
     TRM_LOG_DEBUG("TRM: TxSlot: slot=%d, maxUsers=%d\n", slotIndex, maxUserCount);
 
+    if (g_sweepState.sweep_active || g_acmShutdown) return;
     TRM_SatelliteProcessTxSlot(maxUserCount, irqResult);
     maxUserCount = TRM_SatelliteLimitTxUserCount(maxUserCount);
     
@@ -1095,6 +1157,15 @@ static uint32_t TRM_WaitUntilUs(uint64_t targetUs)
     return (uint32_t)(nowUs - targetUs);
 }
 
+static int TRM_AcmDriverFailure(uint8_t ppsScheduled)
+{
+    g_acmCalibState.running = 0;
+    g_acmCalibState.lastResult = TRM_ERR_DRIVER;
+    TRM_RecordAcmOutcome(0);
+    if (ppsScheduled) g_acmShutdown = 1;
+    return TRM_ERR_DRIVER;
+}
+
 static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
 {
     const slotCfg_t* slotCfg;
@@ -1104,6 +1175,7 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     uint64_t startUs;
     uint64_t endUs;
     uint64_t slot3EndUs;
+    uint8_t ppsScheduled;
     uint64_t restartTargetUs;
     uint64_t fastStartBeginUs;
     uint64_t fastStartEndUs;
@@ -1126,11 +1198,7 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     int calibRet;
     int ret;
 
-    if (!g_acmCalibState.pending || g_acmCalibState.running) {
-        return TRM_ERR_STATE;
-    }
-
-    if (g_trmMaxFrameCount == 0 || TRM_GetSuperFramePosition() != g_trmMaxFrameCount) {
+    if (g_acmShutdown || !g_acmCalibState.pending || g_acmCalibState.running) {
         return TRM_ERR_STATE;
     }
 
@@ -1144,6 +1212,18 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
         TRM_LOG_WARN("TRM: ACM calibration rejected, invalid slot config or mode");
         return TRM_ERR_STATE;
     }
+    ppsScheduled = (slotCfg->local_sync == TK8710_SYNC_MODE_EXTERNAL);
+    if (ppsScheduled) {
+        if (g_acmPpsClock.cycle_count == 0U ||
+            g_acmPpsClock.rate_count != slotCfg->rateCount ||
+            irqResult == NULL ||
+            !TrmAcmPpsIsLastFrame(&g_acmPpsClock, irqResult->currentRateIndex)) {
+            return TRM_ERR_STATE;
+        }
+    } else if (g_trmMaxFrameCount == 0 || TRM_GetSuperFramePosition() != g_trmMaxFrameCount) {
+        return TRM_ERR_STATE;
+    }
+
     memcpy(&slotCfgBeforeAcm, slotCfg, sizeof(slotCfgBeforeAcm));
 
     slot3Us = TRM_GetAcmSlot3WindowUs(slotCfg, irqResult);
@@ -1153,6 +1233,34 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     }
 
     request = g_acmCalibState.request;
+    TK8710GetS0PeriodStats(&s0BeforeTimeUs, &s0BeforePeriodUs, &s0BeforeCount);
+    startUs = TK8710GetMonotonicTimeUs();
+    slot3EndUs = startUs + slot3Us;
+    if (ppsScheduled) {
+        uint32_t obv2, obv3;
+        uint64_t anchor;
+        uint64_t budget = (uint64_t)TRM_ACM_CALIB_TIME_BUDGET_US * request.calibCount +
+                          request.guardUs + request.restartAdvanceUs;
+        if (slotCfg->local_sync != TK8710_SYNC_MODE_EXTERNAL ||
+            slotCfg->rateCount != g_acmPpsClock.rate_count || !s0BeforeTimeUs ||
+            TK8710ReadReg(TK8710_REG_TYPE_GLOBAL, MAC_BASE + offsetof(struct mac, obv_2),
+                          &obv2) != TK8710_OK ||
+            TK8710ReadReg(TK8710_REG_TYPE_GLOBAL, MAC_BASE + offsetof(struct mac, obv_3),
+                          &obv3) != TK8710_OK) {
+            g_acmCalibState.pending = 0;
+            return TRM_AcmDriverFailure(ppsScheduled);
+        }
+        /* S0 timestamp marks the end of BCN. S1 can be empty. */
+        anchor = s0BeforeTimeUs + TK8710_S_OBV_2_S1_LEN_GET(obv2) +
+                 TK8710_S_OBV_3_S2_LEN_GET(obv3) + slot3Us;
+        if (anchor < slot3EndUs) slot3EndUs = anchor;
+        if (!TrmAcmPpsHasTime(TK8710GetTimeUs(), slot3EndUs, budget)) {
+            /* Do not leave a request pending forever on a short S3. */
+            g_acmCalibState.pending = 0;
+            g_acmCalibState.lastResult = TRM_ERR_STATE;
+            return TRM_ERR_STATE;
+        }
+    }
     g_acmCalibState.pending = 0;
     g_acmCalibState.running = 1;
 
@@ -1160,9 +1268,6 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     acmParam.snrThreshold = request.snrThreshold;
     acmParam.snrPassCount = 0;
 
-    TK8710GetS0PeriodStats(&s0BeforeTimeUs, &s0BeforePeriodUs, &s0BeforeCount);
-
-    startUs = TK8710GetTimeUs();
     TRM_LOG_INFO("TRM: ACM calibration starts at last-frame S2 end, slot3 window=%u us, "
                  "s0PeriodBefore=%u us, s0CountBefore=%u",
                  slot3Us, s0BeforePeriodUs, s0BeforeCount);
@@ -1181,19 +1286,15 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     elapsedUs = (uint32_t)(endUs - startUs);
     g_acmCalibState.lastElapsedUs = elapsedUs;
     g_acmCalibState.lastResult = calibRet;
-    slot3EndUs = startUs + slot3Us;
 
     if (calibRet < 0) {
         TRM_LOG_ERROR("TRM: ACM calibration failed: ret=%d elapsed=%u us", calibRet, elapsedUs);
-        g_acmCalibState.running = 0;
-        return TRM_ERR_DRIVER;
+        return TRM_AcmDriverFailure(ppsScheduled);
     }
     if (calibRet > 0) {
         if (TK8710GetLastAcmCalibrationFactors(&factors) != TK8710_OK) {
             TRM_LOG_ERROR("TRM: ACM calibration succeeded but result readback failed");
-            g_acmCalibState.lastResult = TRM_ERR_DRIVER;
-            g_acmCalibState.running = 0;
-            return TRM_ERR_DRIVER;
+            return TRM_AcmDriverFailure(ppsScheduled);
         }
         factorsValid = 1U;
     } else {
@@ -1203,8 +1304,7 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     ret = TRM_RefreshAcmSlotConfig(&slotCfgBeforeAcm);
     if (ret != TK8710_OK) {
         TRM_LOG_ERROR("TRM: Failed to refresh slot config after ACM: %d", ret);
-        g_acmCalibState.running = 0;
-        return TRM_ERR_DRIVER;
+        return TRM_AcmDriverFailure(ppsScheduled);
     }
     slot3AfterRefreshUs = TRM_ReadAcmSlot3LenUs();
     if (slot3AfterRefreshUs != slot3Us) {
@@ -1215,7 +1315,13 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
                      slot3Us, slot3AfterCalibUs, slot3AfterRefreshUs);
     }
 
-    if (slot3Us > elapsedUs + request.restartAdvanceUs + request.guardUs) {
+    if (ppsScheduled) {
+        /* Arm rate zero before the external edge, without a local busy wait. */
+        restartTargetUs = TK8710GetTimeUs();
+        if (TK8710AdvanceRateAfterS3() != TK8710_OK) {
+            return TRM_AcmDriverFailure(ppsScheduled);
+        }
+    } else if (slot3Us > elapsedUs + request.restartAdvanceUs + request.guardUs) {
         restartTargetUs = slot3EndUs - request.restartAdvanceUs;
         {
             uint64_t nowUs = TK8710GetTimeUs();
@@ -1232,14 +1338,17 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     ret = TK8710FastStartPrepare(TK8710_MODE_MASTER, TK8710_WORK_MODE_CONTINUOUS);
     if (ret != TK8710_OK) {
         TRM_LOG_ERROR("TRM: Failed to prepare fast restart after ACM: %d", ret);
-        g_acmCalibState.running = 0;
-        return TRM_ERR_DRIVER;
+        return TRM_AcmDriverFailure(ppsScheduled);
     }
 
-    triggerLateUs = TRM_WaitUntilUs(restartTargetUs);
+    if (ppsScheduled && !TrmAcmPpsHasTime(TK8710GetTimeUs(), slot3EndUs, request.guardUs)) {
+        return TRM_AcmDriverFailure(ppsScheduled);
+    }
+    triggerLateUs = ppsScheduled ? 0U : TRM_WaitUntilUs(restartTargetUs);
     fastStartBeginUs = TK8710GetTimeUs();
     ret = TK8710FastStartTrigger(TK8710_MODE_MASTER);
     fastStartEndUs = TK8710GetTimeUs();
+    if (ppsScheduled && fastStartEndUs >= slot3EndUs) ret = TK8710_ERR;
     irqAfterStart = TK8710GetIrqStatus();
     TK8710GetS0PeriodStats(&s0AfterStartTimeUs, &s0AfterStartPeriodUs, &s0AfterStartCount);
     g_acmFastStartEndUs = fastStartEndUs;
@@ -1249,15 +1358,12 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     g_acmS0MonitorRemaining = 4;
     if (ret != TK8710_OK) {
         TRM_LOG_ERROR("TRM: Failed to trigger fast restart after ACM: %d", ret);
-        g_acmCalibState.running = 0;
-        return TRM_ERR_DRIVER;
+        return TRM_AcmDriverFailure(ppsScheduled);
     }
 
-    ret = TK8710AdvanceRateAfterS3();
-    if (ret != TK8710_OK) {
-        TRM_LOG_ERROR("TRM: Failed to advance rate after ACM: %d", ret);
-        g_acmCalibState.running = 0;
-        return TRM_ERR_DRIVER;
+    if (!ppsScheduled && TK8710AdvanceRateAfterS3() != TK8710_OK) {
+        TRM_LOG_ERROR("TRM: Failed to advance rate after ACM");
+        return TRM_AcmDriverFailure(ppsScheduled);
     }
 
     TRM_CompleteVirtualS3();
@@ -1277,6 +1383,7 @@ static int TRM_TryRunAcmCalibrationAtS2(TK8710IrqResult* irqResult)
     if (factorsValid != 0U) {
         TRM_PublishAcmCalibrationResult(&factors, (uint8_t)calibRet, calibRet);
     }
+    TRM_RecordAcmOutcome(calibRet);
     g_acmCalibState.completedCount++;
     g_acmCalibState.running = 0;
 
