@@ -53,6 +53,7 @@
 /* 时隙配置全局变量 - 默认配置参考test_Driver_TRM_main_3506.c */
 static slotCfg_t g_slotCfg = {
     /* 基本参数 */
+    .local_sync = TK8710_SYNC_MODE_LOCAL,
     .msMode = TK8710_MODE_MASTER,        /* 主模式 */
     .plCrcEn = 0,                         /* 使能CRC校验 */
     .rateCount = 1,                       /* 速率个数，设置为1个速率模式 */
@@ -863,6 +864,7 @@ uint8_t TK8710GetTxBeamCtrlMode(void)
  */
 int TK8710SetConfig(TK8710ConfigType type, const void* params)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     if (params == NULL) {
         TK8710_LOG_CONFIG_ERROR("Config params is NULL for type %d", type);
         return TK8710_ERR;
@@ -881,7 +883,9 @@ int TK8710SetConfig(TK8710ConfigType type, const void* params)
             uint32_t macConfig0Data;
             uint32_t macConfig1Data;
             
-            if (slotCfg == NULL) {
+            if (slotCfg == NULL ||
+                (slotCfg->local_sync != TK8710_SYNC_MODE_LOCAL &&
+                 slotCfg->local_sync != TK8710_SYNC_MODE_EXTERNAL)) {
                 return TK8710_ERR;
             }
             
@@ -1170,6 +1174,7 @@ int TK8710GetConfig(TK8710ConfigType type, void* params)
             
             /* 从全局状态获取主从模式 */
             slotCfg->msMode = TK8710GetWorkType();
+            slotCfg->local_sync = g_slotCfg.local_sync;
             
             return TK8710_OK;
         }
@@ -1194,6 +1199,7 @@ int TK8710GetConfig(TK8710ConfigType type, void* params)
  */
 int TK8710Ctrl(TK8710CtrlType type, const void* params)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     switch (type) {
         case TK8710_CTRL_TYPE_ACM_START:
         {
@@ -1228,15 +1234,14 @@ int TK8710Ctrl(TK8710CtrlType type, const void* params)
         
         case TK8710_CTRL_TYPE_SEND_WAKEUP:
         {
-            wakeUpParam_t* wakeUpParam = (wakeUpParam_t*)params;
-            
-            if (wakeUpParam == NULL) {
-                return TK8710_ERR;
-            }
-            
-            /* TODO: 实现唤醒信号发送逻辑 */
-            (void)wakeUpParam;
-            return TK8710_OK;
+            const wakeUpParam_t* wake = (const wakeUpParam_t*)params;
+            if (wake == NULL || wake->wakeUpMode < TK8710_WAKEUP_MODE_1 ||
+                wake->wakeUpMode > TK8710_WAKEUP_MODE_3 ||
+                wake->wakeUpLen > 0xffffffU) return TK8710_ERR;
+            /* Legacy register control. Managed TX uses TK8710SendWakeup. */
+            return TK8710WriteReg(TK8710_REG_TYPE_GLOBAL,
+                                  MAC_BASE + offsetof(struct mac, wakeup_ctrl),
+                                  TK8710_S_WAKEUP_CTRL_ENCODE(wake->wakeUpLen, wake->wakeUpMode));
         }
         
         default:
@@ -1260,6 +1265,7 @@ int TK8710Ctrl(TK8710CtrlType type, const void* params)
 int TK8710DebugCtrl(TK8710DebugCtrlType ctrlType, CtrlOptType optType,
                     const void* inputParams, void* outputParams)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     switch (ctrlType) {
         case TK8710_DBG_TYPE_TX_TONE:
         {

@@ -1564,6 +1564,28 @@ uint64_t TK8710GetTimeUs(void)
     return elapsedTicks / TK8710_TMS570_RTI_TICKS_PER_US;
 }
 
+uint64_t TK8710GetMonotonicTimeUs(void)
+{
+    return TK8710GetTimeUs();
+}
+
+/* Single consumer in the polled driver. Use RTI jitter to vary padding. */
+int TK8710GetRandomBytes(uint8_t* data, size_t len)
+{
+    static uint32_t state = 0x8710570U;
+    size_t i;
+    if (data == NULL && len != 0U) return -1;
+    state ^= (uint32_t)TK8710GetTimeUs();
+    if (state == 0U) state = 1U;
+    for (i = 0; i < len; ++i) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        data[i] = (uint8_t)state;
+    }
+    return 0;
+}
+
 void TK8710EnterCritical(void)
 {
     _disable_IRQ_interrupt_();

@@ -193,6 +193,9 @@ void TK8710Rk3506Cleanup(void);
  * @note 平台相关，需要在不同平台实现
  */
 uint64_t TK8710GetTimeUs(void);
+uint64_t TK8710GetMonotonicTimeUs(void);
+/* Non-cryptographic padding and RF scheduling only. */
+int TK8710GetRandomBytes(uint8_t* data, size_t len);
 
 /**
  * @brief GPIO control function (similar to gpioset command)

@@ -225,6 +225,9 @@ static SatPayloadResult SatPayloadValidateParams(const SatPayloadWorkParams* par
         (params->rateCount == 0U) ||
         (params->rateCount > SAT_PAYLOAD_MAX_RATES) ||
         (params->bcnBits > 31U) ||
+        (params->localSyncValid > 1U) ||
+        ((params->localSyncValid != 0U) &&
+         (params->localSync > TK8710_SYNC_MODE_LOCAL)) ||
         (params->maxFrameCount == 0U) ||
         (params->maxFrameCount > SAT_PAYLOAD_SLOT_MAX_SUPER_FRAMES)) {
         return SAT_PAYLOAD_ERR_PARAM;
@@ -368,6 +371,11 @@ static SatPayloadResult SatPayloadBuildSlotConfig(SatPayloadWorkParams* params,
                      (unsigned long)calculated->dlGap);
     }
 
+    if (TRM_SetAcmPpsSchedule(
+            params->localSync == TK8710_SYNC_MODE_EXTERNAL ? calcOutput.frameCount : 0U,
+            params->localSync == TK8710_SYNC_MODE_EXTERNAL ? params->rateCount : 0U) != TRM_OK) {
+        return SAT_PAYLOAD_ERR_DRIVER;
+    }
     TRM_LOG_INFO("SAT APP slot period: raw=%lu adjusted=%lu frames=%lu addedGap=%lu",
                  (unsigned long)calcOutput.totalRawPeriod,
                  (unsigned long)calcOutput.framePeriod,
@@ -738,6 +746,7 @@ static SatPayloadResult SatPayloadStartSensitivity(const SatPayloadWorkParams* p
         return SAT_PAYLOAD_ERR_DRIVER;
     }
     cfg.msMode = TK8710_MODE_SLAVE;
+    cfg.local_sync = TK8710_SYNC_MODE_EXTERNAL;
     cfg.plCrcEn = 1U;
     cfg.antEn = 0xFFU;
     cfg.rfSel = 0xFFU;
@@ -1158,6 +1167,14 @@ void SatPayloadApp_Process(void)
     TRM_SweepResultInfo sweepInfo;
 
     if (g_sensitivityActive == 0U) {
+        if (g_satPayload.halActive && TRM_IsShutdownRequested() &&
+            g_satPayload.state != SAT_PAYLOAD_STATE_FAULT) {
+            TRM_LOG_ERROR("ACM sync or calibration fault, consecutive failures=%lu",
+                          (unsigned long)TRM_GetAcmConsecutiveFailureCount());
+            (void)SatPayloadApp_Stop();
+            g_satPayload.state = SAT_PAYLOAD_STATE_FAULT;
+            return;
+        }
         TRM_ProcessBackground();
     }
 
@@ -1281,11 +1298,16 @@ SatPayloadResult SatPayloadApp_SetWorkParams(const SatPayloadWorkParams* params)
     SatPayloadResult result = SatPayloadValidateParams(params);
     if (result == SAT_PAYLOAD_OK) {
         g_satPayload.pendingParams = *params;
+        if (params->localSyncValid == 0U) {
+            g_satPayload.pendingParams.localSync = TK8710_SYNC_MODE_LOCAL;
+        }
+        g_satPayload.pendingParams.localSyncValid = 1U;
         g_satPayload.pendingValid = 1U;
-        TRM_LOG_INFO("SAT APP work params accepted: freq=%lu rate=%u rfMask=0x%02X",
+        TRM_LOG_INFO("SAT APP work params accepted: freq=%lu rate=%u rfMask=0x%02X localSync=%u",
                      (unsigned long)params->centerFreqHz,
                      (unsigned int)params->rates[0].rateMode,
-                     (unsigned int)params->rfMask);
+                     (unsigned int)params->rfMask,
+                     (unsigned int)g_satPayload.pendingParams.localSync);
     } else {
         TRM_LOG_WARN("SAT APP work params rejected: result=%d", result);
     }

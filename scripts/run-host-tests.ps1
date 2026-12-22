@@ -30,12 +30,15 @@ try {
         @{Name='spi3_diagnostic'; Source=@('tests/spi3_cs_test.c'); Extra=@('-flto','-DTK8710_TMS570_PAYLOAD_ONLY','-DTK8710_REGISTER_RW_TEST','-Irk3506_8710/inc/driver','-Irk3506_8710/port')},
         @{Name='core_init'; Source=@('tests/core_init_test.c'); Extra=@('-flto','-Irk3506_8710/inc/driver','-Irk3506_8710/port')},
         @{Name='register_rw'; Source=@('tests/register_rw_test.c'); Extra=@('-flto','-DTK8710_REGISTER_RW_TEST','-Irk3506_8710/inc/driver','-Irk3506_8710/port')},
-        @{Name='acm_watchdog'; Source=@('tests/acm_watchdog_test.c'); Extra=@('-flto','-Irk3506_8710/inc/driver','-Irk3506_8710/port')}
+        @{Name='acm_watchdog'; Source=@('tests/acm_watchdog_test.c'); Extra=@('-D__USE_MINGW_ANSI_STDIO=1','-flto','-Irk3506_8710/inc/driver','-Irk3506_8710/port')}
     )
     foreach ($case in $cases) {
         $exe = 'tmp/v08/' + $case.Name + '.exe'
         if ($case.Name -notin @('adc_telemetry', 'param_store', 'emif_sram', 'external_sram')) {
             $case.Source += 'source/resource_usage.c'
+        }
+        if ($case.Name -in @('core_init', 'register_rw', 'acm_watchdog')) {
+            $case.Source += 'rk3506_8710/src/driver/tk8710_wakeup.c'
         }
         & gcc @flags @($case.Extra) @($case.Source) -o $exe
         if ($LASTEXITCODE -ne 0) { throw "Compile failed: $($case.Name)" }

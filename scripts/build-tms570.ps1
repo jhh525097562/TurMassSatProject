@@ -5,6 +5,12 @@ param(
 
     [switch]$Clean,
 
+    # Compatibility with earlier invocation; v1.6 gaps are always active.
+    [switch]$UseV16BcnGaps,
+
+    # Compatibility; ACM scheduling follows the runtime sync mode.
+    [switch]$UseAcmPpsSchedule,
+
     [string]$CcsRoot,
 
     [string]$CgtRoot,
@@ -194,7 +200,7 @@ if ($LASTEXITCODE -ne 0) {
 
 if ((-not $RollbackVersion) -and (-not $RegisterRwTest) -and (-not $DataTransferPatternTest) -and (Test-Path -LiteralPath $makefile)) {
     if ($FpgaSelfTest -or $DataTransferSpi2SlaveTest) {
-        throw "-FpgaSelfTest and -DataTransferSpi2SlaveTest are supported by the direct armcl build fallback only. Remove generated makefiles or rebuild from CCS with matching defines."
+        throw "Test and optional radio switches are supported by the direct armcl build fallback only. Remove generated makefiles or rebuild from CCS with matching defines."
     }
     $target = if ($Clean) { 'clean' } else { 'all' }
     & $gmake -C $buildDir $target
@@ -235,6 +241,7 @@ $sourceFiles = @(
     'rk3506_8710/src/driver/tk8710_config.c',
     'rk3506_8710/src/driver/tk8710_core.c',
     'rk3506_8710/src/driver/tk8710_irq.c',
+    'rk3506_8710/src/driver/tk8710_wakeup.c',
     'rk3506_8710/src/driver/tk8710_log.c',
     'rk3506_8710/src/driver/tk8710_reg_pack.c',
     'rk3506_8710/src/hal/hal_api.c',

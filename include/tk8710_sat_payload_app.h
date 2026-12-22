@@ -77,7 +77,7 @@ typedef struct {
     uint8_t bcnBits;
     uint8_t txBcnAntennaMask;
     uint8_t plCrcEnable;
-    uint8_t localSync;
+    uint8_t localSync; /* 0: external, 1: local */
     uint32_t rxDelay;
     uint32_t mdAgc;
     uint32_t maxFrameCount;
@@ -88,6 +88,7 @@ typedef struct {
     uint8_t toneGain;
     uint8_t acmCalibCount;
     uint8_t acmSnrThreshold;
+    uint8_t localSyncValid; /* 0: omitted (default local), 1: use localSync */
 } SatPayloadWorkParams;
 
 typedef struct {

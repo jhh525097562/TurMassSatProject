@@ -10,6 +10,7 @@
 #include "tx_frame_log.h"
 #include "fpga_param_store.h"
 #include "tk8710_sat_payload_app.h"
+#include "driver/tk8710_types.h"
 
 #if !defined(FPGA_PROTOCOL_HOST_TEST)
 #include "mibspi.h"
@@ -726,6 +727,8 @@ static void FpgaLoadAndIncrementResetCount(void)
 static void FpgaInitDefaultParams(SatPayloadWorkParams *params)
 {
     (void)memset(params, 0, sizeof(*params));
+    params->localSync = TK8710_SYNC_MODE_LOCAL;
+    params->localSyncValid = 1U;
     params->centerFreqHz = DEFAULT_FREQ;
     params->rateCount = DEFAULT_RATE_COUNT;
     params->rates[0].rateMode = DEFAULT_RATE_MODE;

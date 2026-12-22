@@ -108,6 +108,22 @@ static TK8710UserInfoBuffer g_userInfoTxBuffers[128] = {0}; /* 发送用户波�
 /* ANoise获取计数器 */
 static uint32_t g_aNoiseGetCount = 0;
 #define TK8710_ANOISE_STUCK_THRESHOLD 15U
+static uint8_t g_abnormalRfChannelMask;
+
+int TK8710GetAbnormalRfChannelStatus(uint8_t* channelMask, uint8_t* channelCount)
+{
+    uint8_t mask = g_abnormalRfChannelMask;
+    uint8_t count = 0U;
+    if (channelMask == NULL || channelCount == NULL) return TK8710_ERR_PARAM;
+    *channelMask = mask;
+    while (mask != 0U) {
+        mask &= (uint8_t)(mask - 1U);
+        ++count;
+    }
+    *channelCount = count;
+    return TK8710_OK;
+}
+
 static uint32_t g_aNoisePrevious[TK8710_MAX_ANTENNAS] = {0};
 static uint8_t g_aNoiseSameCount[TK8710_MAX_ANTENNAS] = {0};
 
@@ -170,7 +186,6 @@ static int TK8710PadTxUserData(TK8710TxBuffer* txBuffer,
                                uint16_t expectedLen)
 {
     uint16_t oldLen;
-    uint16_t i;
     uint8_t* newData;
 
     if (txBuffer == NULL || txBuffer->data == NULL) {
@@ -199,11 +214,13 @@ static int TK8710PadTxUserData(TK8710TxBuffer* txBuffer,
         return TK8710_ERR;
     }
 
+#if !defined(PLATFORM_TMS570)
     memcpy(newData, txBuffer->data, oldLen);
-    for (i = oldLen; i < expectedLen; i++) {
-        newData[i] = (uint8_t)(0xA5U ^ userIndex ^ (uint8_t)i);
+#endif
+    if (TK8710GetRandomBytes(newData + oldLen, expectedLen - oldLen) != 0) {
+        TK8710_IRQ_FREE(newData);
+        return TK8710_ERR;
     }
-
 #if !defined(PLATFORM_TMS570)
     TK8710_FREE(txBuffer->data);
     txBuffer->data = newData;
@@ -322,6 +339,7 @@ static void tk8710_reset_anoise_channel_detection(void)
     memset(g_aNoisePrevious, 0, sizeof(g_aNoisePrevious));
     memset(g_aNoiseSameCount, 0, sizeof(g_aNoiseSameCount));
     g_aNoiseGetCount = 0U;
+    g_abnormalRfChannelMask = 0U;
 }
 
 static void tk8710_detect_stuck_anoise_channels(void)
@@ -388,6 +406,7 @@ static void tk8710_detect_stuck_anoise_channels(void)
         return;
     }
 
+    g_abnormalRfChannelMask |= abnormalMask;
     ((slotCfg_t*)slotCfg)->antEn =
         (uint8_t)(slotCfg->antEn & (uint8_t)~abnormalMask);
     ((slotCfg_t*)slotCfg)->rfSel =
@@ -560,6 +579,11 @@ void TK8710_IRQHandler(void)
     
     /* 设置中断处理进行标志 */
     g_irqInProgress = 1;
+    if (TK8710WakeupProcessIrq()) {
+        g_irqInProgress = 0;
+        TK8710WakeupDispatchCompletion();
+        return;
+    }
     
     /* 1. 读取中断状态寄存器 */
     ret = TK8710ReadReg(TK8710_REG_TYPE_GLOBAL, 
@@ -1764,6 +1788,7 @@ int TK8710ClearTxUserData(uint8_t userIndex)
  */
 int TK8710SetTxData(TK8710DownlinkType downlinkType, uint8_t index, const uint8_t* data, uint16_t dataLen, uint8_t txPower, uint8_t beamType)
 {
+    if (TK8710WakeupBusy()) return TK8710_ERR;
     if (downlinkType == TK8710_DOWNLINK_A) {
         /* 下行1 (广播数据) */
         if (index >= 16 || data == NULL || dataLen == 0) {
