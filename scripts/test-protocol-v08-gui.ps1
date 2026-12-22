@@ -148,6 +148,7 @@ try {
     }
     function Send([int]$cmd,[byte[]]$p,[string]$expected='RC OK') {
         [byte[]]$f=0x76,0x25,$cmd,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0
+        if($cmd -in @(1,2,3,4,6,7,9,12)){$f[4]=0}
         for($j=0;$j -lt $p.Length;$j++){ $f[$j+3]=$p[$j] }
         $sum=0; for($j=2;$j -le 8;$j++){$sum+=$f[$j]};$f[9]=$sum -band 255
         Raw $f $expected
@@ -252,19 +253,20 @@ try {
         Raw @(0x75,0x25,1,2,0,0,0,0,0,3) 'RC ERR header'
         $tm=Tm;Check ($tm[20] -eq 7) 'bad checksum and header preserve mode'
         foreach($dc in @(@(0,0,0,0),@(0,123,0xFF,0x85),@(0x80,0,0x7F,0xFF))) {
-            Send 14 (@(1)+$dc+@(0xAA))
+            Send 13 (@(1)+$dc+@(0xAA))
         }
-        Send 14 @(0,0,0,0,0,0) 'RC ERR range'
-        Send 14 @(9,0,0,0,0,0) 'RC ERR range'
-        Send 13 @(1,2,3,4)
-        $utc=At 'AT+FPGATM';Check ($utc -match 'utcTime=2009-07-15 16:57:4') 'UTC big-endian known value'
+        Send 13 @(0,0,0,0,0,0) 'RC ERR range'
+        Send 13 @(0x81,0,0,0,0,0)
+        Send 13 @(0xFF,0,0,0,0,0)
+        Send 204 @(1,2,3,4,0,0)
+        $utc=At 'AT+FPGATM';Check ($utc -match 'utcTime=2025-06-12 16:57:4') 'UTC big-endian known value'
         Check (($tm[18]*256+$tm[19]) -eq 0 -and $tm[58] -eq 0) 'idle sweep/rx telemetry zero without radio'
         [void](At 'AT+SETTXDC=0,300,400')
         Send 6 @(254)
-        Write-Output 'COMMANDS PASS; final DC antenna1=300,400, rfMask=254; inspect Bank7 for persistence'
+        Write-Output 'COMMANDS PASS; final DC channel0=300,400, rfMask=254; inspect Bank7 for persistence'
     } elseif($Phase -eq 'Extended') {
         # Bad headers/checksums for every command, including reset, never execute.
-        foreach($code in 1..14){
+        foreach($code in (@(1..13)+@(204))){
             [byte[]]$good=0x76,0x25,$code,1,2,3,4,5,6,0
             $sum=0;foreach($value in $good[2..8]){$sum+=$value};$good[9]=$sum -band 255
             foreach($position in @(0,1,9)){
@@ -275,7 +277,7 @@ try {
         $after=Tm
         Check (($before[20..28] -join ',') -eq ($after[20..28] -join ',') -and $before[112] -eq $after[112]) '42 malformed frames preserve work config and reset count'
         Check (($before[64..71] -join ',') -eq ($after[64..71] -join ',')) 'malformed register commands preserve telemetry cache'
-        foreach($code in @(0,15,255)){Send $code @(1,2,3,4,5,6) 'RC ERR unsupported'}
+        foreach($code in @(0,14,15,255)){Send $code @(1,2,3,4,5,6) 'RC ERR unsupported'}
         Send 10 @(0x12,0x34,0x89,0xAB,0xCD,0xEF) 'RC ERR unsupported'
         Send 11 @(0,0,0x12,0x34) 'RC ERR unsupported'
         $after=Tm
@@ -292,19 +294,19 @@ try {
             Send 5 $freq;$tm=Tm;Check (($tm[24..27] -join ',') -eq ($freq -join ',')) 'frequency u32 big endian roundtrip'
         }
         foreach($mask in @(0,1,2,85,170,255)){Send 6 @($mask);$tm=Tm;Check ($tm[28] -eq $mask) ('RF mask '+$mask)}
-        Send 13 @(0,0,0,0)
-        $utc=At 'AT+FPGATM';Check ($utc -match 'utcTime=2009-01-01 00:00:0') 'UTC zero epoch'
+        Send 204 @(0,0,0,0,0,0)
+        $utc=At 'AT+FPGATM';Check ($utc -match 'utcTime=2024-11-29 00:00:0') 'UTC zero epoch'
         [void](At 'AT+DTCLEAR');[void](At 'AT+DTWRITE=H,37,01')
         Start-Sleep -Seconds 3
         [void](At 'AT+DTWRITE=H,37,02')
-        $utc=At 'AT+DTPRINT=9,9';Check ($utc -match '00 00 00 0[3-9] 02 25 00 01 02') 'UTC advances in record timestamps (FPGATM displays last sync value)'
-        Raw @(0x76,0x25,13,1,2,3,4,0,0,0) 'RC ERR checksum'
+        $utc=At 'AT+DTPRINT=9,9';Check ($utc -match '1D EC FC 8[3-9] 02 25 00 01 02') 'UTC advances in record timestamps (FPGATM displays last sync value)'
+        Raw @(0x76,0x25,204,1,2,3,4,0,0,0) 'RC ERR checksum'
         [void](At 'AT+DTWRITE=H,37,03')
-        $utc=At 'AT+DTPRINT=18,9';Check ($utc -match '00 00 00 0[3-9] 02 25 00 01 03') 'bad UTC frame preserves running clock'
-        Send 13 @(1,2,3,4)
+        $utc=At 'AT+DTPRINT=18,9';Check ($utc -match '1D EC FC 8[3-9] 02 25 00 01 03') 'bad UTC frame preserves running clock'
+        Send 204 @(1,2,3,4,0,0)
         [void](At 'AT+DTCLEAR');[void](At 'AT+DTWRITE=H,37,010203')
         $record=At 'AT+DTPRINT=0,11'
-        Check ($record -match '01 02 03 0[4-9] 02 25 00 03 01 02 03') 'record UTC timestamp/type/length/payload'
+        Check ($record -match '1E EE FF 8[4-9] 02 25 00 03 01 02 03') 'record UTC timestamp/type/length/payload'
         [void](At 'AT+DTCLEAR')
         $self=At 'AT+SELFTEST';Check ($self -match 'faults=0x00000000') 'board selftest has no currently detected fault'
         Send 1 @(5);Send 2 @(1);Send 3 @(3);Send 4 @(4);Send 5 @(0x1D,0x5F,0x88,0);Send 6 @(255)
@@ -318,7 +320,7 @@ try {
         $watch=[Diagnostics.Stopwatch]::StartNew();$cycles=0
         try {
             while($watch.Elapsed.TotalSeconds -lt $DurationSeconds){
-                Send 13 @(1,2,3,4) 'RC OK CMD_0D'
+                Send 204 @(1,2,3,4,0,0) 'RC OK CMD_CC'
                 Send 1 @($before[20]) 'RC OK CMD_01'
                 Send 2 @($before[21]) 'RC OK CMD_02'
                 Send 3 @($before[22]) 'RC OK CMD_03'
@@ -348,7 +350,7 @@ try {
         for($round=0;$round -lt 4;$round++){
             $serial.DiscardInBuffer();$reply='';$sent=[Diagnostics.Stopwatch]::StartNew()
             for($index=0;$index -le 8;$index++){
-                [byte[]]$frame=0x76,0x25,13,1,2,3,($round*8+$index),0xAA,0xAA,0
+                [byte[]]$frame=0x76,0x25,204,1,2,3,($round*8+$index),0,0,0
                 if($index -eq 0){$frame[2]=1;$frame[3]=$before[20];$frame[4]=0xAA;$frame[5]=0xAA;$frame[6]=0xAA}
                 $sum=0;for($j=2;$j -le 8;$j++){$sum+=$frame[$j]};$frame[9]=$sum -band 255
                 $cmd=[GuiControl]::GetDlgItem($window,1011)
@@ -373,7 +375,7 @@ try {
                 Start-Sleep -Milliseconds 20;$reply+=$serial.ReadExisting()
             }
             $log.Write($reply)
-            $utc=[regex]::Matches($reply,'RC OK CMD_0D utcSeconds=(\d+)')
+            $utc=[regex]::Matches($reply,'RC OK CMD_CC utcSeconds=(\d+)')
             Check ($utc.Count -eq 8 -and [regex]::Matches($reply,'RC OK CMD_01').Count -eq 1) 'burst all 9 commands acknowledged'
             for($index=0;$index -lt 8;$index++){
                 Check ([uint32]$utc[$index].Groups[1].Value -eq (0x01020301+$round*8+$index)) 'burst FIFO order'
@@ -400,8 +402,8 @@ try {
         $restore=Get-Content (Join-Path $evidence 'original_params.json') -Raw | ConvertFrom-Json
         foreach($pair in @(@(-32768,32767),@(123,-456),@([int]$restore.dcI[0],[int]$restore.dcQ[0]))){
             $i=$pair[0] -band 65535;$q=$pair[1] -band 65535
-            Send 14 @(1,($i -shr 8),($i -band 255),($q -shr 8),($q -band 255),0xAA) 'RC OK CMD_0E'
-            Send 13 @(1,2,3,4) 'RC OK CMD_0D'
+            Send 13 @(1,($i -shr 8),($i -band 255),($q -shr 8),($q -band 255),0xAA) 'RC OK CMD_0D'
+            Send 204 @(1,2,3,4,0,0) 'RC OK CMD_CC'
         }
         $state=At 'AT+FPGATM';Check ($state -match 'rxQueued=0 rxOverflow=0') 'changed work/DC writes preserve SPI1 reception'
         [void][GuiControl]::SendMessagePtr($control,0xF5,[IntPtr]::Zero,[IntPtr]::Zero)
@@ -458,7 +460,7 @@ try {
         $watch=[Diagnostics.Stopwatch]::StartNew();$cycles=0
         while($watch.Elapsed.TotalSeconds -lt $DurationSeconds){
             Send 1 @($before[20]);Send 2 @($before[21]);Send 3 @($before[22]);Send 4 @($before[23]);Send 5 $before[24..27];Send 6 @($before[28])
-            Send 13 @(1,2,3,4)
+            Send 204 @(1,2,3,4,0,0)
             QueueBytes ('soak-'+$cycles) @(495,494,1,2)
             $state=Capture ('soak-'+$cycles)
             Check ($state -match 'ram=0 pending=0 active=1') ('soak drain '+$cycles)
@@ -478,7 +480,7 @@ try {
         [void](At 'AT+TM');[void](At 'AT+SELFTEST')
         Write-Output ('SOAK PASS seconds='+[int]$watch.Elapsed.TotalSeconds+' cycles='+$cycles)
     } elseif($Phase -eq 'Same') {
-        for($n=0;$n -lt 100;$n++){Send 14 @(1,1,44,1,144,0xAA)}
+        for($n=0;$n -lt 100;$n++){Send 13 @(1,1,44,1,144,0xAA)}
         Send 1 @($before[20]);Send 2 @($before[21]);Send 3 @($before[22]);Send 4 @($before[23]);Send 5 $before[24..27];Send 6 @($before[28])
         foreach($cmd in @(8,12)){Send $cmd @(0,0,0,0,0,0) 'RC ERR unsupported'}
         Write-Output 'SAME PASS 100 DC and 6 work config repeats; compare Bank7 before/after'
@@ -497,7 +499,7 @@ try {
         for($n=0;$n -lt 8;$n++){
             if(($restore.dcValidMask -band (1 -shl $n)) -ne 0){
                 $i=[int]$restore.dcI[$n] -band 65535;$q=[int]$restore.dcQ[$n] -band 65535
-                Send 14 @(($n+1),($i -shr 8),($i -band 255),($q -shr 8),($q -band 255),0xAA)
+                Send 13 @((1 -shl $n),($i -shr 8),($i -band 255),($q -shr 8),($q -band 255),0xAA)
             }
         }
         $tm=Tm;Check (($tm[20..28] -join ',') -eq ($original[20..28] -join ',')) 'original work parameters restored'

@@ -25,7 +25,7 @@ extern "C"
 #define FPGA_PROTOCOL_VERSION_MINOR 0U
 #endif
 #ifndef FPGA_PROTOCOL_VERSION_PATCH
-#define FPGA_PROTOCOL_VERSION_PATCH 6U
+#define FPGA_PROTOCOL_VERSION_PATCH 7U
 #endif
 
 #define DEFAULT_WORK_MODE 3U
@@ -76,7 +76,9 @@ extern "C"
         uint16_t lastRegDevice;
         uint16_t lastRegAddress;
         uint32_t lastRegValue;
-        uint32_t utcSeconds;
+        uint32_t utcSeconds; /* UTC seconds from 2009-01-01 for record compatibility. */
+        uint16_t utcMilliseconds;
+        uint8_t utcValid;
         uint32_t resetCount;
         uint8_t resetType;
     } FpgaProtocolSnapshot;

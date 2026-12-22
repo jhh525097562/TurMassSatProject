@@ -7,10 +7,10 @@
 
 #define EXTERNAL_WATCHDOG_WDIA_MASK (1UL << EXTERNAL_WATCHDOG_WDIA_BIT)
 
-static uint8_t g_externalWatchdogLevel;
 static uint8_t g_externalWatchdogInitialized;
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)
+static uint8_t g_externalWatchdogLevel;
 static uint32_t g_externalWatchdogFeedCount;
 static uint32_t g_externalWatchdogDirectionMask;
 #endif
@@ -26,14 +26,14 @@ static void ExternalWatchdogDrive(uint8_t level)
 
 void ExternalWatchdog_Init(void)
 {
-    g_externalWatchdogLevel = 0U;
-    g_externalWatchdogInitialized = 1U;
+    /* Preload the idle HIGH level before enabling the output. */
+    ExternalWatchdogDrive(1U);
 #if defined(FPGA_PROTOCOL_HOST_TEST)
     g_externalWatchdogDirectionMask |= EXTERNAL_WATCHDOG_WDIA_MASK;
 #else
     gioSetDirection(gioPORTA, gioPORTA->DIR | EXTERNAL_WATCHDOG_WDIA_MASK);
 #endif
-    ExternalWatchdogDrive(g_externalWatchdogLevel);
+    g_externalWatchdogInitialized = 1U;
 }
 
 void ExternalWatchdog_Process(uint32_t nowMs)
@@ -46,8 +46,9 @@ void ExternalWatchdog_Process(uint32_t nowMs)
         ExternalWatchdog_Init();
     }
 
-    g_externalWatchdogLevel = (g_externalWatchdogLevel == 0U) ? 1U : 0U;
-    ExternalWatchdogDrive(g_externalWatchdogLevel);
+    /* Every feed produces a falling edge followed immediately by a rising edge. */
+    ExternalWatchdogDrive(0U);
+    ExternalWatchdogDrive(1U);
 #if defined(FPGA_PROTOCOL_HOST_TEST)
     g_externalWatchdogFeedCount++;
 #endif

@@ -82,8 +82,8 @@ static void ReceiveOnlyCommands(void)
         CHECK(FpgaProtocol_TestGetResetRequestCount() == 0);
         CHECK(FlashTxn_TestOperations() == ops);
     }
-    CHECK(Send(0x0D, 0x12, 0x34, 0x56, 0x78, 0, 0) == 0);
-    CHECK(g_fpga.utcSeconds == 0x12345678UL); /* Foreground remains responsive. */
+    CHECK(Send(0xCC, 0x12, 0x34, 0x56, 0x78, 0, 0) == 0);
+    CHECK(g_fpga.utcSeconds == FPGA_SAT_TIME_EPOCH_OFFSET + 0x12345678UL); /* Foreground remains responsive. */
     puts("PASS CMD 07/08/0C receipt logs only: no reset, Flash, boot flag, work-state or data-transfer changes");
 }
 
@@ -292,6 +292,7 @@ static void BoundsAndPersistence(void)
     FpgaStoredParams p;
     unsigned n;
     uint32_t ops;
+    ParamStoreStatus before, after;
     FpgaProtocol_TestReset();
     for (n = 0; n < 8; ++n) CHECK(!Send(1, (uint8_t)n, 0,0,0,0,0));
     CHECK(Send(1,8,0,0,0,0,0) < 0 && g_fpga.activeMode == 7);
@@ -312,19 +313,42 @@ static void BoundsAndPersistence(void)
     CHECK(!Send(3,1,0,0,0,0,0));
     CHECK(Send(3,0,0,0,0,0,0) < 0 && g_fpga.slotConfig == 1);
     CHECK(Send(9,2,0,0,0,0,0) < 0);
-    CHECK(!Send(14,1,0x80,0,0x7F,0xFF,0xAA));
+    CHECK(!Send(13,1,0x80,0,0x7F,0xFF,0xAA));
     CHECK(!FpgaParamStore_Load(&p) && p.dcI[0] == -32768 && p.dcQ[0] == 32767);
     ops = FlashTxn_TestOperations();
-    for (n = 0; n < 100; ++n) CHECK(!Send(14,1,0x80,0,0x7F,0xFF,0xAA));
+    for (n = 0; n < 100; ++n) CHECK(!Send(13,1,0x80,0,0x7F,0xFF,0xAA));
     CHECK(FlashTxn_TestOperations() == ops);
-    CHECK(Send(14,0,0,0,0,0,0) < 0 && Send(14,9,0,0,0,0,0) < 0);
+    CHECK(Send(13,0,0,0,0,0,0) < 0);
+    CHECK(Send(14,1,0,0,0,0,0) < 0); /* Obsolete command must not update DC. */
+    ops = FlashTxn_TestOperations();
+    FpgaParamStore_GetStatus(&before);
+    g_hostDcApplyCount = 0U;
+    CHECK(!Send(13,0x81,0xFF,0xFE,0x12,0x34,0));
+    FpgaParamStore_GetStatus(&after);
+    CHECK(after.sequence == before.sequence + 1U && after.copies == 3U);
+    CHECK(g_hostDcApplyCount == 2U && g_hostDcAntenna[0] == 0U && g_hostDcAntenna[1] == 7U);
+    CHECK(g_hostDcI[0] == -2 && g_hostDcQ[1] == 0x1234);
+    CHECK(FlashTxn_TestOperations() > ops);
+    CHECK(!FpgaParamStore_Load(&p) && (p.dcValidMask & 0x81) == 0x81);
+    CHECK(p.dcI[0] == -2 && p.dcQ[0] == 0x1234 && p.dcI[7] == -2 && p.dcQ[7] == 0x1234);
+    ops = FlashTxn_TestOperations();
+    CHECK(!Send(13,0x81,0xFF,0xFE,0x12,0x34,0));
+    CHECK(FlashTxn_TestOperations() == ops);
+    g_hostDcApplyCount = 0U;
+    CHECK(!Send(13,0xFF,0,1,0,2,0));
+    CHECK(g_hostDcApplyCount == 8U);
+    for (n = 0; n < 8; ++n) CHECK(g_hostDcAntenna[n] == n);
+    CHECK(!FpgaParamStore_Load(&p) && p.dcValidMask == 0xFF);
+    for (n = 0; n < 8; ++n) CHECK(p.dcI[n] == 1 && p.dcQ[n] == 2);
     CHECK(!FpgaParamStore_SaveDc(0,300,400));
     CHECK(!Send(6,254,0,0,0,0,0));
     CHECK(!FpgaParamStore_Load(&p) && p.dcI[0] == 300 && p.dcQ[0] == 400);
     FpgaParamStore_TestReboot();
     FpgaProtocol_Init();
     CHECK(!FpgaParamStore_Load(&p) && p.dcI[0] == 300 && p.dcQ[0] == 400);
-    puts("PASS command bounds, rate mapping, signed DC, 100 identical saves, cross-entry and reboot");
+    CHECK(g_hostDcApplyCount == 8U && g_hostDcI[0] == 300 && g_hostDcQ[0] == 400);
+    for (n = 1; n < 8; ++n) CHECK(g_hostDcAntenna[n] == n && g_hostDcI[n] == 1 && g_hostDcQ[n] == 2);
+    puts("PASS command bounds, rate mapping, DC masks/one commit, 100 identical saves, cross-entry and reboot");
 }
 
 static void TxPowerMapping(void)
@@ -416,7 +440,7 @@ static void ErrorsAndAlerts(void)
 
 static void ReceiveWhileBusy(void)
 {
-    uint8_t frame[10] = {0x76,0x25,13,0,0,0,0,0,0,0};
+    uint8_t frame[10] = {0x76,0x25,0xCC,0,0,0,0,0,0,0};
     uint8_t idle[10] = {0};
     FpgaProtocolSnapshot snapshot;
     uint32_t i, ops;
@@ -443,7 +467,7 @@ static void ReceiveWhileBusy(void)
     CHECK(g_spiRx.overflows == 1U); /* Drop newest; preserve the accepted FIFO. */
     for (i = 0U; i < FPGA_RC_QUEUE_CAPACITY; ++i) {
         FpgaProtocol_Process();
-        CHECK(g_fpga.utcSeconds == 0x01020304UL + i);
+        CHECK(g_fpga.utcSeconds == FPGA_SAT_TIME_EPOCH_OFFSET + 0x01020304UL + i);
     }
     FpgaProtocol_GetSnapshot(&snapshot);
     CHECK(snapshot.rxQueuePending == 0U && snapshot.rxQueueOverflows == 1U);
@@ -577,7 +601,7 @@ static void TelemetryOnlyRequest(void)
 
 static void SpiWordOrder(void)
 {
-    uint8_t tx[122], command[10] = {0x76,0x25,0x0D,0x12,0x34,0x56,0x78,0,0,0};
+    uint8_t tx[122], command[10] = {0x76,0x25,0xCC,0x12,0x34,0x56,0x78,0,0,0};
     uint16_t words[FPGA_PROTOCOL_SPI_WORD_COUNT + 1U];
     unsigned i;
     CHECK(FPGA_PROTOCOL_SPI_TRANSFER_LEN == 122U && FPGA_PROTOCOL_SPI_WORD_COUNT == 61U);
@@ -594,12 +618,46 @@ static void SpiWordOrder(void)
     command[9] = FpgaChecksum(command, 2, 8);
     memcpy(tx, command, sizeof(command));
     FpgaProtocol_TestPackSpiWords(tx, words);
-    CHECK(words[0] == 0x7625U && words[1] == 0x0D12U);
+    CHECK(words[0] == 0x7625U && words[1] == 0xCC12U);
     FpgaProtocol_TestReceiveSpiWords(words);
     FpgaProtocol_Process();
-    CHECK(g_fpga.utcSeconds == 0x12345678U && g_fpga.rxFrameCount == 1U);
+    CHECK(g_fpga.utcSeconds == FPGA_SAT_TIME_EPOCH_OFFSET + 0x12345678U && g_fpga.rxFrameCount == 1U);
     for (i = 0; i < sizeof(command); ++i) CHECK(g_spiRx.lastFrame[i] == command[i]);
     puts("PASS 61 MSB-first TX words, RX command byte order and TX buffer boundary");
+}
+
+static void SatelliteTime(void)
+{
+    uint8_t payload = 0xABU, records[27], invalid[10] = {0x76,0x25,0xCC,0,0,0,1,0,0,0};
+    FpgaProtocolSnapshot snapshot;
+    char text[32];
+    uint32_t ops;
+
+    FpgaProtocol_TestReset();
+    DataTransfer_TestReset();
+    FpgaProtocol_Init();
+    ops = FlashTxn_TestOperations();
+    DataTransfer_TestSetTimeUs(10750000ULL);
+    CHECK(!Send(0xCC,0,0,0,0,0x03,0xE7)); /* epoch + 999 ms */
+    FpgaProtocol_GetSnapshot(&snapshot);
+    CHECK(snapshot.utcValid && snapshot.utcSeconds == 502070400U && snapshot.utcMilliseconds == 999U);
+    FpgaProtocol_FormatUtcTime(snapshot.utcSeconds, text, sizeof(text));
+    CHECK(!strcmp(text, "2024-11-29 00:00:00"));
+    CHECK(!DataTransfer_AppendBytes(0x37U,&payload,1));
+    DataTransfer_TestSetTimeUs(10751000ULL);
+    CHECK(!DataTransfer_AppendBytes(0x37U,&payload,1)); /* fractional carry after 1 ms */
+    CHECK(Send(0xCC,0,0,0,1,0x03,0xE8) < 0); /* 1000 ms invalid */
+    CHECK(Send(0xCC,0xFF,0xFF,0xFF,0xFF,0,0) < 0); /* record overflow */
+    CHECK(FpgaProtocol_TestHandleRxFrameNoReset(invalid,NULL) < 0);
+    DataTransfer_TestSetTimeUs(12751000ULL);
+    CHECK(!DataTransfer_AppendBytes(0x37U,&payload,1));
+    CHECK(DataTransfer_ReadPending(0,records,sizeof(records)) == sizeof(records));
+    CHECK(FpgaReadBe32(records) == 502070400U && FpgaReadBe32(records+9) == 502070401U && FpgaReadBe32(records+18) == 502070403U);
+    CHECK(g_fpga.utcSeconds == 502070400U && g_fpga.utcMilliseconds == 999U);
+    CHECK(FlashTxn_TestOperations() == ops);
+    CHECK(!Send(0xCC,0xE2,0x13,0x03,0x7F,0,0));
+    CHECK(g_fpga.utcSeconds == UINT32_MAX);
+    puts("PASS CMD_CC 2024 UTC epoch, milliseconds, record timestamp compatibility, bad-frame and overflow rejection");
 }
 
 static void SingleTransferTelemetry(void)
@@ -627,6 +685,7 @@ int main(int argc, char **argv)
     if (argc < 2 || !strcmp(argv[1], "reserved") || !strcmp(argv[1], "receipt_only")) ReceiveOnlyCommands();
     if (argc < 2 || !strcmp(argv[1], "telemetry")) Telemetry();
     if (argc < 2 || !strcmp(argv[1], "bounds")) BoundsAndPersistence();
+    if (argc < 2 || !strcmp(argv[1], "utc")) SatelliteTime();
     if (argc < 2 || !strcmp(argv[1], "tx_power")) TxPowerMapping();
     if (argc < 2 || !strcmp(argv[1], "errors")) ErrorsAndAlerts();
     puts("PROTOCOL_V08 PASS");

@@ -1119,6 +1119,10 @@ static void SatMainPrintFpgaTelemetry(void)
     SatMainLogU32(snapshot.resetType);
     SatMainLog(" utcTime=");
     SatMainLog(utcText);
+    SatMainLog(" utcMs=");
+    SatMainLogU32(snapshot.utcMilliseconds);
+    SatMainLog(" utcValid=");
+    SatMainLogU32(snapshot.utcValid);
     SatMainLog("\r\nFPGA_REG device=");
     SatMainLogHex16(snapshot.lastRegDevice);
     SatMainLog(" addr=");

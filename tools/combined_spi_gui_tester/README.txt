@@ -227,14 +227,19 @@ Command examples (Params field)
   CMD_05 frequency Hz:    473200000
   CMD_09 DT switch:       0 or 1
   CMD_0A register write:  0xC020 0xAABBCCDD
-  CMD_0B register read:   0xC020
-  CMD_0D UTC:             556369297
-  CMD_0E DC parameters:   1 0x0010 0xFFF0
+  CMD_07 reset flags:     1 0 (ARM logs only)
+  CMD_0B register read:   0x0001 0xC020 (device, address; device is echoed)
+  CMD_0C rollback:        1 0 (ARM logs only)
+  CMD_0D DC parameters:   0x81 0x0010 0xFFF0 (channels 0 and 7)
+  CMD_CC satellite time:  54298897 500 (seconds, milliseconds); now; or
+                          03 3C 89 11 01 F4 (six raw hex bytes)
 
-CMD_0D and record timestamps are unsigned seconds since 2009-01-01 UTC.
-Unix timestamps require subtraction of 1230768000, with uint32 bounds checks.
-The guarded long-run implementation uses that conversion and bounds its extra
-120-second comparison window. Numeric command input rejects uint32 overflow.
+CMD_CC broadcasts four big-endian seconds and two big-endian milliseconds
+(0..999), epoch UTC 2024-11-29 00:00:00. The ARM converts to the existing
+2009-01-01 epoch for four-byte DT record timestamps (+502070400 seconds).
+The long-run test converts the PC clock and verifies record seconds. Values
+that would overflow the existing uint32 record timestamp are rejected.
+CMD_0E is obsolete. Do not send the former CMD_0D UTC frame.
 
 Read DT Queue (UART)
 

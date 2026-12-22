@@ -3,6 +3,23 @@
     printf("FOCUSED SELFTEST FAIL line=%d: %s\n", __LINE__, #condition); return 1; \
 } } while (0)
 
+/* Windows CRT tmpfile() may require access to the drive root. Use the
+ * user's temporary directory and delete the file automatically on close. */
+static FILE* OpenSelftestTempFile(void)
+{
+    char directory[MAX_PATH], path[MAX_PATH];
+    DWORD length = GetTempPathA(sizeof(directory), directory);
+    int fd;
+    FILE* file;
+    if (length == 0U || length >= sizeof(directory) ||
+        GetTempFileNameA(directory, "cgt", 0U, path) == 0U) return NULL;
+    fd = _open(path, _O_RDWR | _O_BINARY | _O_TEMPORARY);
+    if (fd < 0) { (void)DeleteFileA(path); return NULL; }
+    file = _fdopen(fd, "w+b");
+    if (file == NULL) (void)_close(fd);
+    return file;
+}
+
 static struct {
     uint32_t opens, transfers, writes, scans, closes;
     uint32_t length, mode, fragment, replyOffset, statusReads, printReads;
@@ -324,7 +341,7 @@ static int RunRawLogTests(void)
     for (i = 1; i <= 4; i++) {
         g_rawLogFailed = rawFault = 0;
         rawCloseCalls = mock.writes = mock.transfers = mock.statusReads = 0U;
-        g_uartRaw = tmpfile();
+        g_uartRaw = OpenSelftestTempFile();
         CHECK_TEST(g_uartRaw != NULL);
         if (i <= 2) {
             rawFault = i;
@@ -349,7 +366,7 @@ static int RunRawLogTests(void)
     for (i = 1; i <= 2; i++) {
         g_rawLogFailed = rawFault = 0;
         rawCloseCalls = 0U;
-        g_uartRaw = tmpfile();
+        g_uartRaw = OpenSelftestTempFile();
         CHECK_TEST(g_uartRaw != NULL);
         mock.fixedReply = "OK\r\n";
         CHECK_TEST(SerialSendLine((HANDLE)1, "AT") == 0);
@@ -372,7 +389,7 @@ static int RunRawLogTests(void)
     CHECK_TEST(DeleteFileA(reportPath) && RemoveDirectoryA(directory));
     g_rawLogFailed = rawFault = 0;
     for (result = -1; result <= 1; result++) {
-        g_uartRaw = tmpfile();
+        g_uartRaw = OpenSelftestTempFile();
         CHECK_TEST(g_uartRaw != NULL);
         snprintf(detail, sizeof(detail), "original outcome");
         CHECK_TEST(WriteRawLog("retained\r\n", 10U) == 0);
@@ -451,7 +468,7 @@ static int RunRootProfileTests(void)
     mock.fixedReply = NULL;
     mock.fragment = 3U;
     mock.active = 1U;
-    g_uartRaw = tmpfile();
+    g_uartRaw = OpenSelftestTempFile();
     CHECK_TEST(g_uartRaw != NULL);
     InterlockedExchange(&g_app.spi2Run, 1);
     InterlockedExchange(&g_app.uartBusy, 1);
@@ -539,7 +556,7 @@ static int RunRootProfileTests(void)
         if (i == 6U) { mock.spi2Fail = 1U; }
         if (i == 7U) { mock.cancelAfterFrame = 1U; }
         g_rawLogFailed = 0;
-        g_uartRaw = tmpfile();
+        g_uartRaw = OpenSelftestTempFile();
         CHECK_TEST(g_uartRaw != NULL);
         result = CaptureRootSpi2(&session, detail, sizeof(detail));
         g_tickCount = GetTickCount;
@@ -579,7 +596,7 @@ static int RunRootProfileTests(void)
     mock.wire.length = DT_FRAME_LEN;
     mock.wireOffset = 0U;
     g_rawLogFailed = 0;
-    g_uartRaw = tmpfile();
+    g_uartRaw = OpenSelftestTempFile();
     CHECK_TEST(g_uartRaw != NULL);
     CHECK_TEST(CaptureRootSpi2(&session, detail, sizeof(detail)) == 0);
     CHECK_TEST(strstr(detail, "capture complete") && !strstr(detail, "PASS"));
@@ -856,9 +873,9 @@ static int RunFocusedTests(void)
     CHECK_TEST(SerialSendLine((HANDLE)1, "AT") == 0);
     CHECK_TEST(ReadUartResponse((HANDLE)1, "OK", rawText, 64U, detail, sizeof(detail)) < 0);
     CHECK_TEST(strstr(detail, "exceeds") != NULL);
-    mock.fixedReply = "log log log\r\nRC OK CMD_0D utcSeconds=556369297\r\n";
+    mock.fixedReply = "log log log\r\nRC OK CMD_CC utcSeconds=54298897 milliseconds=500\r\n";
     CHECK_TEST(SerialSendLine((HANDLE)1, "AT") == 0);
-    CHECK_TEST(ReportReadUartUntilContains((HANDLE)1, "RC OK CMD_0D utcSeconds=556369297", detail, sizeof(detail)) == 0);
+    CHECK_TEST(ReportReadUartUntilContains((HANDLE)1, "RC OK CMD_CC utcSeconds=54298897 milliseconds=500", detail, sizeof(detail)) == 0);
     mock.fixedReply = NULL;
     CHECK_TEST(ParseQueueStatus("FPGA active=1\r\nDT head=0 tail=0 ram=0 pending=3 active=0 starts=0\r\nOK\r\n", &total, &active) == 0 && total == 3 && active == 0);
     CHECK_TEST(ParseQueueStatus("DT head=0 pending=1 inactive=0\r\nOK\r\n", &total, &active) < 0);
@@ -891,7 +908,7 @@ static int RunFocusedTests(void)
     BuildDtRecord(&mock.queue, 1U, DT_FORMAT_STRING, 2U, (const uint8_t*)"abc", 3U);
     mock.commands[0] = '\0';
     mock.statusReads = mock.printReads = 0U;
-    g_uartRaw = tmpfile();
+    g_uartRaw = OpenSelftestTempFile();
     CHECK_TEST(g_uartRaw != NULL);
     CHECK_TEST(ReadDtQueue((HANDLE)1, &records, detail, sizeof(detail)) == 0);
     CHECK_TEST(records.nextIndex == 2U && records.pending.length == 0U && mock.printReads == 2U && mock.statusReads == 3U);

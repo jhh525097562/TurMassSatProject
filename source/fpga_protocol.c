@@ -30,6 +30,8 @@
 #define FPGA_PARAM_STORE_RESULT_FAIL (-10)
 #define FPGA_WORK_MODE_MAX 7U
 #define FPGA_PROTOCOL_RATE_MAX 2U
+/* MQ-8 CAN 20261124 revision, Table 18: 2024-11-29 UTC, converted to the existing 2009 record epoch. */
+#define FPGA_SAT_TIME_EPOCH_OFFSET 502070400UL
 #define FPGA_TK_RATE_BASE 6U
 #define FPGA_DISPATCH_RANGE_ERROR (-2)
 #define FPGA_RESET_TYPE_NORMAL 0U
@@ -65,11 +67,11 @@ typedef enum
     FPGA_CMD_RESET = 0x07U,
     FPGA_CMD_FIRMWARE_UPGRADE = 0x08U,
     FPGA_CMD_DATA_TRANSFER = 0x09U,
-    FPGA_CMD_WRITE_REG = 0x0AU, /* Retained by project requirement despite v0.8 reserved label. */
+    FPGA_CMD_WRITE_REG = 0x0AU,
     FPGA_CMD_READ_REG = 0x0BU,
     FPGA_CMD_ROLLBACK = 0x0CU,
-    FPGA_CMD_UTC_TIME = 0x0DU,
-    FPGA_CMD_DC_PARAMS = 0x0EU
+    FPGA_CMD_DC_PARAMS = 0x0DU,
+    FPGA_CMD_UTC_TIME = 0xCCU
 } FpgaCommand;
 
 typedef struct
@@ -86,6 +88,8 @@ typedef struct
     uint16_t lastRegAddress;
     uint32_t lastRegValue;
     uint32_t utcSeconds;
+    uint16_t utcMilliseconds;
+    uint8_t utcValid;
     uint32_t resetCount;
     uint8_t resetType;
     uint8_t initialized;
@@ -528,12 +532,13 @@ static void FpgaLogRcOk(const uint8_t *frame)
                        (unsigned long)g_fpga.lastRegValue);
         break;
     case FPGA_CMD_UTC_TIME:
-        (void)snprintf(logText, sizeof(logText), "RC OK CMD_0D utcSeconds=%lu\r\n",
-                       (unsigned long)FpgaReadBe32(&frame[3]));
+        (void)snprintf(logText, sizeof(logText), "RC OK CMD_CC utcSeconds=%lu milliseconds=%u recordSeconds=%lu\r\n",
+                       (unsigned long)FpgaReadBe32(&frame[3]), g_fpga.utcMilliseconds,
+                       (unsigned long)g_fpga.utcSeconds);
         break;
     case FPGA_CMD_DC_PARAMS:
         (void)snprintf(logText, sizeof(logText),
-                       "RC OK CMD_0E dc antenna=%u iDc=%d qDc=%d\r\n",
+                       "RC OK CMD_0D dc mask=0x%02X iDc=%d qDc=%d\r\n",
                        frame[3], (int)((int16_t)FpgaReadBe16(&frame[4])),
                        (int)((int16_t)FpgaReadBe16(&frame[6])));
         break;
@@ -660,7 +665,7 @@ static void FpgaBuildDcCommandFrame(uint8_t *frame, uint8_t antenna,
     frame[0] = FPGA_RC_SYNC0;
     frame[1] = FPGA_RC_SYNC1;
     frame[2] = FPGA_CMD_DC_PARAMS;
-    frame[3] = (uint8_t)(antenna + 1U);
+    frame[3] = (uint8_t)(1U << antenna);
     FpgaWriteBe16(&frame[4], (uint16_t)iDc);
     FpgaWriteBe16(&frame[6], (uint16_t)qDc);
     frame[9] = FpgaChecksum(frame, 2U, 8U);
@@ -815,24 +820,34 @@ static int FpgaSaveCurrentParams(uint8_t command)
     return 0;
 }
 
-static int FpgaSaveDcParams(uint8_t antenna, int16_t iDc, int16_t qDc)
+static int FpgaSaveDcParams(uint8_t mask, int16_t iDc, int16_t qDc)
 {
-    int result;
-    if (antenna >= 8U)
-    {
-        g_fpga.lastResult = SAT_PAYLOAD_ERR_PARAM;
-        return -1;
-    }
+    FpgaStoredParams stored;
+    uint8_t antenna;
+    int result = FpgaParamStore_BeginUpdate(&stored);
 
-    result = FpgaParamStore_SaveDc(antenna, iDc, qDc);
+    if (result == 0)
+    {
+        for (antenna = 0U; antenna < 8U; ++antenna)
+        {
+            if ((mask & (uint8_t)(1U << antenna)) != 0U)
+            {
+                stored.dcI[antenna] = iDc;
+                stored.dcQ[antenna] = qDc;
+            }
+        }
+        stored.dcValidMask |= mask;
+        /* The existing store skips identical records and commits both copies once. */
+        result = FpgaParamStore_CommitUpdate(&stored);
+    }
     if (result != 0)
     {
         g_fpga.lastResult = FPGA_PARAM_STORE_RESULT_FAIL;
         return -1;
     }
-    g_fpga.dcI[antenna] = iDc;
-    g_fpga.dcQ[antenna] = qDc;
-    g_fpga.dcValidMask = (uint8_t)(g_fpga.dcValidMask | (uint8_t)(1U << antenna));
+    g_fpga.dcValidMask = stored.dcValidMask;
+    (void)memcpy(g_fpga.dcI, stored.dcI, sizeof(g_fpga.dcI));
+    (void)memcpy(g_fpga.dcQ, stored.dcQ, sizeof(g_fpga.dcQ));
     return 0;
 }
 
@@ -952,8 +967,26 @@ static int FpgaHandleReadRegisterCommand(const uint8_t *frame)
 
 static int FpgaHandleUtcTimeCommand(const uint8_t *frame)
 {
-    g_fpga.utcSeconds = FpgaReadBe32(&frame[3]);
-    DataTransfer_SetUtcSeconds(g_fpga.utcSeconds);
+    uint32_t seconds = FpgaReadBe32(&frame[3]);
+    uint16_t milliseconds = FpgaReadBe16(&frame[7]);
+
+    if (milliseconds > 999U)
+    {
+        g_fpga.lastResult = SAT_PAYLOAD_ERR_PARAM;
+        FpgaLogRcRangeError(frame, "milliseconds", milliseconds, 0U, 999U);
+        return FPGA_DISPATCH_RANGE_ERROR;
+    }
+    if (seconds > UINT32_MAX - FPGA_SAT_TIME_EPOCH_OFFSET)
+    {
+        g_fpga.lastResult = SAT_PAYLOAD_ERR_PARAM;
+        FpgaLogRcRangeError(frame, "utcSeconds", seconds, 0U,
+                            UINT32_MAX - FPGA_SAT_TIME_EPOCH_OFFSET);
+        return FPGA_DISPATCH_RANGE_ERROR;
+    }
+    g_fpga.utcSeconds = seconds + FPGA_SAT_TIME_EPOCH_OFFSET;
+    g_fpga.utcMilliseconds = milliseconds;
+    g_fpga.utcValid = 1U;
+    DataTransfer_SetUtcTime(g_fpga.utcSeconds, milliseconds);
     g_fpga.lastResult = SAT_PAYLOAD_OK;
     return 0;
 }
@@ -983,31 +1016,43 @@ static int FpgaHandleDcParamsCommand(const uint8_t *frame)
 {
     SatPayloadTelecommand request;
     SatPayloadTelecommandResponse response;
-    uint8_t protocolAntenna = frame[3];
+    uint8_t mask = frame[3];
     uint8_t antenna;
     int16_t iDc = (int16_t)FpgaReadBe16(&frame[4]);
     int16_t qDc = (int16_t)FpgaReadBe16(&frame[6]);
+    SatPayloadResult failedResult = SAT_PAYLOAD_OK;
 
-    (void)memset(&request, 0, sizeof(request));
-    (void)memset(&response, 0, sizeof(response));
-    if ((protocolAntenna == 0U) || (protocolAntenna > 8U))
+    if (mask == 0U)
     {
         g_fpga.lastResult = SAT_PAYLOAD_ERR_PARAM;
-        FpgaLogRcRangeError(frame, "antenna", protocolAntenna, 1U, 8U);
+        FpgaLogRcRangeError(frame, "dcMask", mask, 1U, 255U);
         return FPGA_DISPATCH_RANGE_ERROR;
     }
-    antenna = (uint8_t)(protocolAntenna - 1U);
-    request.commandId = SAT_PAYLOAD_TC_SET_RF_TX_DC;
-    request.payload.rfTxDc.antenna = antenna;
-    request.payload.rfTxDc.iDc = iDc;
-    request.payload.rfTxDc.qDc = qDc;
     if ((g_fpga.restoringDcParams == 0U) &&
-        (FpgaSaveDcParams(antenna, iDc, qDc) != 0))
+        (FpgaSaveDcParams(mask, iDc, qDc) != 0))
     {
         return -1;
     }
-    if (FpgaHandleTelecommand(&request, &response) < SAT_PAYLOAD_OK)
+    for (antenna = 0U; antenna < 8U; ++antenna)
     {
+        if ((mask & (uint8_t)(1U << antenna)) == 0U)
+        {
+            continue;
+        }
+        (void)memset(&request, 0, sizeof(request));
+        (void)memset(&response, 0, sizeof(response));
+        request.commandId = SAT_PAYLOAD_TC_SET_RF_TX_DC;
+        request.payload.rfTxDc.antenna = antenna;
+        request.payload.rfTxDc.iDc = iDc;
+        request.payload.rfTxDc.qDc = qDc;
+        if (FpgaHandleTelecommand(&request, &response) < SAT_PAYLOAD_OK)
+        {
+            failedResult = (SatPayloadResult)g_fpga.lastResult;
+        }
+    }
+    if (failedResult < SAT_PAYLOAD_OK)
+    {
+        g_fpga.lastResult = failedResult;
         return -1;
     }
     return 0;
@@ -1294,6 +1339,8 @@ void FpgaProtocol_GetSnapshot(FpgaProtocolSnapshot *snapshot)
     snapshot->lastRegAddress = g_fpga.lastRegAddress;
     snapshot->lastRegValue = g_fpga.lastRegValue;
     snapshot->utcSeconds = g_fpga.utcSeconds;
+    snapshot->utcMilliseconds = g_fpga.utcMilliseconds;
+    snapshot->utcValid = g_fpga.utcValid;
     (void)FpgaParamStore_LoadBootFlag(&snapshot->bootFlag);
     snapshot->resetCount = g_fpga.resetCount;
     snapshot->resetType = g_fpga.resetType;

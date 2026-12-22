@@ -73,7 +73,6 @@ static int Mutate(uint32_t a, const uint8_t *d, uint32_t n, int erase)
 #else
 #include "F021.h"
 #include "reg_flash.h"
-#include "reg_gio.h"
 #include "sys_core.h"
 #include "system.h"
 #include "external_watchdog.h"
@@ -84,7 +83,7 @@ static int WaitReady(void)
     uint32_t count = 10000000UL;
     while (FAPI_CHECK_FSM_READY_BUSY == Fapi_Status_FsmBusy) {
         if (--count == 0) { g_quarantined = 1; return -1; }
-        if ((count & 0xFFFFUL) == 0) gioPORTA->DOUT ^= 1UL << EXTERNAL_WATCHDOG_WDIA_BIT;
+        if ((count & 0xFFFFUL) == 0) ExternalWatchdog_Process(0U);
     }
     return 0;
 }

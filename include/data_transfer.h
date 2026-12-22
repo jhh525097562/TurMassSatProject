@@ -225,6 +225,8 @@ extern "C"
     /* ISR-safe; latch only ESM group 1 channels 5/13, even after SR1 is cleared. */
     void DataTransfer_NotifyDmaEsmError(uint32_t channel);
 #endif
+    /* Record time remains UTC seconds from 2009-01-01. */
+    void DataTransfer_SetUtcTime(uint32_t utcSeconds, uint16_t milliseconds);
     void DataTransfer_SetUtcSeconds(uint32_t utcSeconds);
     uint32_t DataTransfer_GetPendingLength(void);
     /* Read-only: no Flash I/O or lazy initialization. Invalid/unavailable = -1. */
@@ -237,6 +239,7 @@ extern "C"
     void DataTransfer_TestResetRuntimeOnly(void);
     void DataTransfer_TestWarmReset(void);
     void DataTransfer_TestSetTimestamp(uint32_t timestamp);
+    void DataTransfer_TestSetTimeUs(uint64_t timeUs);
     void DataTransfer_TestSetSramAvailable(uint8_t available);
     uint32_t DataTransfer_TestCopyRamBuffer(uint8_t *dest, uint32_t capacity);
     void DataTransfer_TestReadFlash(uint32_t address, uint8_t *dest, uint32_t length);

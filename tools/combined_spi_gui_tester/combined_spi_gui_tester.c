@@ -27,6 +27,9 @@
 #define DEFAULT_UART_BAUD 115200U
 #define DEFAULT_UART_PORT "COM6"
 #define DT_EPOCH_UNIX_OFFSET 1230768000LL
+/* MQ-8 CAN 20261124 revision, Table 18: 2024-11-29 UTC; DT records retain their 2009 epoch. */
+#define SAT_TIME_RECORD_OFFSET 502070400UL
+#define SAT_TIME_MAX_SECONDS (UINT32_MAX - SAT_TIME_RECORD_OFFSET)
 #define UART_RESPONSE_CAPACITY 8192U
 #define DT_QUEUE_CHUNK 512U
 #define DT_QUEUE_MAX_BYTES (1024U * 1024U)
@@ -797,6 +800,16 @@ static void BuildCommand(uint8_t* tx, uint8_t command)
     tx[0] = 0x76U;
     tx[1] = 0x25U;
     tx[2] = command;
+    switch (command) {
+        case 0x01U: case 0x02U: case 0x03U: case 0x04U:
+        case 0x06U: case 0x07U: case 0x09U: case 0x0CU:
+            (void)memset(&tx[5], 0xAA, 4U);
+            break;
+        case 0x05U: case 0x0BU:
+            (void)memset(&tx[7], 0xAA, 2U);
+            break;
+        default: break;
+    }
 }
 
 static void FinishCommand(uint8_t* tx)
@@ -2234,8 +2247,8 @@ static void ReportRunTc12Tc13Rows(ReportTable* table, const ReportRunConfig* con
         return;
     }
     SerialDrain(serial);
-    if ((ReportSendSpi1WithHandle(spi1Dev, 0x0DU, "556369297", detail, sizeof(detail)) != 0) ||
-        (ReportReadUartUntilContains(serial, "RC OK CMD_0D utcSeconds=556369297", detail, sizeof(detail)) != 0)) {
+    if ((ReportSendSpi1WithHandle(spi1Dev, 0xCCU, "54298897 500", detail, sizeof(detail)) != 0) ||
+        (ReportReadUartUntilContains(serial, "RC OK CMD_CC utcSeconds=54298897 milliseconds=500", detail, sizeof(detail)) != 0)) {
         ReportTableAdd(table, "TC-13", "UTC时间", "FAILED", detail);
         return;
     }
@@ -2375,8 +2388,8 @@ static void ReportRunErAndFlowRows(ReportTable* table, const ReportRunConfig* co
     if (!SupportsSpi2ReportTests()) {
         ReportTableAdd(table, "FL-07", "UTC连续下发+缓存+数传", "SKIP", SPI2_REPORT_SKIP_REASON);
     } else if ((spi1Dev != NULL) && (serial != INVALID_HANDLE_VALUE) &&
-        (ReportSendSpi1WithHandle(spi1Dev, 0x0DU, "556369297", detail, sizeof(detail)) == 0) &&
-        (ReportReadUartUntilContains(serial, "RC OK CMD_0D utcSeconds=556369297", detail, sizeof(detail)) == 0)) {
+        (ReportSendSpi1WithHandle(spi1Dev, 0xCCU, "54298897 500", detail, sizeof(detail)) == 0) &&
+        (ReportReadUartUntilContains(serial, "RC OK CMD_CC utcSeconds=54298897 milliseconds=500", detail, sizeof(detail)) == 0)) {
         result = ReportRunDtScenario(config, spi1Dev, serial, spi1OpenFailed, uartOpenFailed,
                                      "AT+DTWRITE=H,2,0102030405",
                                      556369297UL, 556369420UL, DT_FORMAT_BINARY, 2U,
@@ -2429,7 +2442,7 @@ static void ReportAddMissingV01Rows(ReportTable* table)
     ReportTableAddIfMissing(table, "TC-13", "UTC时间", "SKIP/人工测试",
                             "需下发UTC后写入数传数据并通过SPI2记录时间戳确认");
     ReportTableAddIfMissing(table, "TC-14", "直流参数配置", "SKIP/人工测试",
-                            "协议参数范围为天线1..8；当前122字节SPI1遥测未定义DC回读字段，需串口/TK8710寄存器或新增遥测字段确认遍历结果");
+                            "协议参数为通道0..7的位掩码；当前122字节SPI1遥测未定义DC回读字段，需串口/TK8710寄存器或新增遥测字段确认遍历结果");
 
     ReportTableAddIfMissing(table, "DT-02", "hex格式不满512字节包", "SKIP/人工测试",
                             "需通过AT+DTWRITE注入hex短包，并用SPI2捕获解析record内容");
@@ -2793,8 +2806,8 @@ static DWORD WINAPI LongRunThread(LPVOID param)
         int stepOk = 1;
 
         if ((UnixToDtSeconds((int64_t)time(NULL), &utcSeconds) != 0) ||
-            (utcSeconds > UINT32_MAX - 120U)) {
-            PostLog(WM_APP_LOG_SPI1, "ERROR UTC outside 2009 epoch range");
+            (utcSeconds < SAT_TIME_RECORD_OFFSET) || (utcSeconds > UINT32_MAX - 120U)) {
+            PostLog(WM_APP_LOG_SPI1, "ERROR UTC outside satellite/record epoch range");
             break;
         }
         iteration++;
@@ -2803,8 +2816,8 @@ static DWORD WINAPI LongRunThread(LPVOID param)
             PostLog(WM_APP_LOG_SPI1, "ERROR ER-07/FL-12 loop RC/TM failed: %s", detail);
             stepOk = 0;
         }
-        (void)snprintf(utcText, sizeof(utcText), "%lu", (unsigned long)utcSeconds);
-        if ((stepOk != 0) && (ReportSendSpi1WithHandle(spi1Dev, 0x0DU, utcText, detail, sizeof(detail)) != 0)) {
+        (void)snprintf(utcText, sizeof(utcText), "%lu", (unsigned long)(utcSeconds - SAT_TIME_RECORD_OFFSET));
+        if ((stepOk != 0) && (ReportSendSpi1WithHandle(spi1Dev, 0xCCU, utcText, detail, sizeof(detail)) != 0)) {
             PostLog(WM_APP_LOG_SPI1, "ERROR ER-07/FL-12 loop UTC failed: %s", detail);
             stepOk = 0;
         }
@@ -3078,14 +3091,14 @@ static const char* GetCommandHint(uint8_t command)
         case 0x04U: return "txPower: 1 byte decimal, e.g. 26";
         case 0x05U: return "frequency: decimal Hz or 0x-prefixed u32, e.g. 473200000";
         case 0x06U: return "rfMask: 1 byte hex/decimal, e.g. 0xFF";
-        case 0x07U: return "reset: no params";
+        case 0x07U: return "reset: flags [reserved], e.g. 1 0; ARM logs only";
         case 0x08U: return "upgrade: 6 raw hex bytes, e.g. 01 02 03 04 05 06";
         case 0x09U: return "data transfer switch: 0=off, 1=on; other params ignored";
         case 0x0AU: return "write reg: address,value (u16,u32), e.g. 0xC020 0xAABBCCDD";
-        case 0x0BU: return "read reg: regAddr, e.g. 0x1234";
-        case 0x0CU: return "rollback: 6 raw hex bytes, e.g. 01 02 03 04 05 06";
-        case 0x0DU: return "UTC seconds since 2009-01-01: decimal/0x u32, e.g. 556369297";
-        case 0x0EU: return "DC: antenna iDc qDc, e.g. 1 0x0010 0xFFF0";
+        case 0x0BU: return "read reg: device address, e.g. 0x0001 0xC020; address only uses device 0";
+        case 0x0CU: return "rollback: device [reserved], e.g. 1 0; ARM logs only";
+        case 0xCCU: return "UTC since 2024-11-29: seconds [ms], or 6 hex bytes, or now";
+        case 0x0DU: return "DC: mask iDc qDc (bit0..7), e.g. 0x81 0x0010 0xFFF0";
         case GUI_COMMAND_MANUAL_RAW: return "1..122 hex bytes; zero-pad to 122; keep supplied bytes/checksum";
         default: return "";
     }
@@ -3134,7 +3147,7 @@ static int ParseHexBytes(const char* text, uint8_t* out, uint32_t maxLen, uint32
 
 static int BuildGuiCommand(uint8_t command, const uint8_t* params, uint32_t paramLen, uint8_t* tx)
 {
-    if ((command == 0U) || (command > 0x0EU) || (paramLen > 6U)) {
+    if ((command == 0U) || ((command > 0x0DU) && (command != 0xCCU)) || (paramLen > 6U)) {
         return -1;
     }
     BuildCommand(tx, command);
@@ -3153,7 +3166,8 @@ static uint8_t CommandRepeatCount(uint8_t command)
 
 static uint8_t CommandFromComboIndex(int commandIndex)
 {
-    return (commandIndex == 14) ? GUI_COMMAND_MANUAL_RAW : (uint8_t)(commandIndex + 1);
+    return (commandIndex == 14) ? GUI_COMMAND_MANUAL_RAW :
+           (commandIndex == 13) ? 0xCCU : (uint8_t)(commandIndex + 1);
 }
 
 static void FormatCommandLogLabel(uint8_t selectedCommand, const uint8_t* tx,
@@ -3287,7 +3301,6 @@ static int BuildGuiCommandFromText(uint8_t command, const char* text, uint8_t* t
             paramLen = 1U;
             break;
         case 0x05U:
-        case 0x0DU:
             if ((ParseCommandValues(text, values, 1U, &valueCount) != 0) || (valueCount != 1U)) {
                 (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
                 return -1;
@@ -3295,12 +3308,46 @@ static int BuildGuiCommandFromText(uint8_t command, const char* text, uint8_t* t
             WriteBe32(params, values[0]);
             paramLen = 4U;
             break;
-        case 0x07U:
-            if ((text != NULL) && (strspn(text, " \t,;") != strlen(text))) {
+        case 0xCCU:
+            if (strcmp(text, "now") == 0) {
+                uint32_t recordSeconds;
+                if ((UnixToDtSeconds((int64_t)time(NULL), &recordSeconds) != 0) ||
+                    (recordSeconds < SAT_TIME_RECORD_OFFSET)) {
+                    (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
+                    return -1;
+                }
+                WriteBe32(params, recordSeconds - SAT_TIME_RECORD_OFFSET);
+                paramLen = 6U;
+                break;
+            }
+            if ((ParseHexBytes(text, params, sizeof(params), &paramLen) == 0) && (paramLen == 6U)) {
+                if ((ReadBe32(params) > SAT_TIME_MAX_SECONDS) || (ReadBe16(&params[4]) > 999U)) {
+                    (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
+                    return -1;
+                }
+                break;
+            }
+            if ((ParseCommandValues(text, values, 2U, &valueCount) != 0) ||
+                (valueCount == 0U) || (values[0] > SAT_TIME_MAX_SECONDS) ||
+                ((valueCount == 2U) && (values[1] > 999U))) {
                 (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
                 return -1;
             }
-            paramLen = 0U;
+            WriteBe32(params, values[0]);
+            WriteBe16(&params[4], (valueCount == 2U) ? (uint16_t)values[1] : 0U);
+            paramLen = 6U;
+            break;
+        case 0x07U:
+        case 0x0CU:
+            if ((ParseCommandValues(text, values, 2U, &valueCount) != 0) ||
+                ((valueCount > 0U) && (values[0] > 0xFFU)) ||
+                ((valueCount > 1U) && (values[1] > 0xFFU))) {
+                (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
+                return -1;
+            }
+            params[0] = (valueCount > 0U) ? (uint8_t)values[0] : 1U;
+            params[1] = (valueCount > 1U) ? (uint8_t)values[1] : 0U;
+            paramLen = 2U;
             break;
         case 0x09U:
             if ((ParseCommandValues(text, values, 1U, &valueCount) != 0) ||
@@ -3312,7 +3359,6 @@ static int BuildGuiCommandFromText(uint8_t command, const char* text, uint8_t* t
             paramLen = 1U;
             break;
         case 0x08U:
-        case 0x0CU:
             if ((ParseHexBytes(text, params, sizeof(params), &paramLen) != 0) || (paramLen != 6U)) {
                 (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
                 return -1;
@@ -3329,16 +3375,17 @@ static int BuildGuiCommandFromText(uint8_t command, const char* text, uint8_t* t
             paramLen = 6U;
             break;
         case 0x0BU:
-            if ((ParseCommandValues(text, values, 1U, &valueCount) != 0) ||
-                (valueCount != 1U) || (values[0] > 0xFFFFU)) {
+            if ((ParseCommandValues(text, values, 2U, &valueCount) != 0) ||
+                (valueCount == 0U) || (values[0] > 0xFFFFU) ||
+                ((valueCount == 2U) && (values[1] > 0xFFFFU))) {
                 (void)snprintf(error, errorSize, "%s", GetCommandHint(command));
                 return -1;
             }
-            WriteBe16(&params[0], 0U);
-            WriteBe16(&params[2], (uint16_t)values[0]);
+            WriteBe16(&params[0], (valueCount == 2U) ? (uint16_t)values[0] : 0U);
+            WriteBe16(&params[2], (uint16_t)values[valueCount - 1U]);
             paramLen = 4U;
             break;
-        case 0x0EU:
+        case 0x0DU:
             if ((ParseCommandValues(text, values, 3U, &valueCount) != 0) ||
                 (valueCount != 3U) || (values[0] > 0xFFU) ||
                 (values[1] > 0xFFFFU) || (values[2] > 0xFFFFU)) {
@@ -4797,7 +4844,7 @@ static void CreateMainControls(HWND hwnd)
         "CMD_01 work mode", "CMD_02 rate", "CMD_03 slot config", "CMD_04 TX power",
         "CMD_05 frequency Hz bytes", "CMD_06 RF mask", "CMD_07 reset",
         "CMD_08 upgrade", "CMD_09 data transfer", "CMD_0A write register",
-        "CMD_0B read register", "CMD_0C rollback", "CMD_0D UTC seconds", "CMD_0E DC params",
+        "CMD_0B read register", "CMD_0C rollback", "CMD_0D DC params", "CMD_CC satellite time",
         "Manual raw SPI1 frame"};
     HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
     HWND child;
@@ -5154,7 +5201,7 @@ static int RunGui(void)
 static int RunSelftest(void)
 {
     static const uint8_t expectedCmd09[RC_LEN] = {
-        0x76U, 0x25U, 0x09U, 0x01U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x0AU};
+        0x76U, 0x25U, 0x09U, 0x01U, 0x00U, 0xAAU, 0xAAU, 0xAAU, 0xAAU, 0xB2U};
     static const uint8_t payload[] = {0x1AU, 0x2BU, 0x3CU};
     uint8_t tx[TM_LEN];
     uint8_t params[2] = {0x12U, 0x34U};
@@ -5289,7 +5336,7 @@ static int RunSelftest(void)
         printf("SELFTEST FAIL CMD09 bytes\n");
         return 1;
     }
-    if (BuildGuiCommand(0x02U, params, 1U, tx) != 0 || tx[3] != 0x12U || tx[9] != 0x14U) {
+    if (BuildGuiCommand(0x02U, params, 1U, tx) != 0 || tx[3] != 0x12U || tx[9] != 0xBCU) {
         printf("SELFTEST FAIL generic command\n");
         return 1;
     }
@@ -5327,6 +5374,30 @@ static int RunSelftest(void)
         printf("SELFTEST FAIL CMD09 repeat queue\n");
         return 1;
     }
+    {
+        static const uint8_t dc[] = {0x76,0x25,0x0D,0x81,0,0x10,0xFF,0xF0,0,0x8D};
+        static const uint8_t utc[] = {0x76,0x25,0xCC,1,2,3,4,3,0xE7,0xC0};
+        static const uint8_t rr[] = {0x76,0x25,0x0B,0,1,0xC0,0x20,0xAA,0xAA,0x40};
+        if ((CommandFromComboIndex(12) != 0x0DU) || (CommandFromComboIndex(13) != 0xCCU) ||
+            (CommandFromComboIndex(14) != GUI_COMMAND_MANUAL_RAW) ||
+            BuildGuiCommandFromText(0x0DU, "0x81 0x0010 0xFFF0", tx, &txLength, &requestCapture, errorText, sizeof(errorText)) ||
+            memcmp(tx, dc, RC_LEN) ||
+            BuildGuiCommandFromText(0xCCU, "16909060 999", tx, &txLength, &requestCapture, errorText, sizeof(errorText)) ||
+            memcmp(tx, utc, RC_LEN) ||
+            BuildGuiCommandFromText(0xCCU, "01 02 03 04 03 E7", tx, &txLength, &requestCapture, errorText, sizeof(errorText)) ||
+            memcmp(tx, utc, RC_LEN) ||
+            !BuildGuiCommandFromText(0xCCU, "1 1000", tx, &txLength, &requestCapture, errorText, sizeof(errorText)) ||
+            !BuildGuiCommandFromText(0xCCU, "4294967295 0", tx, &txLength, &requestCapture, errorText, sizeof(errorText)) ||
+            BuildGuiCommandFromText(0x0BU, "1 0xC020", tx, &txLength, &requestCapture, errorText, sizeof(errorText)) ||
+            memcmp(tx, rr, RC_LEN) ||
+            BuildGuiCommandFromText(0x07U, "1 0", tx, &txLength, &requestCapture, errorText, sizeof(errorText)) ||
+            tx[3] != 1U || tx[4] != 0U || tx[5] != 0xAAU || tx[9] != 0xB0U ||
+            BuildGuiCommandFromText(0x0CU, "1 0", tx, &txLength, &requestCapture, errorText, sizeof(errorText)) ||
+            tx[3] != 1U || tx[4] != 0U || tx[8] != 0xAAU || tx[9] != 0xB5U) {
+            printf("SELFTEST FAIL 20261125 command packing\n");
+            return 1;
+        }
+    }
     if ((BuildGuiCommandFromText(0x05U, "473200000", tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
         (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
@@ -5351,7 +5422,7 @@ static int RunSelftest(void)
     if ((BuildGuiCommandFromText(0x09U, "0", tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
         (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||
-        (tx[3] != 0U) || (tx[9] != 0x09U)) {
+        (tx[3] != 0U) || (tx[9] != 0xB1U)) {
         printf("SELFTEST FAIL CMD09 off packing\n");
         return 1;
     }
@@ -5431,7 +5502,7 @@ static int RunSelftest(void)
         return 1;
     }
     if ((BuildGuiCommandFromText(GUI_COMMAND_MANUAL_RAW,
-                                  "76 25 09 01 00 00 00 00 00 0A",
+                                  "76 25 09 01 00 AA AA AA AA B2",
                                   tx, &txLength, &requestCapture,
                                   errorText, sizeof(errorText)) != 0) ||
         (txLength != SPI1_TRANSFER_LEN) || (requestCapture != 0U) ||

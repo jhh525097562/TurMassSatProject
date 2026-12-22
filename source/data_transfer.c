@@ -89,7 +89,8 @@ typedef struct
     uint32_t appendCopied;
 #endif
     uint32_t utcBaseSeconds;
-    uint32_t utcSyncLocalSeconds;
+    uint64_t utcSyncLocalUs;
+    uint16_t utcBaseMilliseconds;
     uint32_t txFlashRead;
     uint32_t txFlashEnd;
     uint32_t txRamLength;
@@ -256,7 +257,7 @@ static volatile uint32_t g_dataTransferDmaErrorEpoch;
 #endif
 
 #if defined(FPGA_PROTOCOL_HOST_TEST)
-static uint32_t g_testTimestamp;
+static uint64_t g_testTimeUs;
 static struct
 {
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
@@ -338,20 +339,31 @@ static uint16_t DataTransferFrameChecksum(const uint8_t *frame)
     return (uint16_t)sum;
 }
 
+static uint64_t DataTransferLocalTimeUs(void)
+{
+#if defined(FPGA_PROTOCOL_HOST_TEST)
+    return g_testTimeUs;
+#else
+    return TK8710GetTimeUs();
+#endif
+}
+
 static uint32_t DataTransferNowSeconds(void)
 {
-    uint32_t localSeconds;
+    uint64_t localUs = DataTransferLocalTimeUs();
+    uint64_t seconds;
 
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-    localSeconds = g_testTimestamp;
-#else
-    localSeconds = (uint32_t)(TK8710GetTimeUs() / 1000000ULL);
-#endif
     if (g_dataTransfer.utcValid != 0U)
     {
-        return g_dataTransfer.utcBaseSeconds + (localSeconds - g_dataTransfer.utcSyncLocalSeconds);
+        seconds = (uint64_t)g_dataTransfer.utcBaseSeconds +
+                  ((localUs - g_dataTransfer.utcSyncLocalUs) +
+                   (uint64_t)g_dataTransfer.utcBaseMilliseconds * 1000ULL) / 1000000ULL;
     }
-    return localSeconds;
+    else
+    {
+        seconds = localUs / 1000000ULL;
+    }
+    return (seconds > UINT32_MAX) ? UINT32_MAX : (uint32_t)seconds;
 }
 
 #if DATA_TRANSFER_SPI_FLASH_ENABLED
@@ -1797,7 +1809,8 @@ void DataTransfer_Init(void)
 #endif
     g_dataTransfer.ramLength = 0U;
     g_dataTransfer.utcBaseSeconds = 0U;
-    g_dataTransfer.utcSyncLocalSeconds = 0U;
+    g_dataTransfer.utcSyncLocalUs = 0U;
+    g_dataTransfer.utcBaseMilliseconds = 0U;
     g_dataTransfer.txFlashRead = 0U;
     g_dataTransfer.txFlashEnd = 0U;
     g_dataTransfer.txRamLength = 0U;
@@ -2325,16 +2338,19 @@ void DataTransfer_StopTransmit(void)
 #endif
 }
 
-void DataTransfer_SetUtcSeconds(uint32_t utcSeconds)
+void DataTransfer_SetUtcTime(uint32_t utcSeconds, uint16_t milliseconds)
 {
+    if (milliseconds > 999U) return;
     DataTransferEnsureInitialized();
     g_dataTransfer.utcBaseSeconds = utcSeconds;
-#if defined(FPGA_PROTOCOL_HOST_TEST)
-    g_dataTransfer.utcSyncLocalSeconds = g_testTimestamp;
-#else
-    g_dataTransfer.utcSyncLocalSeconds = (uint32_t)(TK8710GetTimeUs() / 1000000ULL);
-#endif
+    g_dataTransfer.utcBaseMilliseconds = milliseconds;
+    g_dataTransfer.utcSyncLocalUs = DataTransferLocalTimeUs();
     g_dataTransfer.utcValid = 1U;
+}
+
+void DataTransfer_SetUtcSeconds(uint32_t utcSeconds)
+{
+    DataTransfer_SetUtcTime(utcSeconds, 0U);
 }
 
 uint32_t DataTransfer_GetPendingLength(void)
@@ -2475,12 +2491,12 @@ void DataTransfer_GetSnapshot(DataTransferSnapshot *snapshot)
 #if defined(FPGA_PROTOCOL_HOST_TEST)
 void DataTransfer_TestResetRuntimeOnly(void)
 {
-    uint32_t timestamp = g_testTimestamp;
+    uint64_t timestamp = g_testTimeUs;
 
     (void)memset(&g_dataTransfer, 0, sizeof(g_dataTransfer));
     (void)memset(&g_testSpi2, 0, sizeof(g_testSpi2));
     g_dataTransferInitialized = 0U;
-    g_testTimestamp = timestamp;
+    g_testTimeUs = timestamp;
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
     g_dataTransferDmaErrorEpoch = 0U;
 #endif
@@ -2492,7 +2508,7 @@ void DataTransfer_TestReset(void)
     (void)memset(&g_dataTransfer, 0, sizeof(g_dataTransfer));
     (void)memset(&g_testSpi2, 0, sizeof(g_testSpi2));
     g_dataTransferInitialized = 0U;
-    g_testTimestamp = 0U;
+    g_testTimeUs = 0U;
     SpiFlash_TestEraseAll();
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
     g_dataTransferDmaErrorEpoch = 0U;
@@ -2504,7 +2520,7 @@ void DataTransfer_TestWarmReset(void)
     /* Model C-runtime/peripheral reset; only SPI flash retains queue data. */
     (void)memset(&g_dataTransfer, 0, sizeof(g_dataTransfer));
     g_dataTransferInitialized = 0U;
-    g_testTimestamp = 0U;
+    g_testTimeUs = 0U;
     (void)memset(&g_testSpi2, 0, sizeof(g_testSpi2));
 #if defined(DATA_TRANSFER_SPI2_SLAVE_TEST)
     g_dataTransferDmaErrorEpoch = 0U;
@@ -2513,7 +2529,12 @@ void DataTransfer_TestWarmReset(void)
 
 void DataTransfer_TestSetTimestamp(uint32_t timestamp)
 {
-    g_testTimestamp = timestamp;
+    g_testTimeUs = (uint64_t)timestamp * 1000000ULL;
+}
+
+void DataTransfer_TestSetTimeUs(uint64_t timeUs)
+{
+    g_testTimeUs = timeUs;
 }
 
 void DataTransfer_TestSetSramAvailable(uint8_t available)
