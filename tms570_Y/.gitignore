@@ -1,0 +1,37 @@
+# CCS build output
+Debug/
+Release/
+bootloader/Debug/
+combined/
+*.obj
+*.o
+*.out
+*.map
+*.d
+*.pp
+
+# Libraries and host build artifacts
+*.a
+*.lib
+*.so
+*.dll
+*.exe
+build_rk3506/
+cmake/build_rk3506/
+
+# Local tools and temporary data
+.agents/
+.codex/
+.opencode/
+.sisyphus/
+opencode.json
+tmp/
+/.vscode
+logs/
+
+# Nested repository metadata
+rk3506_8710/.git/
+
+reports/
+docs/evidence/
+docs/本次Git上传清单*

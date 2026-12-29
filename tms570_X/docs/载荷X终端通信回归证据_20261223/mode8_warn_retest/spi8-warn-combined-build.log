@@ -1,0 +1,30 @@
+{
+  "base": "0x00180000",
+  "last_address": "0x001BE1B7",
+  "entry": "0x001B9510",
+  "image_bytes": 254392,
+  "crc32": "0x90879EF8",
+  "validation": "HEX/BIN readback passed; every ELF load byte preserved; gaps FF",
+  "boot_metadata": "Not included; legacy Bootloader requires matching APP size/CRC in Bank7 Sector0",
+  "files": {
+    "tms570ls3137_halcogen_base_570RAM.out": {
+      "bytes": 1830324,
+      "sha256": "edd2946402d1c637632200de5a38a0a4090e1dc34a46c668bd174ac4ea92d538"
+    },
+    "tms570ls3137_halcogen_base_570RAM.hex": {
+      "bytes": 715565,
+      "sha256": "5b4fde34916033aeb4149614a5b9d530ac9b209f04bb728ffbacab8593f60f90"
+    },
+    "tms570ls3137_halcogen_base_570RAM.bin": {
+      "bytes": 254392,
+      "sha256": "5f4a15ba34bd6a15001beec623a2fff13d07745f38fe139178eed048af810869"
+    }
+  }
+}
+Boot HEX:   D:\ti_workspace\tk8710\tms570_X\tmp\spi8_warn_rate8_20261223\firmware\combined\boot.hex  0x00000000..0x000067AF
+App HEX:    D:\ti_workspace\tk8710\tms570_X\tmp\spi8_warn_rate8_20261223\firmware\combined\app.hex  0x00180000..0x001BE1B7
+Merged HEX: D:\ti_workspace\tk8710\tms570_X\tmp\spi8_warn_rate8_20261223\firmware\combined\tms570_boot_app.hex  0x00000000..0x000067AF, 0x00180000..0x001BE1B7
+Flash HEX:  D:\ti_workspace\tk8710\tms570_X\tmp\spi8_warn_rate8_20261223\firmware\combined\tms570_boot_app_flash.hex  0x00000000..0x000067AF, 0x00180000..0x001BE1B7, 0xF0200000..0xF020001F
+Factory HEX:D:\ti_workspace\tk8710\tms570_X\tmp\spi8_warn_rate8_20261223\firmware\combined\tms570_factory_flash.hex  0x00000000..0x000067AF, 0x00020000..0x0005E1B7, 0x00180000..0x001BE1B7, 0xF0200000..0xF020001F
+App image:  size=0x3E1B8 crc32=0x90879EF8
+Build combined image succeeded.

@@ -1,0 +1,27 @@
+{
+  "req_id": 8756,
+  "req_opt": "get_gateway",
+  "rsp_code": 0,
+  "rsp_desc": "网关查询成功",
+  "rsp_body": [
+    {
+      "gw_id": "0011223344550880",
+      "nwk_num": 1,
+      "freq_major": 10,
+      "freq_minor": 8,
+      "slot_cfg_num": 2,
+      "gps_enable": 0,
+      "rate_num": 1,
+      "rate_cfgs": [
+        {
+          "rate_mode": 1,
+          "uplink_len": 30,
+          "downlink_len": 30
+        }
+      ],
+      "tdd_num": 1,
+      "frame_len": 750000,
+      "description": ""
+    }
+  ]
+}

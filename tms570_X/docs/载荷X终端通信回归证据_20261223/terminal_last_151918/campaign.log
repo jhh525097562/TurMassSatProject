@@ -1,0 +1,6 @@
+2026-12-23T15:19:40.007 ORDER 570 confirmed mode 8, waited 20.02s before NS
+2026-12-23T15:19:40.140 GW [{"gw_id": "0011223344550880", "nwk_num": 1, "freq_major": 10, "freq_minor": 8, "slot_cfg_num": 2, "gps_enable": 0, "rate_num": 1, "rate_cfgs": [{"rate_mode": 3, "uplink_len": 30, "downlink_len": 30}], "tdd_num": 1, "frame_len": 225000, "description": ""}]
+2026-12-23T15:22:17.725 ORDER 570 confirmed mode 6, waited 20.00s before NS
+2026-12-23T15:22:17.863 GW [{"gw_id": "0011223344550880", "nwk_num": 1, "freq_major": 10, "freq_minor": 8, "slot_cfg_num": 2, "gps_enable": 0, "rate_num": 1, "rate_cfgs": [{"rate_mode": 1, "uplink_len": 30, "downlink_len": 30}], "tdd_num": 1, "frame_len": 750000, "description": ""}]
+2026-12-23T15:22:33.676 CONFIG rate=6 mode=3 reg=0x00600000 ground=SAT> [478652] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:22:33.708 RESTORE [{"gw_id": "0011223344550880", "nwk_num": 1, "freq_major": 10, "freq_minor": 8, "slot_cfg_num": 2, "gps_enable": 0, "rate_num": 1, "rate_cfgs": [{"rate_mode": 1, "uplink_len": 30, "downlink_len": 30}], "tdd_num": 1, "frame_len": 750000, "description": ""}]

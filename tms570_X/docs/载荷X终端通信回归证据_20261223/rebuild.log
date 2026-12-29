@@ -1,0 +1,6 @@
+"D:\ti_workspace\tk8710\tms570_X\tmp\terminal_regression_20261223\capacity_build\firmware\rk3506_8710\src\driver\tk8710_irq.c", line 39: warning #190-D: enumerated type mixed with another type
+"D:\ti_workspace\tk8710\tms570_X\tmp\terminal_regression_20261223\capacity_build\firmware\rk3506_8710\src\driver\tk8710_irq.c", line 628: warning #190-D: enumerated type mixed with another type
+"D:\ti_workspace\tk8710\tms570_X\tmp\terminal_regression_20261223\capacity_build\firmware\rk3506_8710\src\driver\tk8710_irq.c", line 1674: warning #179-D: function "tk8710_s0_bcn_rotation_process" was declared but never referenced
+<Linking>
+Built standalone capacity-test firmware: D:\ti_workspace\tk8710\tms570_X\tmp\terminal_regression_20261223\capacity_build\firmware\tools\rate_mode_capacity_test\build-tms570\rate_mode_capacity_test.out
+Frames=20 TimeoutMs=5000 Rate=All Users=16

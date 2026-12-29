@@ -1,0 +1,50 @@
+[
+  {
+    "record_offset": 17680,
+    "time_s": 582,
+    "rate": 6,
+    "rssi": -100,
+    "snr": 28,
+    "len": 52,
+    "frame": 1,
+    "user": "0x00000001",
+    "freqOffset": -3230469,
+    "frequencyHz": 509782762
+  },
+  {
+    "record_offset": 17784,
+    "time_s": 588,
+    "rate": 6,
+    "rssi": -95,
+    "snr": 28,
+    "len": 52,
+    "frame": 1,
+    "user": "0x00008100",
+    "freqOffset": -2466797,
+    "frequencyHz": 509788729
+  },
+  {
+    "record_offset": 17888,
+    "time_s": 591,
+    "rate": 6,
+    "rssi": -95,
+    "snr": 28,
+    "len": 52,
+    "frame": 1,
+    "user": "0x00008100",
+    "freqOffset": 7226563,
+    "frequencyHz": 509864457
+  },
+  {
+    "record_offset": 17992,
+    "time_s": 592,
+    "rate": 6,
+    "rssi": -92,
+    "snr": 28,
+    "len": 52,
+    "frame": 1,
+    "user": "0x00008100",
+    "freqOffset": -1353516,
+    "frequencyHz": 509797426
+  }
+]

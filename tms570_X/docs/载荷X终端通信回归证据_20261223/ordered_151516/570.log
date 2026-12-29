@@ -1,0 +1,558 @@
+2026-12-23T15:15:17.402 TX AT+STOP
+2026-12-23T15:15:17.421 RX [54024] [INFO] [TRM] [trm_core.c:1501:TRM_StopFrequencySweep] TRM: Frequency sweep stopped
+2026-12-23T15:15:17.421 RX [54031] [INFO] [TRM] [trm_core.c:256:TRM_Deinit] Start TRM system cleanup
+2026-12-23T15:15:17.437 RX [54038] [INFO] [TRM] [trm_core.c:269:TRM_Deinit] Beam management cleaned
+2026-12-23T15:15:17.437 RX [54044] [INFO] [TRM] [trm_core.c:273:TRM_Deinit] TX queue cleaned
+2026-12-23T15:15:17.438 RX [54050] [INFO] [TRM] [trm_core.c:280:TRM_Deinit] TRM system cleaned, state: UNINIT
+2026-12-23T15:15:17.485 RX [54080] [INFO] [TRM] [tk8710_sat_payload_app.c:1347:SatPayloadApp_Stop] SAT APP stopped and returned to control-ready
+2026-12-23T15:15:17.486 RX OK result=0
+2026-12-23T15:15:17.524 TX AT+SETPARAM=7,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+2026-12-23T15:15:17.533 RX SAT>
+2026-12-23T15:15:17.550 RX [54151] [INFO] [TRM] [tk8710_sat_payload_app.c:1310:SatPayloadApp_SetWorkParams] SAT APP work params accepted: freq=509808000 rate=7 rfMask=0xFF localSync=1
+2026-12-23T15:15:17.645 RX OK result=0
+2026-12-23T15:15:17.705 TX AT+SETMODE=3
+2026-12-23T15:15:17.709 RX SAT>
+2026-12-23T15:15:17.726 RX [54327] [INFO] [TRM] [trm_log.c:463:TRM_LogConfig] TRM log system configured - level:INFO, fileLogging:disabled
+2026-12-23T15:15:17.773 RX 54377 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:15:17.774 RX 54382 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:15:17.837 RX 54447 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:15:17.838 RX 54452 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:15:17.918 RX 54517 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+2026-12-23T15:15:17.918 RX [54524] [INFO] [TRM] [trm_log.c:440:TRM_LogInit] TRM log system initialized - level:INFO
+2026-12-23T15:15:17.934 RX [54532] [INFO] [TRM] [trm_core.c:192:TRM_Init] Start TRM system initialization
+2026-12-23T15:15:17.934 RX [54539] [INFO] [TRM] [trm_core.c:222:TRM_Init] Beam management initialized
+2026-12-23T15:15:17.935 RX [54545] [INFO] [TRM] [trm_core.c:226:TRM_Init] TX queue initialized
+2026-12-23T15:15:17.950 RX [54551] [INFO] [TRM] [trm_satellite.c:1119:TRM_SatelliteInit] TRM SAT: role=1 local=0x00000000 gsBeamMax=5 gsBeamTimeoutMs=65000 joinMaintainMs=60000 joinResp=1 cache=128
+2026-12-23T15:15:17.966 RX [54566] [INFO] [TRM] [trm_core.c:236:TRM_Init] TRM system initialized, state: INIT
+2026-12-23T15:15:17.966 RX [54573] [INFO] [TRM] [trm_core.c:526:TRM_RegisterDriverCallbacks] TRM Driver callbacks registered
+2026-12-23T15:15:17.982 RX [54581] [INFO] [TRM] [trm_core.c:244:TRM_Init] TRM Driver callbacks registered
+2026-12-23T15:15:17.982 RX [54588] [INFO] [TRM] [trm_slot.c:323:trm_calc_multi_rate_slot_config] Calculating multi-rate slot config: type=satellite, rateCount=1
+2026-12-23T15:15:17.998 RX [54600] [INFO] [TRM] [trm_slot.c:327:trm_calc_multi_rate_slot_config] Rate[0]: mode=7, brdBlocks=0, ulBlocks=2, dlBlocks=2
+2026-12-23T15:15:18.014 RX [54610] [INFO] [TRM] [trm_slot.c:331:trm_calc_multi_rate_slot_config] MinGap position config: BCN=0, BRD=0, UL=0, DL=1
+2026-12-23T15:15:18.014 RX [54621] [INFO] [TRM] [trm_slot.c:377:trm_calc_multi_rate_slot_config] Rate[0] raw period: 396357 us (BCN:40129 + BRD:0 + UL:176864 + DL:179364)
+2026-12-23T15:15:18.030 RX [54633] [INFO] [TRM] [trm_slot.c:381:trm_calc_multi_rate_slot_config] Total raw frame period: 396357 us
+2026-12-23T15:15:18.046 RX [54642] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=1, gap=603643 us, period=1000000 us
+2026-12-23T15:15:18.062 RX [54654] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=2, gap=103643 us, period=500000 us
+2026-12-23T15:15:18.063 RX [54666] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=2s, N=5, gap=3643 us, period=400000 us
+2026-12-23T15:15:18.078 RX [54678] [INFO] [TRM] [trm_slot.c:456:trm_calc_multi_rate_slot_config] Added minGap 3643 to rate[0] DL gap
+2026-12-23T15:15:18.079 RX [54687] [INFO] [TRM] [trm_slot.c:459:trm_calc_multi_rate_slot_config] Multi-rate slot calculation completed:
+2026-12-23T15:15:18.094 RX [54696] [INFO] [TRM] [trm_slot.c:462:trm_calc_multi_rate_slot_config]   Frame period: 400000 us, Frame count: 5 (total 2000 ms)
+2026-12-23T15:15:18.111 RX [54707] [INFO] [TRM] [trm_slot.c:464:trm_calc_multi_rate_slot_config]   Total raw period: 396357 us, Added gap: 3643 us
+2026-12-23T15:15:18.111 RX [54717] [INFO] [TRM] [trm_slot.c:469:trm_calc_multi_rate_slot_config]   Rate[0] - Gaps: BCN:21000, BRD:0, UL:12000, DL:18143 us
+2026-12-23T15:15:18.126 RX [54728] [INFO] [TRM] [trm_slot.c:472:trm_calc_multi_rate_slot_config]   Rate[0] - Slot lengths: BCN:40129, BRD:0, UL:176864, DL:183007 us
+2026-12-23T15:15:18.143 RX [54740] [INFO] [TRM] [tk8710_sat_payload_app.c:371:SatPayloadBuildSlotConfig] SAT APP slot[0]: mode=7 blocks=0/2/2 da_m=21000/0/12000/18143
+2026-12-23T15:15:18.159 RX [54752] [INFO] [TRM] [tk8710_sat_payload_app.c:383:SatPayloadBuildSlotConfig] SAT APP slot period: raw=396357 adjusted=400000 frames=5 addedGap=3643
+2026-12-23T15:15:18.160 RX 54766 [WARN] [CONFIG] Slot time lengths - S0:40129, S1:0, S2:176864, S3:183007 (us)
+2026-12-23T15:15:18.174 RX 54773 [WARN] [CONFIG] Frame total time length: 400000 (us)
+2026-12-23T15:15:18.174 RX 54778 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+2026-12-23T15:15:18.175 RX 54784 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+2026-12-23T15:15:18.190 RX [54790] [INFO] [TRM] [tk8710_sat_payload_app.c:1325:SatPayloadApp_SetWorkMode] SAT APP mode started: mode=3 state=4
+2026-12-23T15:15:18.238 RX OK result=0
+2026-12-23T15:15:18.246 TX AT+RREG=0xC000
+2026-12-23T15:15:18.270 RX SAT>
+2026-12-23T15:15:18.270 RX VALUE=0x00700000
+2026-12-23T15:15:18.271 RX OK result=0
+2026-12-23T15:15:40.413 RX SAT> [77023] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:15:40.429 RX [77034] [INFO] [TRM] [trm_satellite.c:679:trm_sat_gs_beam_put] TRM SAT: ground-station beam add addr=0x00000001 snr=28 rssi=-101
+2026-12-23T15:15:40.445 RX [77045] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:15:40.462 RX [77058] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=7, systemFrame=55, userCount=1
+2026-12-23T15:15:40.462 RX [77069] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=9 user=0x00000001 freq=509821153Hz rssi=-101 snr=28
+2026-12-23T15:15:40.478 RX [77082] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=55 users=1
+2026-12-23T15:15:40.494 RX [77093] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=7 len=52 valid=0 rssi=-101 snr=28 freq=13153Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:15:45.613 RX [82224] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:15:45.630 RX [82235] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-101
+2026-12-23T15:15:45.645 RX [82246] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:15:45.662 RX [82260] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=7, systemFrame=68, userCount=1
+2026-12-23T15:15:45.678 RX [82270] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=10 user=0x00000001 freq=509881852Hz rssi=-101 snr=28
+2026-12-23T15:15:45.678 RX [82283] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=68 users=1
+2026-12-23T15:15:45.694 RX [82294] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=7 len=52 valid=0 rssi=-101 snr=28 freq=73852Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:15:46.414 RX [83024] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:15:46.430 RX [83035] [INFO] [TRM] [trm_satellite.c:502:trm_sat_route_put] TRM SAT: route add terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:15:46.445 RX [83045] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:15:46.462 RX [83057] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=7, systemFrame=70, userCount=1
+2026-12-23T15:15:46.463 RX [83068] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=11 user=0x00000002 freq=509800280Hz rssi=-94 snr=28
+2026-12-23T15:15:46.478 RX [83081] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=70 users=1
+2026-12-23T15:15:46.494 RX [83092] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=7 len=52 valid=0 rssi=-94 snr=28 freq=-7720Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:15:46.621 RX [83227] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=7 freq=-7071 power=31 ah0=01EFC/00B8E pilot=3636773
+2026-12-23T15:15:46.637 RX [83240] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:15:46.653 RX [83248] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=71 total=1 results=1 remaining=0
+2026-12-23T15:15:46.654 RX [83262] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:15:46.670 RX 83273 [WARN] [IRQ] Manual TX power map: source=0 packed=1 power=31 readbackIndex=1 readbackPower=31
+2026-12-23T15:15:48.014 RX [84624] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=1 dev=2 src=0x00000002 fctrl=0x00
+2026-12-23T15:15:48.030 RX [84635] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-90
+2026-12-23T15:15:48.046 RX [84646] [INFO] [TRM] [trm_satellite.c:1037:trm_sat_payload_process_ground_station] TRM SAT: downlink response queued terminal=0x00000002 frame=1
+2026-12-23T15:15:48.062 RX [84659] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=7, systemFrame=74, userCount=1
+2026-12-23T15:15:48.062 RX [84669] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=12 user=0x00000002 freq=509754991Hz rssi=-90 snr=28
+2026-12-23T15:15:48.077 RX [84682] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=74 users=1
+2026-12-23T15:15:48.094 RX [84693] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=7 len=52 valid=0 rssi=-90 snr=28 freq=-53009Hz data=18 0C 18 44 02 00 00 00 ...
+2026-12-23T15:15:48.222 RX [84827] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=2 index=0 len=52 rate=7 freq=-7720 power=31 ah0=00252/FE2DD pilot=18211916
+2026-12-23T15:15:48.237 RX [84840] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:15:48.254 RX [84848] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=75 total=1 results=1 remaining=0
+2026-12-23T15:15:48.254 RX [84862] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000002 result=OK(0)
+2026-12-23T15:15:48.270 RX 84873 [WARN] [IRQ] Manual TX power map: source=0 packed=1 power=31 readbackIndex=1 readbackPower=31
+2026-12-23T15:15:52.014 RX [88624] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=3 dev=0 src=0x00008100 fctrl=0x00
+2026-12-23T15:15:52.029 RX [88635] [INFO] [TRM] [trm_satellite.c:502:trm_sat_route_put] TRM SAT: route add terminal=0x00008100 -> gs=0x00000001
+2026-12-23T15:15:52.045 RX [88645] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00008100 gs=0x00000001
+2026-12-23T15:15:52.061 RX [88657] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=7, systemFrame=84, userCount=1
+2026-12-23T15:15:52.062 RX [88668] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=13 user=0x00008100 freq=509848710Hz rssi=-95 snr=28
+2026-12-23T15:15:52.077 RX [88681] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=84 users=1
+2026-12-23T15:15:52.093 RX [88692] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00008100 rate=7 len=52 valid=0 rssi=-95 snr=28 freq=40710Hz data=30 0C 18 00 81 00 00 00 ...
+2026-12-23T15:15:52.221 RX [88828] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=7 freq=-10305 power=31 ah0=01C43/FD8CE pilot=45512932
+2026-12-23T15:15:52.237 RX [88841] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:15:52.253 RX [88849] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=85 total=1 results=1 remaining=0
+2026-12-23T15:15:52.254 RX [88863] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:15:52.269 RX 88874 [WARN] [IRQ] Manual TX power map: source=0 packed=1 power=31 readbackIndex=1 readbackPower=31
+2026-12-23T15:15:53.214 RX [89824] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:15:53.230 RX [89835] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-101
+2026-12-23T15:15:53.246 RX [89846] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:15:53.262 RX [89860] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=7, systemFrame=87, userCount=1
+2026-12-23T15:15:53.264 RX [89870] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=14 user=0x00000001 freq=509746721Hz rssi=-101 snr=28
+2026-12-23T15:15:53.278 RX [89883] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=87 users=1
+2026-12-23T15:15:53.294 RX [89894] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=7 len=52 valid=0 rssi=-101 snr=28 freq=-61279Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:15:54.014 RX [90624] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=3 dev=2 src=0x00008100 fctrl=0x80
+2026-12-23T15:15:54.030 RX [90635] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-91
+2026-12-23T15:15:54.046 RX [90646] [INFO] [TRM] [trm_satellite.c:1037:trm_sat_payload_process_ground_station] TRM SAT: downlink response queued terminal=0x00008100 frame=3
+2026-12-23T15:15:54.062 RX [90659] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=7, systemFrame=89, userCount=1
+2026-12-23T15:15:54.062 RX [90669] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=15 user=0x00008100 freq=509786180Hz rssi=-91 snr=28
+2026-12-23T15:15:54.078 RX [90682] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=89 users=1
+2026-12-23T15:15:54.094 RX [90693] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00008100 rate=7 len=52 valid=0 rssi=-91 snr=28 freq=-21820Hz data=38 3C 18 00 81 00 00 80 ...
+2026-12-23T15:15:54.222 RX [90828] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=33024 index=0 len=52 rate=7 freq=40710 power=31 ah0=0024D/019D0 pilot=14887073
+2026-12-23T15:15:54.238 RX [90841] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:15:54.253 RX [90850] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=90 total=1 results=1 remaining=0
+2026-12-23T15:15:54.254 RX [90863] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00008100 result=OK(0)
+2026-12-23T15:15:54.269 RX 90874 [WARN] [IRQ] Manual TX power map: source=0 packed=1 power=31 readbackIndex=1 readbackPower=31
+2026-12-23T15:15:54.616 TX AT+STOP
+2026-12-23T15:15:54.638 RX [91240] [INFO] [TRM] [trm_core.c:1501:TRM_StopFrequencySweep] TRM: Frequency sweep stopped
+2026-12-23T15:15:54.638 RX [91248] [INFO] [TRM] [trm_core.c:256:TRM_Deinit] Start TRM system cleanup
+2026-12-23T15:15:54.654 RX [91254] [INFO] [TRM] [trm_core.c:269:TRM_Deinit] Beam management cleaned
+2026-12-23T15:15:54.655 RX [91261] [INFO] [TRM] [trm_core.c:273:TRM_Deinit] TX queue cleaned
+2026-12-23T15:15:54.655 RX [91266] [INFO] [TRM] [trm_core.c:280:TRM_Deinit] TRM system cleaned, state: UNINIT
+2026-12-23T15:15:54.685 RX [91297] [INFO] [TRM] [tk8710_sat_payload_app.c:1347:SatPayloadApp_Stop] SAT APP stopped and returned to control-ready
+2026-12-23T15:15:54.686 RX OK result=0
+2026-12-23T15:15:54.735 TX AT+SETPARAM=8,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+2026-12-23T15:15:54.749 RX SAT>
+2026-12-23T15:15:54.765 RX [91364] [INFO] [TRM] [tk8710_sat_payload_app.c:1310:SatPayloadApp_SetWorkParams] SAT APP work params accepted: freq=509808000 rate=8 rfMask=0xFF localSync=1
+2026-12-23T15:15:54.861 RX OK result=0
+2026-12-23T15:15:54.916 TX AT+SETMODE=3
+2026-12-23T15:15:54.925 RX SAT>
+2026-12-23T15:15:54.941 RX [91541] [INFO] [TRM] [trm_log.c:463:TRM_LogConfig] TRM log system configured - level:INFO, fileLogging:disabled
+2026-12-23T15:15:54.989 RX 91591 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:15:54.990 RX 91596 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:15:55.053 RX 91661 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:15:55.054 RX 91666 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:15:55.117 RX 91731 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+2026-12-23T15:15:55.133 RX [91738] [INFO] [TRM] [trm_log.c:440:TRM_LogInit] TRM log system initialized - level:INFO
+2026-12-23T15:15:55.134 RX [91746] [INFO] [TRM] [trm_core.c:192:TRM_Init] Start TRM system initialization
+2026-12-23T15:15:55.149 RX [91753] [INFO] [TRM] [trm_core.c:222:TRM_Init] Beam management initialized
+2026-12-23T15:15:55.150 RX [91759] [INFO] [TRM] [trm_core.c:226:TRM_Init] TX queue initialized
+2026-12-23T15:15:55.165 RX [91765] [INFO] [TRM] [trm_satellite.c:1119:TRM_SatelliteInit] TRM SAT: role=1 local=0x00000000 gsBeamMax=5 gsBeamTimeoutMs=65000 joinMaintainMs=60000 joinResp=1 cache=128
+2026-12-23T15:15:55.166 RX [91780] [INFO] [TRM] [trm_core.c:236:TRM_Init] TRM system initialized, state: INIT
+2026-12-23T15:15:55.181 RX [91787] [INFO] [TRM] [trm_core.c:526:TRM_RegisterDriverCallbacks] TRM Driver callbacks registered
+2026-12-23T15:15:55.182 RX [91795] [INFO] [TRM] [trm_core.c:244:TRM_Init] TRM Driver callbacks registered
+2026-12-23T15:15:55.197 RX [91802] [INFO] [TRM] [trm_slot.c:323:trm_calc_multi_rate_slot_config] Calculating multi-rate slot config: type=satellite, rateCount=1
+2026-12-23T15:15:55.213 RX [91813] [INFO] [TRM] [trm_slot.c:327:trm_calc_multi_rate_slot_config] Rate[0]: mode=8, brdBlocks=0, ulBlocks=2, dlBlocks=2
+2026-12-23T15:15:55.214 RX [91824] [INFO] [TRM] [trm_slot.c:331:trm_calc_multi_rate_slot_config] MinGap position config: BCN=0, BRD=0, UL=0, DL=1
+2026-12-23T15:15:55.229 RX [91834] [INFO] [TRM] [trm_slot.c:377:trm_calc_multi_rate_slot_config] Rate[0] raw period: 222220 us (BCN:42732 + BRD:0 + UL:88544 + DL:90944)
+2026-12-23T15:15:55.245 RX [91847] [INFO] [TRM] [trm_slot.c:381:trm_calc_multi_rate_slot_config] Total raw frame period: 222220 us
+2026-12-23T15:15:55.246 RX [91856] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=1, gap=777780 us, period=1000000 us
+2026-12-23T15:15:55.261 RX [91867] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=2, gap=277780 us, period=500000 us
+2026-12-23T15:15:55.277 RX [91879] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=4, gap=27780 us, period=250000 us
+2026-12-23T15:15:55.293 RX [91891] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=6s, N=25, gap=17780 us, period=240000 us
+2026-12-23T15:15:55.293 RX [91903] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=9s, N=40, gap=2780 us, period=225000 us
+2026-12-23T15:15:55.309 RX [91915] [INFO] [TRM] [trm_slot.c:456:trm_calc_multi_rate_slot_config] Added minGap 2780 to rate[0] DL gap
+2026-12-23T15:15:55.325 RX [91924] [INFO] [TRM] [trm_slot.c:459:trm_calc_multi_rate_slot_config] Multi-rate slot calculation completed:
+2026-12-23T15:15:55.326 RX [91933] [INFO] [TRM] [trm_slot.c:462:trm_calc_multi_rate_slot_config]   Frame period: 225000 us, Frame count: 40 (total 9000 ms)
+2026-12-23T15:15:55.341 RX [91944] [INFO] [TRM] [trm_slot.c:464:trm_calc_multi_rate_slot_config]   Total raw period: 222220 us, Added gap: 2780 us
+2026-12-23T15:15:55.357 RX [91955] [INFO] [TRM] [trm_slot.c:469:trm_calc_multi_rate_slot_config]   Rate[0] - Gaps: BCN:32000, BRD:0, UL:5600, DL:10780 us
+2026-12-23T15:15:55.357 RX [91965] [INFO] [TRM] [trm_slot.c:472:trm_calc_multi_rate_slot_config]   Rate[0] - Slot lengths: BCN:42732, BRD:0, UL:88544, DL:93724 us
+2026-12-23T15:15:55.373 RX [91977] [INFO] [TRM] [tk8710_sat_payload_app.c:371:SatPayloadBuildSlotConfig] SAT APP slot[0]: mode=8 blocks=0/2/2 da_m=32000/0/5600/10780
+2026-12-23T15:15:55.390 RX [91989] [INFO] [TRM] [tk8710_sat_payload_app.c:383:SatPayloadBuildSlotConfig] SAT APP slot period: raw=222220 adjusted=225000 frames=40 addedGap=2780
+2026-12-23T15:15:55.390 RX 92002 [WARN] [CONFIG] Slot time lengths - S0:42732, S1:0, S2:88544, S3:93724 (us)
+2026-12-23T15:15:55.405 RX 92009 [WARN] [CONFIG] Frame total time length: 225000 (us)
+2026-12-23T15:15:55.406 RX 92015 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+2026-12-23T15:15:55.407 RX 92021 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+2026-12-23T15:15:55.421 RX [92027] [INFO] [TRM] [tk8710_sat_payload_app.c:1325:SatPayloadApp_SetWorkMode] SAT APP mode started: mode=3 state=4
+2026-12-23T15:15:55.470 RX OK result=0
+2026-12-23T15:15:55.517 TX AT+RREG=0xC000
+2026-12-23T15:15:55.534 RX SAT>
+2026-12-23T15:15:55.534 RX VALUE=0x00800000
+2026-12-23T15:15:55.534 RX OK result=0
+2026-12-23T15:16:17.966 RX SAT> [114566] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 0/512, TxQueue=0/128, processed=0
+2026-12-23T15:16:27.741 RX [124342] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:16:27.742 RX [124353] [INFO] [TRM] [trm_satellite.c:679:trm_sat_gs_beam_put] TRM SAT: ground-station beam add addr=0x00000001 snr=28 rssi=-104
+2026-12-23T15:16:27.758 RX [124364] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:16:27.774 RX [124378] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=143, userCount=1
+2026-12-23T15:16:27.789 RX [124388] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=16 user=0x00000001 freq=509767534Hz rssi=-104 snr=28
+2026-12-23T15:16:27.790 RX [124402] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=143 users=1
+2026-12-23T15:16:27.806 RX [124413] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=8 len=52 valid=0 rssi=-104 snr=28 freq=-40466Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:16:33.358 RX [129967] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:16:33.373 RX [129978] [INFO] [TRM] [trm_satellite.c:502:trm_sat_route_put] TRM SAT: route add terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:16:33.389 RX [129988] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:16:33.390 RX [130000] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=168, userCount=1
+2026-12-23T15:16:33.406 RX [130011] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=17 user=0x00000002 freq=509985001Hz rssi=-98 snr=28
+2026-12-23T15:16:33.422 RX [130024] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=168 users=1
+2026-12-23T15:16:33.438 RX [130036] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-98 snr=28 freq=177001Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:16:33.485 RX [130092] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-21116 power=31 ah0=FF5D4/019EC pilot=1706437
+2026-12-23T15:16:33.501 RX [130105] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:16:33.518 RX [130114] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=169 total=1 results=1 remaining=0
+2026-12-23T15:16:33.518 RX [130127] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:16:33.533 RX 130138 [WARN] [IRQ] Manual TX power map: source=0 packed=1 power=31 readbackIndex=1 readbackPower=31
+2026-12-23T15:16:37.406 RX [134018] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:16:37.422 RX [134029] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:16:37.438 RX [134039] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:16:37.438 RX [134052] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=186, userCount=1
+2026-12-23T15:16:37.454 RX [134062] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=18 user=0x00000002 freq=509754534Hz rssi=-95 snr=28
+2026-12-23T15:16:37.471 RX [134075] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=186 users=1
+2026-12-23T15:16:37.486 RX [134087] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-95 snr=28 freq=-53466Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:16:37.534 RX [134142] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-20640 power=31 ah0=FF5D4/019EC pilot=1706437
+2026-12-23T15:16:37.549 RX [134155] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:16:37.565 RX [134163] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=187 total=1 results=1 remaining=0
+2026-12-23T15:16:37.565 RX [134177] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:16:37.582 RX 134188 [WARN] [IRQ] Manual TX power map: source=0 packed=1 power=31 readbackIndex=1 readbackPower=31
+2026-12-23T15:16:40.462 RX [137068] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 0/512, TxQueue=0/128, processed=0
+2026-12-23T15:16:41.454 RX [138068] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:16:41.470 RX [138079] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:16:41.486 RX [138089] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:16:41.502 RX [138102] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=204, userCount=1
+2026-12-23T15:16:41.502 RX [138112] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=19 user=0x00000002 freq=509932023Hz rssi=-97 snr=28
+2026-12-23T15:16:41.518 RX [138125] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=204 users=1
+2026-12-23T15:16:41.534 RX [138137] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-97 snr=28 freq=124023Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:16:41.582 RX [138193] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-14711 power=31 ah0=FF5D4/019EC pilot=1706437
+2026-12-23T15:16:41.598 RX [138206] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:16:41.614 RX [138215] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=205 total=1 results=1 remaining=0
+2026-12-23T15:16:41.614 RX [138228] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:16:41.630 RX 138239 [WARN] [IRQ] Manual TX power map: source=0 packed=1 power=31 readbackIndex=1 readbackPower=31
+2026-12-23T15:16:45.517 RX [142118] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:16:45.518 RX [142129] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:16:45.534 RX [142139] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:16:45.549 RX [142152] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=222, userCount=1
+2026-12-23T15:16:45.566 RX [142162] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=20 user=0x00000002 freq=509967423Hz rssi=-98 snr=28
+2026-12-23T15:16:45.566 RX [142176] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=222 users=1
+2026-12-23T15:16:45.582 RX [142187] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-98 snr=28 freq=159423Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:16:45.645 RX [142243] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-14009 power=31 ah0=FF5D4/019EC pilot=1706437
+2026-12-23T15:16:45.646 RX [142256] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:16:45.661 RX [142265] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=223 total=1 results=1 remaining=0
+2026-12-23T15:16:45.677 RX [142278] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:16:45.678 RX 142289 [WARN] [IRQ] Manual TX power map: source=0 packed=1 power=31 readbackIndex=1 readbackPower=31
+2026-12-23T15:16:49.565 RX [146169] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:16:49.566 RX [146180] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:16:49.582 RX [146190] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:16:49.599 RX [146203] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=240, userCount=1
+2026-12-23T15:16:49.614 RX [146213] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=21 user=0x00000002 freq=509765276Hz rssi=-97 snr=28
+2026-12-23T15:16:49.614 RX [146226] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=240 users=1
+2026-12-23T15:16:49.630 RX [146238] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-97 snr=28 freq=-42724Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:16:49.694 RX [146293] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-11982 power=31 ah0=FF5D4/019EC pilot=1706437
+2026-12-23T15:16:49.694 RX [146306] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:16:49.710 RX [146315] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=241 total=1 results=1 remaining=0
+2026-12-23T15:16:49.725 RX [146328] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:16:53.614 RX [150219] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:16:53.630 RX [150230] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:16:53.631 RX [150240] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:16:53.646 RX [150253] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=258, userCount=1
+2026-12-23T15:16:53.662 RX [150263] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=22 user=0x00000002 freq=509926652Hz rssi=-98 snr=28
+2026-12-23T15:16:53.663 RX [150276] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=258 users=1
+2026-12-23T15:16:53.678 RX [150288] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-98 snr=28 freq=118652Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:16:53.741 RX [150344] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-21509 power=31 ah0=FF5D4/019EC pilot=1706437
+2026-12-23T15:16:53.741 RX [150357] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:16:53.757 RX [150366] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=259 total=1 results=1 remaining=0
+2026-12-23T15:16:53.774 RX [150379] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:16:57.662 RX [154269] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:16:57.678 RX [154280] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:16:57.678 RX [154290] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:16:57.694 RX [154303] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=276, userCount=1
+2026-12-23T15:16:57.710 RX [154313] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=23 user=0x00000002 freq=509858720Hz rssi=-97 snr=28
+2026-12-23T15:16:57.726 RX [154327] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=276 users=1
+2026-12-23T15:16:57.742 RX [154338] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-97 snr=28 freq=50720Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:16:57.790 RX [154394] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-19363 power=31 ah0=FF5D4/019EC pilot=1706437
+2026-12-23T15:16:57.791 RX [154407] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:16:57.806 RX [154416] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=277 total=1 results=1 remaining=0
+2026-12-23T15:16:57.822 RX [154429] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:01.710 RX [158320] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:01.726 RX [158331] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:01.742 RX [158341] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:01.743 RX [158354] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=294, userCount=1
+2026-12-23T15:17:01.758 RX [158364] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=24 user=0x00000002 freq=509680315Hz rssi=-98 snr=28
+2026-12-23T15:17:01.774 RX [158378] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=294 users=1
+2026-12-23T15:17:01.790 RX [158389] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-98 snr=28 freq=-127685Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:01.838 RX [158444] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-16875 power=31 ah0=FF5D4/019EC pilot=1706437
+2026-12-23T15:17:01.854 RX [158457] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:01.854 RX [158465] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=295 total=1 results=1 remaining=0
+2026-12-23T15:17:01.870 RX [158479] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:02.958 RX [159569] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 1/512, TxQueue=0/128, processed=0
+2026-12-23T15:17:03.069 RX [159670] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:17:03.070 RX [159681] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-103
+2026-12-23T15:17:03.085 RX [159692] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:17:03.102 RX [159706] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=300, userCount=1
+2026-12-23T15:17:03.117 RX [159717] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=25 user=0x00000001 freq=509675249Hz rssi=-103 snr=28
+2026-12-23T15:17:03.118 RX [159730] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=300 users=1
+2026-12-23T15:17:03.133 RX [159741] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=8 len=52 valid=0 rssi=-103 snr=28 freq=-132751Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:17:05.758 RX [162370] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:05.774 RX [162381] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:05.790 RX [162391] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:05.792 RX [162404] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=312, userCount=1
+2026-12-23T15:17:05.806 RX [162414] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=26 user=0x00000002 freq=509799395Hz rssi=-97 snr=28
+2026-12-23T15:17:05.822 RX [162428] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=312 users=1
+2026-12-23T15:17:05.838 RX [162439] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-97 snr=28 freq=-8605Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:05.886 RX [162494] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-14822 power=31 ah0=FE0E2/FFF54 pilot=2371869
+2026-12-23T15:17:05.903 RX [162507] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:05.919 RX [162516] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=313 total=1 results=1 remaining=0
+2026-12-23T15:17:05.920 RX [162529] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:09.806 RX [166420] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:09.822 RX [166431] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:09.838 RX [166441] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:09.840 RX [166454] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=330, userCount=1
+2026-12-23T15:17:09.855 RX [166464] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=27 user=0x00000002 freq=509836320Hz rssi=-94 snr=28
+2026-12-23T15:17:09.871 RX [166478] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=330 users=1
+2026-12-23T15:17:09.887 RX [166489] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-94 snr=28 freq=28320Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:09.934 RX [166545] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-18655 power=31 ah0=FE0E2/FFF54 pilot=2371869
+2026-12-23T15:17:09.950 RX [166558] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:09.966 RX [166567] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=331 total=1 results=1 remaining=0
+2026-12-23T15:17:09.967 RX [166580] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:13.854 RX [170470] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:13.870 RX [170481] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:13.887 RX [170491] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:13.903 RX [170504] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=348, userCount=1
+2026-12-23T15:17:13.904 RX [170514] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=28 user=0x00000002 freq=509981828Hz rssi=-99 snr=28
+2026-12-23T15:17:13.919 RX [170528] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=348 users=1
+2026-12-23T15:17:13.935 RX [170539] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-99 snr=28 freq=173828Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:13.983 RX [170595] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-9333 power=31 ah0=FE0E2/FFF54 pilot=2371869
+2026-12-23T15:17:13.998 RX [170608] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:14.014 RX [170616] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=349 total=1 results=1 remaining=0
+2026-12-23T15:17:14.015 RX [170630] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:17.693 RX [174296] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:17:17.694 RX [174307] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=16 rssi=-112
+2026-12-23T15:17:17.710 RX [174318] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:17:17.726 RX [174332] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=365, userCount=1
+2026-12-23T15:17:17.742 RX [174343] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=29 user=0x00000001 freq=510017289Hz rssi=-112 snr=16
+2026-12-23T15:17:17.742 RX [174356] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=365 users=1
+2026-12-23T15:17:17.758 RX [174367] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=8 len=52 valid=0 rssi=-112 snr=16 freq=209289Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:17:17.918 RX [174521] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:17.919 RX [174532] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:17.935 RX [174542] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:17.950 RX [174555] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=366, userCount=1
+2026-12-23T15:17:17.966 RX [174565] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=30 user=0x00000002 freq=509973344Hz rssi=-98 snr=28
+2026-12-23T15:17:17.967 RX [174578] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=366 users=1
+2026-12-23T15:17:17.982 RX [174590] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-98 snr=28 freq=165344Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:18.046 RX [174645] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-20124 power=31 ah0=007F9/0002F pilot=238955
+2026-12-23T15:17:18.047 RX [174658] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:18.062 RX [174666] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=367 total=1 results=1 remaining=0
+2026-12-23T15:17:18.079 RX [174680] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:21.965 RX [178571] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:21.967 RX [178582] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:21.981 RX [178592] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:21.997 RX [178605] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=384, userCount=1
+2026-12-23T15:17:22.013 RX [178615] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=31 user=0x00000002 freq=509939713Hz rssi=-97 snr=28
+2026-12-23T15:17:22.014 RX [178628] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=384 users=1
+2026-12-23T15:17:22.029 RX [178640] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-97 snr=28 freq=131713Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:22.093 RX [178696] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-12589 power=31 ah0=007F9/0002F pilot=238955
+2026-12-23T15:17:22.094 RX [178709] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:22.109 RX [178717] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=385 total=1 results=1 remaining=0
+2026-12-23T15:17:22.125 RX [178731] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:22.862 RX [179471] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:17:22.878 RX [179482] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-98
+2026-12-23T15:17:22.894 RX [179493] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:17:22.895 RX [179507] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=388, userCount=1
+2026-12-23T15:17:22.909 RX [179518] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=32 user=0x00000001 freq=509828568Hz rssi=-98 snr=28
+2026-12-23T15:17:22.925 RX [179531] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=388 users=1
+2026-12-23T15:17:22.941 RX [179542] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=8 len=52 valid=0 rssi=-98 snr=28 freq=20568Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:17:25.470 RX [182071] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 0/512, TxQueue=0/128, processed=0
+2026-12-23T15:17:26.014 RX [182621] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:26.030 RX [182632] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:26.031 RX [182642] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:26.046 RX [182655] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=402, userCount=1
+2026-12-23T15:17:26.062 RX [182665] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=33 user=0x00000002 freq=509823747Hz rssi=-94 snr=28
+2026-12-23T15:17:26.063 RX [182678] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=402 users=1
+2026-12-23T15:17:26.078 RX [182690] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-94 snr=28 freq=15747Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:26.142 RX [182746] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-10721 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:26.143 RX [182759] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:26.158 RX [182767] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=403 total=1 results=1 remaining=0
+2026-12-23T15:17:26.175 RX [182781] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:30.062 RX [186672] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:30.078 RX [186683] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:30.078 RX [186693] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:30.094 RX [186706] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=420, userCount=1
+2026-12-23T15:17:30.110 RX [186716] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=34 user=0x00000002 freq=509666338Hz rssi=-96 snr=28
+2026-12-23T15:17:30.126 RX [186730] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=420 users=1
+2026-12-23T15:17:30.142 RX [186741] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-96 snr=28 freq=-141662Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:30.190 RX [186796] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-8404 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:30.191 RX [186809] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:30.206 RX [186817] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=421 total=1 results=1 remaining=0
+2026-12-23T15:17:30.222 RX [186831] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:34.112 RX [190722] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:34.127 RX [190733] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:34.143 RX [190743] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:34.144 RX [190756] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=438, userCount=1
+2026-12-23T15:17:34.157 RX [190766] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=35 user=0x00000002 freq=509827653Hz rssi=-96 snr=28
+2026-12-23T15:17:34.174 RX [190779] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=438 users=1
+2026-12-23T15:17:34.190 RX [190791] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-96 snr=28 freq=19653Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:34.238 RX [190846] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-20001 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:34.255 RX [190859] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:34.255 RX [190868] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=439 total=1 results=1 remaining=0
+2026-12-23T15:17:34.269 RX [190881] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:38.158 RX [194772] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:38.173 RX [194783] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:38.189 RX [194793] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:38.190 RX [194806] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=456, userCount=1
+2026-12-23T15:17:38.205 RX [194816] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=36 user=0x00000002 freq=509677690Hz rssi=-97 snr=28
+2026-12-23T15:17:38.221 RX [194830] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=456 users=1
+2026-12-23T15:17:38.237 RX [194841] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-97 snr=28 freq=-130310Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:38.285 RX [194897] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-15730 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:38.301 RX [194910] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:38.317 RX [194919] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=457 total=1 results=1 remaining=0
+2026-12-23T15:17:38.318 RX [194932] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:42.206 RX [198822] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:42.222 RX [198833] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:42.238 RX [198843] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:42.238 RX [198856] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=474, userCount=1
+2026-12-23T15:17:42.254 RX [198866] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=37 user=0x00000002 freq=509771868Hz rssi=-95 snr=28
+2026-12-23T15:17:42.270 RX [198880] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=474 users=1
+2026-12-23T15:17:42.286 RX [198891] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-95 snr=28 freq=-36132Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:42.334 RX [198947] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-13031 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:42.349 RX [198960] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:42.366 RX [198969] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=475 total=1 results=1 remaining=0
+2026-12-23T15:17:42.366 RX [198982] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:46.269 RX [202873] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:46.270 RX [202884] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:46.285 RX [202894] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:46.302 RX [202907] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=492, userCount=1
+2026-12-23T15:17:46.302 RX [202917] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=38 user=0x00000002 freq=509696978Hz rssi=-96 snr=28
+2026-12-23T15:17:46.318 RX [202931] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=492 users=1
+2026-12-23T15:17:46.334 RX [202942] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-96 snr=28 freq=-111022Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:46.381 RX [202997] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-12610 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:46.397 RX [203010] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:46.414 RX [203019] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=493 total=1 results=1 remaining=0
+2026-12-23T15:17:46.414 RX [203032] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:47.966 RX [204572] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 1/512, TxQueue=0/128, processed=0
+2026-12-23T15:17:50.318 RX [206923] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:50.318 RX [206934] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:50.334 RX [206944] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:50.350 RX [206957] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=510, userCount=1
+2026-12-23T15:17:50.366 RX [206967] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=39 user=0x00000002 freq=509973710Hz rssi=-97 snr=28
+2026-12-23T15:17:50.366 RX [206981] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=510 users=1
+2026-12-23T15:17:50.382 RX [206992] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-97 snr=28 freq=165710Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:50.446 RX [207048] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-16899 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:50.447 RX [207061] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:50.462 RX [207070] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=511 total=1 results=1 remaining=0
+2026-12-23T15:17:50.478 RX [207083] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:54.366 RX [210973] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:54.366 RX [210984] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:54.382 RX [210994] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:54.397 RX [211007] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=528, userCount=1
+2026-12-23T15:17:54.414 RX [211017] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=40 user=0x00000002 freq=509984452Hz rssi=-98 snr=28
+2026-12-23T15:17:54.415 RX [211031] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=528 users=1
+2026-12-23T15:17:54.430 RX [211042] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-98 snr=28 freq=176452Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:54.494 RX [211098] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-9187 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:54.494 RX [211111] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:54.510 RX [211119] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=529 total=1 results=1 remaining=0
+2026-12-23T15:17:54.526 RX [211133] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:17:58.414 RX [215024] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:17:58.430 RX [215035] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:17:58.431 RX [215045] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:17:58.446 RX [215058] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=546, userCount=1
+2026-12-23T15:17:58.462 RX [215068] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=41 user=0x00000002 freq=509938310Hz rssi=-100 snr=28
+2026-12-23T15:17:58.478 RX [215082] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=546 users=1
+2026-12-23T15:17:58.494 RX [215093] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-100 snr=28 freq=130310Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:17:58.542 RX [215148] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-13803 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:17:58.542 RX [215161] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:17:58.558 RX [215170] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=547 total=1 results=1 remaining=0
+2026-12-23T15:17:58.574 RX [215183] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:18:02.462 RX [219074] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:18:02.478 RX [219085] [INFO] [TRM] [trm_satellite.c:475:trm_sat_route_put] TRM SAT: route update terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:18:02.478 RX [219095] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:18:02.494 RX [219108] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=8, systemFrame=564, userCount=1
+2026-12-23T15:18:02.510 RX [219118] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=42 user=0x00000002 freq=509929643Hz rssi=-97 snr=28
+2026-12-23T15:18:02.526 RX [219131] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=564 users=1
+2026-12-23T15:18:02.542 RX [219143] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=8 len=52 valid=0 rssi=-97 snr=28 freq=121643Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:18:02.590 RX [219198] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=8 freq=-13342 power=31 ah0=00779/FD4EA pilot=6727404
+2026-12-23T15:18:02.590 RX [219211] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:18:02.606 RX [219220] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=565 total=1 results=1 remaining=0
+2026-12-23T15:18:02.622 RX [219233] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:18:03.050 TX AT+STOP
+2026-12-23T15:18:03.070 RX [219682] [INFO] [TRM] [trm_core.c:1501:TRM_StopFrequencySweep] TRM: Frequency sweep stopped
+2026-12-23T15:18:03.071 RX [219690] [INFO] [TRM] [trm_core.c:256:TRM_Deinit] Start TRM system cleanup
+2026-12-23T15:18:03.086 RX [219697] [INFO] [TRM] [trm_core.c:269:TRM_Deinit] Beam management cleaned
+2026-12-23T15:18:03.087 RX [219703] [INFO] [TRM] [trm_core.c:273:TRM_Deinit] TX queue cleaned
+2026-12-23T15:18:03.087 RX [219709] [INFO] [TRM] [trm_core.c:280:TRM_Deinit] TRM system cleaned, state: UNINIT
+2026-12-23T15:18:03.134 RX [219739] [INFO] [TRM] [tk8710_sat_payload_app.c:1347:SatPayloadApp_Stop] SAT APP stopped and returned to control-ready
+2026-12-23T15:18:03.135 RX OK result=0
+2026-12-23T15:18:03.172 TX AT+SETPARAM=6,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+2026-12-23T15:18:03.182 RX SAT>
+2026-12-23T15:18:03.199 RX [219809] [INFO] [TRM] [tk8710_sat_payload_app.c:1310:SatPayloadApp_SetWorkParams] SAT APP work params accepted: freq=509808000 rate=6 rfMask=0xFF localSync=1
+2026-12-23T15:18:03.294 RX OK result=0
+2026-12-23T15:18:03.352 TX AT+SETMODE=3
+2026-12-23T15:18:03.358 RX SAT>
+2026-12-23T15:18:03.374 RX [219985] [INFO] [TRM] [trm_log.c:463:TRM_LogConfig] TRM log system configured - level:INFO, fileLogging:disabled
+2026-12-23T15:18:03.422 RX 220035 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:18:03.422 RX 220040 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:18:03.486 RX 220105 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:18:03.487 RX 220111 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:18:03.566 RX 220176 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+2026-12-23T15:18:03.566 RX [220183] [INFO] [TRM] [trm_log.c:440:TRM_LogInit] TRM log system initialized - level:INFO
+2026-12-23T15:18:03.582 RX [220190] [INFO] [TRM] [trm_core.c:192:TRM_Init] Start TRM system initialization
+2026-12-23T15:18:03.583 RX [220197] [INFO] [TRM] [trm_core.c:222:TRM_Init] Beam management initialized
+2026-12-23T15:18:03.583 RX [220204] [INFO] [TRM] [trm_core.c:226:TRM_Init] TX queue initialized
+2026-12-23T15:18:03.598 RX [220210] [INFO] [TRM] [trm_satellite.c:1119:TRM_SatelliteInit] TRM SAT: role=1 local=0x00000000 gsBeamMax=5 gsBeamTimeoutMs=65000 joinMaintainMs=60000 joinResp=1 cache=128
+2026-12-23T15:18:03.614 RX [220225] [INFO] [TRM] [trm_core.c:236:TRM_Init] TRM system initialized, state: INIT
+2026-12-23T15:18:03.614 RX [220232] [INFO] [TRM] [trm_core.c:526:TRM_RegisterDriverCallbacks] TRM Driver callbacks registered
+2026-12-23T15:18:03.630 RX [220241] [INFO] [TRM] [trm_core.c:244:TRM_Init] TRM Driver callbacks registered
+2026-12-23T15:18:03.631 RX [220247] [INFO] [TRM] [trm_slot.c:323:trm_calc_multi_rate_slot_config] Calculating multi-rate slot config: type=satellite, rateCount=1
+2026-12-23T15:18:03.646 RX [220259] [INFO] [TRM] [trm_slot.c:327:trm_calc_multi_rate_slot_config] Rate[0]: mode=6, brdBlocks=0, ulBlocks=2, dlBlocks=2
+2026-12-23T15:18:03.662 RX [220270] [INFO] [TRM] [trm_slot.c:331:trm_calc_multi_rate_slot_config] MinGap position config: BCN=0, BRD=0, UL=0, DL=1
+2026-12-23T15:18:03.678 RX [220280] [INFO] [TRM] [trm_slot.c:377:trm_calc_multi_rate_slot_config] Rate[0] raw period: 744976 us (BCN:36340 + BRD:0 + UL:348432 + DL:360204)
+2026-12-23T15:18:03.678 RX [220293] [INFO] [TRM] [trm_slot.c:381:trm_calc_multi_rate_slot_config] Total raw frame period: 744976 us
+2026-12-23T15:18:03.694 RX [220302] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=1, gap=255024 us, period=1000000 us
+2026-12-23T15:18:03.710 RX [220314] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=3s, N=4, gap=5024 us, period=750000 us
+2026-12-23T15:18:03.711 RX [220326] [INFO] [TRM] [trm_slot.c:456:trm_calc_multi_rate_slot_config] Added minGap 5024 to rate[0] DL gap
+2026-12-23T15:18:03.726 RX [220335] [INFO] [TRM] [trm_slot.c:459:trm_calc_multi_rate_slot_config] Multi-rate slot calculation completed:
+2026-12-23T15:18:03.726 RX [220344] [INFO] [TRM] [trm_slot.c:462:trm_calc_multi_rate_slot_config]   Frame period: 750000 us, Frame count: 4 (total 3000 ms)
+2026-12-23T15:18:03.742 RX [220355] [INFO] [TRM] [trm_slot.c:464:trm_calc_multi_rate_slot_config]   Total raw period: 744976 us, Added gap: 5024 us
+2026-12-23T15:18:03.758 RX [220366] [INFO] [TRM] [trm_slot.c:469:trm_calc_multi_rate_slot_config]   Rate[0] - Gaps: BCN:0, BRD:0, UL:19728, DL:36524 us
+2026-12-23T15:18:03.775 RX [220377] [INFO] [TRM] [trm_slot.c:472:trm_calc_multi_rate_slot_config]   Rate[0] - Slot lengths: BCN:36340, BRD:0, UL:348432, DL:365228 us
+2026-12-23T15:18:03.775 RX [220389] [INFO] [TRM] [tk8710_sat_payload_app.c:371:SatPayloadBuildSlotConfig] SAT APP slot[0]: mode=6 blocks=0/2/2 da_m=0/0/19728/36524
+2026-12-23T15:18:03.790 RX [220401] [INFO] [TRM] [tk8710_sat_payload_app.c:383:SatPayloadBuildSlotConfig] SAT APP slot period: raw=744976 adjusted=750000 frames=4 addedGap=5024
+2026-12-23T15:18:03.806 RX 220414 [WARN] [CONFIG] Slot time lengths - S0:36340, S1:0, S2:348432, S3:365228 (us)
+2026-12-23T15:18:03.807 RX 220421 [WARN] [CONFIG] Frame total time length: 750000 (us)
+2026-12-23T15:18:03.807 RX 220426 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+2026-12-23T15:18:03.821 RX 220432 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+2026-12-23T15:18:03.822 RX [220439] [INFO] [TRM] [tk8710_sat_payload_app.c:1325:SatPayloadApp_SetWorkMode] SAT APP mode started: mode=3 state=4
+2026-12-23T15:18:03.870 RX OK result=0
+2026-12-23T15:18:03.886 RX SAT> [220495] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 0/512, TxQueue=0/128, processed=0
+2026-12-23T15:18:03.895 TX AT+RREG=0xC000
+2026-12-23T15:18:03.903 RX VALUE=0x00600000
+2026-12-23T15:18:03.903 RX OK result=0
+2026-12-23T15:18:27.502 RX SAT> [244116] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:18:27.518 RX [244127] [INFO] [TRM] [trm_satellite.c:679:trm_sat_gs_beam_put] TRM SAT: ground-station beam add addr=0x00000001 snr=28 rssi=-100
+2026-12-23T15:18:27.534 RX [244138] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:18:27.535 RX [244152] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=31, userCount=1
+2026-12-23T15:18:27.550 RX [244162] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=43 user=0x00000001 freq=509820786Hz rssi=-100 snr=28
+2026-12-23T15:18:27.566 RX [244176] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=31 users=1
+2026-12-23T15:18:27.583 RX [244187] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=6 len=52 valid=0 rssi=-100 snr=28 freq=12786Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:18:32.750 RX [249366] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:18:32.766 RX [249377] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-100
+2026-12-23T15:18:32.782 RX [249388] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:18:32.782 RX [249402] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=38, userCount=1
+2026-12-23T15:18:32.798 RX [249413] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=44 user=0x00000001 freq=509812379Hz rssi=-100 snr=28
+2026-12-23T15:18:32.813 RX [249426] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=38 users=1
+2026-12-23T15:18:32.829 RX [249437] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=6 len=52 valid=0 rssi=-100 snr=28 freq=4379Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:18:34.255 RX [250866] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=0 src=0x00000002 fctrl=0x00
+2026-12-23T15:18:34.270 RX [250877] [INFO] [TRM] [trm_satellite.c:502:trm_sat_route_put] TRM SAT: route add terminal=0x00000002 -> gs=0x00000001
+2026-12-23T15:18:34.271 RX [250887] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00000002 gs=0x00000001
+2026-12-23T15:18:34.287 RX [250899] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=40, userCount=1
+2026-12-23T15:18:34.302 RX [250910] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=45 user=0x00000002 freq=509812531Hz rssi=-95 snr=28
+2026-12-23T15:18:34.303 RX [250923] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=40 users=1
+2026-12-23T15:18:34.318 RX [250934] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=6 len=52 valid=0 rssi=-95 snr=28 freq=4531Hz data=00 0C 18 04 02 00 00 00 ...
+2026-12-23T15:18:34.606 RX [251222] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=6 freq=-3020 power=31 ah0=FDF1A/FE20F pilot=6747447
+2026-12-23T15:18:34.622 RX [251235] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:18:34.638 RX [251243] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=41 total=1 results=1 remaining=0
+2026-12-23T15:18:34.639 RX [251257] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:18:37.246 RX [253866] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=1 dev=2 src=0x00000002 fctrl=0x00
+2026-12-23T15:18:37.261 RX [253877] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-92
+2026-12-23T15:18:37.277 RX [253888] [INFO] [TRM] [trm_satellite.c:1037:trm_sat_payload_process_ground_station] TRM SAT: downlink response queued terminal=0x00000002 frame=1
+2026-12-23T15:18:37.294 RX [253901] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=44, userCount=1
+2026-12-23T15:18:37.295 RX [253912] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=46 user=0x00000002 freq=509855622Hz rssi=-92 snr=28
+2026-12-23T15:18:37.310 RX [253925] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=44 users=1
+2026-12-23T15:18:37.326 RX [253936] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000002 rate=6 len=52 valid=0 rssi=-92 snr=28 freq=47622Hz data=18 0C 18 44 02 00 00 00 ...
+2026-12-23T15:18:37.614 RX [254222] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=2 index=0 len=52 rate=6 freq=4531 power=31 ah0=FE5A4/009D6 pilot=18144096
+2026-12-23T15:18:37.615 RX [254235] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:18:37.630 RX [254243] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=45 total=1 results=1 remaining=0
+2026-12-23T15:18:37.646 RX [254257] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000002 result=OK(0)

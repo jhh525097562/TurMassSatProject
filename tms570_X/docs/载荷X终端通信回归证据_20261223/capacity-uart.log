@@ -1,0 +1,27 @@
+
+booting.......
+
+TK8710 RATE MODE CAPACITY TEST
+NOTE: driver loopback capacity test; no real RF terminal is used.
+CASE rate=0 driver_rate=6 users=16 frames=20 START
+83 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+90 [WARN] [CONFIG] Slot time lengths - S0:36340, S1:257632, S2:0, S3:263168 (us)
+97 [WARN] [CONFIG] Frame total time length: 557140 (us)
+110 [WARN] [CORE] IRQ mask pre-trigger expected=0x781 readback=0x781
+116 [WARN] [CORE] IRQ mask post-trigger expected=0x781 readback=0x781
+CASE rx_frames=20 tx_frames=20 rx_valid=320 rx_crc_error=0 rx_missing=0 rx_duplicate=0 rx_range=0 rx_payload=0 tx_submit=320 tx_complete=320 tx_failed=0 tx_missing=0 driver_error=0 timeout=0 spi_error_delta=0 spi_error_total=0 RESULT=PASS
+CASE rate=1 driver_rate=7 users=16 frames=20 START
+11366 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+11373 [WARN] [CONFIG] Slot time lengths - S0:19129, S1:159328, S2:0, S3:132096 (us)
+11380 [WARN] [CONFIG] Frame total time length: 310553 (us)
+11393 [WARN] [CORE] IRQ mask pre-trigger expected=0x781 readback=0x781
+11399 [WARN] [CORE] IRQ mask post-trigger expected=0x781 readback=0x781
+CASE rx_frames=20 tx_frames=20 rx_valid=320 rx_crc_error=0 rx_missing=0 rx_duplicate=0 rx_range=0 rx_payload=0 tx_submit=320 tx_complete=320 tx_failed=0 tx_missing=0 driver_error=0 timeout=0 spi_error_delta=0 spi_error_total=0 RESULT=PASS
+CASE rate=2 driver_rate=8 users=16 frames=20 START
+17716 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+17723 [WARN] [CONFIG] Slot time lengths - S0:10732, S1:110176, S2:0, S3:58176 (us)
+17730 [WARN] [CONFIG] Frame total time length: 179084 (us)
+17743 [WARN] [CORE] IRQ mask pre-trigger expected=0x781 readback=0x781
+17749 [WARN] [CORE] IRQ mask post-trigger expected=0x781 readback=0x781
+CASE rx_frames=20 tx_frames=20 rx_valid=320 rx_crc_error=0 rx_missing=0 rx_duplicate=0 rx_range=0 rx_payload=0 tx_submit=320 tx_complete=320 tx_failed=0 tx_missing=0 driver_error=0 timeout=0 spi_error_delta=0 spi_error_total=0 RESULT=PASS
+SUMMARY completed=3 passed=3 failed=0 RESULT=PASS

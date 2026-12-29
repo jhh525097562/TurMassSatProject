@@ -1,0 +1,32 @@
+[
+  {
+    "case": "RF-08",
+    "rate": 7,
+    "mode": 3,
+    "attempt": 1,
+    "up": "580703016B2B7525A101",
+    "ns": {
+      "0011223344550880": {
+        "dev_eui": "0000000000000002",
+        "gw_id": "0011223344550880",
+        "rssi": -102,
+        "snr": 28,
+        "port": 1,
+        "data": "580703016B2B7525A101",
+        "received_at": "2026-12-23T15:15:52.874"
+      }
+    },
+    "terminal_status": "+TXSTATUS:7",
+    "down": "580703026B2B7525B101",
+    "terminal_received": "+DI:3,0,129,-6,16,1,10,580703026B2B7525B101",
+    "elapsed_s": 3.53,
+    "pass": true
+  },
+  {
+    "case": "RF-09",
+    "rate": 8,
+    "mode": 3,
+    "pass": false,
+    "error": "terminal join did not reach NWKINFO:4"
+  }
+]

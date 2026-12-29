@@ -1,0 +1,107 @@
+
+
+booting.......
+
+
+
+TK8710 TMS570 satellite payload start
+
+ROOT_IO spi1=SLAVE spi2=MASTER uart=LIN_UART baud=115200
+
+APP version=1.0.7 build=Dec 23 2026 17:53:50
+
+Reset cause=0x00000018
+
+SDRAM self-test start base=0x807F0000 bytes=65536
+
+SDRAM self-test passed
+
+TK8710 FPGA version=0x20250903
+
+408 [WARN] [CORE] TXADC storage txadc.bin is not available
+413 [WARN] [CORE] Using zero TXADC config
+478 [WARN] [CORE] TXADC storage txadc.bin is not available
+483 [WARN] [CORE] Using zero TXADC config
+547 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+555 [WARN] [CONFIG] Slot time lengths - S0:42732, S1:0, S2:88544, S3:93724 (us)
+562 [WARN] [CONFIG] Frame total time length: 225000 (us)
+567 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+573 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+Satellite payload control ready
+
+AT commands:
+
+  AT
+
+  AT+HELP
+
+  AT+SETPARAM=<rate>,<s0len>,<s0gap>,<s1len>,<s1gap>,<s2len>,<s2gap>,<s3len>,<s3gap>,<freq>,<rxgain>,<txgain>,<antmask>,<rfmask>[,<localSync:0=external/1=local>]
+
+  AT+SETSWEEP=<startHz>,<endHz>,<sweepMode>
+
+  AT+SWEEPRESULT=<startIndex>,<count>
+
+  AT+SETMODE=<0..7>
+
+  AT+STOP
+
+  AT+RST
+
+  AT+STATE
+
+  AT+VER
+
+  AT+TM
+
+  AT+FPGATM
+
+  AT+TMTXLOG=<0|1> or AT+TMTXLOG?
+
+  AT+DTTXLOG=<0|1> or AT+DTTXLOG?
+
+  AT+SELFTEST
+
+  AT+SDRAMTEST (after AT+STOP; reserved 64 KiB test region)
+
+  AT+DTWRITE=S,<type>,<string>
+
+  AT+DTWRITE=H,<type>,<hexbytes>
+
+  AT+DTFILL64K
+
+  AT+DTCLEAR
+
+  AT+DTFLASHTEST
+
+  AT+DTFLASH2TEST
+
+  AT+DTFLASHID
+
+  AT+DTFLASHSTAT
+
+  AT+DTFLASHDUMP
+
+  AT+DTPRINT[=<offset>,<length>]
+
+  AT+ACM
+
+  AT+RREG=<addr>
+
+  AT+WREG=<addr>,<value>
+
+  AT+REGTEST (run TK8710 diagnostics after AT+STOP)
+
+  AT+RRF=<rfmask>,<addr>
+
+  AT+WRF=<rfmask>,<addr>,<value>
+
+  AT+SETTXDC=<antenna>,<i16>,<q16>
+
+SAT> 671 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+842 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+1067 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+1292 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+1517 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+1742 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+1967 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+2192 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback

@@ -1,0 +1,32 @@
+
+>>> AT+VER
+
+
+VER=1.0.7
+
+OK
+
+SAT> 
+>>> AT+STATE
+
+
+STATE=RUNNING MODE=3
+
+OK
+
+SAT> [50881] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+[50892] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-101
+[50903] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+[50917] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=65, userCount=1
+[50927] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=8 user=0x00000001 freq=509842759Hz rssi=-101 snr=28
+[50940] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=65 users=1
+[50951] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=6 len=52 valid=0 rssi=-101 snr=28 freq=34759Hz data=08 00 18 00 01 00 00 00 ...
+
+>>> AT+RREG=0xC000
+
+
+VALUE=0x00600000
+
+OK result=0
+
+SAT> 

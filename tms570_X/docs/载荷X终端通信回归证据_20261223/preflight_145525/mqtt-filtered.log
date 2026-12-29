@@ -1,0 +1,3 @@
+2026-12-23T14:56:00.148 MQTT_RX {"req_id":427006,"req_opt":"push_uplink","req_body":{"dev_eui":"0000000000000002","gw_id":"0011223344550880","rssi":-106,"snr":28,"port":1,"data":"5807016B2B705EA102030405"}}
+2026-12-23T14:56:02.840 TX {"req_id":962840,"req_opt":"push_downlink","req_body":{"dev_eui":"0000000000000002","port":1,"data":"5807026B2B7082B102030405"}}
+2026-12-23T14:56:12.093 MQTT_RX {"req_id":427009,"req_opt":"alive_gateway","req_body":{"gw_id":"0011223344550880","ver":"mqtt_spi_v1.0.0","uptime":1798008972}}

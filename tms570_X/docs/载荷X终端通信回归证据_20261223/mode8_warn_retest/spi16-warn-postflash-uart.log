@@ -1,0 +1,168 @@
+
+>>> AT+VER
+
+
+VER=1.0.7
+
+OK
+
+SAT> 
+>>> AT+STATE
+
+
+STATE=TONE MODE=4
+
+OK
+
+SAT> 
+>>> AT+STOP
+
+
+OK result=0
+
+SAT> 
+>>> AT+SETPARAM=8,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+
+
+OK result=0
+
+SAT> 
+>>> AT+SETMODE=3
+
+
+79670 [WARN] [CORE] TXADC storage txadc.bin is not available
+79675 [WARN] [CORE] Using zero TXADC config
+79740 [WARN] [CORE] TXADC storage txadc.bin is not available
+79745 [WARN] [CORE] Using zero TXADC config
+79810 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+79818 [WARN] [CONFIG] Slot time lengths - S0:42732, S1:0, S2:88544, S3:93724 (us)
+79825 [WARN] [CONFIG] Frame total time length: 225000 (us)
+79830 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+79836 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+OK result=0
+
+SAT> 79927 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+80105 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+80330 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+80555 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+80780 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+81005 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+81230 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+81455 [WARN] [IRQ] Zero-S1 TX prepare after IRQ 5 callback
+
+>>> AT+RREG=0xC000
+
+
+VALUE=0x00800000
+
+OK result=0
+
+SAT> 
+>>> AT+STATE
+
+
+STATE=RUNNING MODE=3
+
+OK
+
+SAT> 
+>>> AT+TM
+
+
+TM seq=94 uptimeMs=90004 state=RUNNING mode=3 configVersion=2 lastResult=0
+
+ADC1_ARM_C=48 ADC2_PA_C=30 ADC3_RF3V3_mV=2576 ADC4_RF1V2_mV=3164 ADC5_PA_mV=3658
+
+TRM tx=0 txOk=0 rx=46 queueFree=128 cache=0 routes=0 gsBeams=0 beamMiss=0
+
+PORT heap=0 peak=0 heapFail=0 spiErr=0 gpioIrq=228 edge=0 recovery=0 statusPoll=228 sdram=1
+
+GIO pin=1 callback=1 DIN=0x0F0E090F FLG=0x00000001 ENA=0x00000000 VIMMASK0=0x00003007
+
+RST pin=1 lowEdge=0 driveLow=7 spiReset=5 portInit=1 spiInit=1 DOUT=0x0000000F DIR=0x00010603
+
+IRQ 0 0 0 46 46 46 0 46 45 0 raw=0x00000000 mask=0x00000647
+
+RX valid=0 user=0x00000000 rssi=0 snr=0 freqOffset=0
+
+ACM pending=0 running=0 completed=0 last=0
+
+ACM_RESULT valid=0 gen=0 timestampMs=0 validCount=0 antMask=0x00000000 last=0
+
+ACM_FACTOR ant=1 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=2 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=3 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=4 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=5 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=6 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=7 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=8 I=0x00000000 Q=0x00000000
+
+CAP state=0 gen=0 rate=0 valid=0x00000000 bytes=0 errors=0 spiUs=0/0 fftUs=0/0 last=0
+
+CAP noiseDbmHz=0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00
+
+SWEEP gen=0 active=0 complete=0 points=0/0 last=0
+
+OK
+
+SAT> 
+Passive observation for 12 s
+
+INFO TRM messages during passive observation: 0
+
+>>> AT+TM
+
+
+TM seq=110 uptimeMs=106005 state=RUNNING mode=3 configVersion=2 lastResult=0
+
+ADC1_ARM_C=48 ADC2_PA_C=30 ADC3_RF3V3_mV=2576 ADC4_RF1V2_mV=3162 ADC5_PA_mV=3652
+
+TRM tx=0 txOk=0 rx=117 queueFree=128 cache=0 routes=0 gsBeams=0 beamMiss=0
+
+PORT heap=0 peak=0 heapFail=0 spiErr=0 gpioIrq=582 edge=0 recovery=0 statusPoll=582 sdram=1
+
+GIO pin=1 callback=1 DIN=0x0F0E090F FLG=0x00000001 ENA=0x00000000 VIMMASK0=0x00003007
+
+RST pin=1 lowEdge=0 driveLow=7 spiReset=5 portInit=1 spiInit=1 DOUT=0x0000000F DIR=0x00010603
+
+IRQ 0 0 0 117 117 117 0 117 116 0 raw=0x00000000 mask=0x00000647
+
+RX valid=0 user=0x00000000 rssi=0 snr=0 freqOffset=0
+
+ACM pending=0 running=0 completed=0 last=0
+
+ACM_RESULT valid=0 gen=0 timestampMs=0 validCount=0 antMask=0x00000000 last=0
+
+ACM_FACTOR ant=1 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=2 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=3 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=4 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=5 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=6 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=7 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=8 I=0x00000000 Q=0x00000000
+
+CAP state=0 gen=0 rate=0 valid=0x00000000 bytes=0 errors=0 spiUs=0/0 fftUs=0/0 last=0
+
+CAP noiseDbmHz=0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00
+
+SWEEP gen=0 active=0 complete=0 points=0/0 last=0
+
+OK
+
+SAT> 

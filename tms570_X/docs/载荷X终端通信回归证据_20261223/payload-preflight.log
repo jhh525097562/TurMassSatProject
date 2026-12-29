@@ -1,0 +1,102 @@
+
+>>> AT+VER
+
+
+VER=1.0.7
+
+OK
+
+SAT> 
+>>> AT+STATE
+
+
+STATE=RUNNING MODE=3
+
+OK
+
+SAT> 
+>>> AT+RREG=0xC000
+
+
+VALUE=0x00600000
+
+OK result=0
+
+SAT> 
+>>> AT+FPGATM
+[476896] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+[476907] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-99
+[476918] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+[476932] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=633, userCount=1
+[476943] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=85 user=0x00000001 freq=509828553Hz rssi=-99 snr=28
+[476956] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=633 users=1
+[476967] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=6 len=52 valid=0 rssi=-99 snr=28 freq=20553Hz data=08 00 18 00 01 00 00 00 ...
+
+
+ROOT_IO spi1=SLAVE spi2=SLAVE uart=LIN_UART baud=115200
+
+RESOURCE ramBytes=232733 ramTotal=262144 ramPct=88 flashBytes=0 flashCapacity=66838528 flashPct=0 flashValid=1 cpuPct=6 cpuValid=1
+
+FPGA_TM rxFrames=0 rxErrors=0 unsupported=0 lastCmd=0x00000000 physicalRx=0 rxQueued=0 rxOverflow=0 lastPhysicalRx=00 00 00 00 00 00 00 00 00 00
+
+FPGA_PARAM mode=3 rate=0 slotConfig=17 txPower=26 freqHz=509808000 rfMask=255 bootFlag=255 resetCount=54 resetType=0 utcTime=2009-01-01 00:00:00 utcMs=0 utcValid=0
+
+FPGA_REG device=0x0000 addr=0x0000 value=0x00000000
+
+DT head=0x00040000 tail=0x00040000 ram=10008 pending=10008 active=0 starts=0 built=0 sent=0 sendErr=0 lastBuild=0 lastSend=0 lastLen=0 lastSeq=0 txFramePending=0 ramCapacity=131072 flashBatch=131072 sram=1 spi2SlaveReady=0 spi2SlaveOffset=0
+
+DT_SPI2 process=9412777 rxReady=0 pc2Changes=1 flg=0x01000200 pc0=0x01010F03 pc1=0x01000800 pc2=0x01000903 gcr1=0x01000000
+
+DT_DMA status=0x00000000 pending=0x00000000 hwEnable=0x00000000 btc=0x00000000 rxRemaining=0 txRemaining=0 started=0 rxFirst=00 rxLast=00 rxChecksum=0x00000000
+
+OK
+
+SAT> 
+>>> AT+TM
+
+
+TM seq=479 uptimeMs=477050 state=RUNNING mode=3 configVersion=1 lastResult=0
+
+ADC1_ARM_C=49 ADC2_PA_C=31 ADC3_RF3V3_mV=2550 ADC4_RF1V2_mV=3126 ADC5_PA_mV=3614
+
+TRM tx=0 txOk=0 rx=635 queueFree=128 cache=0 routes=0 gsBeams=1 beamMiss=0
+
+PORT heap=0 peak=0 heapFail=0 spiErr=0 gpioIrq=3162 edge=0 recovery=0 statusPoll=3162 sram=1
+
+GIO pin=1 callback=1 DIN=0x0F0E090F FLG=0x00000001 ENA=0x00000000 VIMMASK0=0x00003007
+
+RST pin=1 lowEdge=0 driveLow=3 spiReset=2 portInit=1 spiInit=1 DOUT=0x0000000F DIR=0x00010603
+
+IRQ 0 0 0 622 635 635 0 635 635 0 raw=0x00000000 mask=0x00000647
+
+RX valid=1 user=0x00000001 rssi=-99 snr=28 freqOffset=2630859
+
+ACM pending=0 running=0 completed=0 last=0
+
+ACM_RESULT valid=0 gen=0 timestampMs=0 validCount=0 antMask=0x00000000 last=0
+
+ACM_FACTOR ant=1 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=2 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=3 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=4 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=5 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=6 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=7 I=0x00000000 Q=0x00000000
+
+ACM_FACTOR ant=8 I=0x00000000 Q=0x00000000
+
+CAP state=0 gen=1 rate=0 valid=0x00000000 bytes=0 errors=0 spiUs=0/0 fftUs=0/0 last=0
+
+CAP noiseDbmHz=0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00
+
+SWEEP gen=1 active=0 complete=0 points=0/0 last=0
+
+OK
+
+SAT> 

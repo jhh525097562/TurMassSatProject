@@ -1,0 +1,36 @@
+DSLite version 12.8.0.3471
+Configuring Debugger (may take a few minutes on first launch)...
+	Initializing Register Database...
+	Initializing: IcePick
+	Executing Startup Scripts: IcePick
+	Initializing: Dap
+	Executing Startup Scripts: Dap
+	Initializing: CortexR4
+	Executing Startup Scripts: CortexR4
+Connecting...
+CortexR4: GEL Output: 	Memory Map Setup for Flash @ Address 0x0Loading Program: D:\ti_workspace\tk8710\tms570_X\tmp\terminal_regression_20261223\capacity_build\firmware\capacity_combined\tms570_boot_app_flash.hex
+	Preparing ... 
+CortexR4: GEL Output: 	Memory Map Setup for Flash @ Address 0x0 due to System Reset
+	0 of 26072 at 0x0
+	0 of 154344 at 0x180000: 14%
+	32752 of 154344 at 0x180000: 32%
+	65504 of 154344 at 0x180000: 50%
+	98256 of 154344 at 0x180000: 68%
+	131008 of 154344 at 0x180000: 87%
+	0 of 32 at 0xf0200000: 99%
+	Finished: 99%
+CortexR4: GEL Output: 	Memory Map Setup for Flash @ Address 0x0 due to System Reset
+	Setting PC to entry point.: 99%
+Verifying Program: D:\ti_workspace\tk8710\tms570_X\tmp\terminal_regression_20261223\capacity_build\firmware\capacity_combined\tms570_boot_app_flash.hex
+	Preparing ... 
+	0 of 26072 at 0x0
+	0 of 154344 at 0x180000: 14%
+	32752 of 154344 at 0x180000: 32%
+	65504 of 154344 at 0x180000: 50%
+	98256 of 154344 at 0x180000: 68%
+	131008 of 154344 at 0x180000: 87%
+	0 of 32 at 0xf0200000: 99%
+	Finished: 99%
+info: CortexR4: Program verification successful for D:\ti_workspace\tk8710\tms570_X\tmp\terminal_regression_20261223\capacity_build\firmware\capacity_combined\tms570_boot_app_flash.hex
+Running...
+Success

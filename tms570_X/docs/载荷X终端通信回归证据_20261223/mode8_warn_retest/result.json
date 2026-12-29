@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-23",
+  "case_id": "RF-09",
+  "verdict": "PASS",
+  "verification_type": "用户实板人工复测；烧录、570启动和880接收统计独立验证",
+  "user_confirmation": "修改为8M后，日志等级为warn，终端数据也能正常收发",
+  "firmware": "X V1.0.7 SDRAM",
+  "baseline_git": "4388db8",
+  "sdram_bytes": 8388608,
+  "sdram_selftest": "PASS",
+  "spi3_mode": 0,
+  "spi3_cs_index": 1,
+  "spi3_clock_configured_hz": 8000000,
+  "spi3_prescale": 9,
+  "uart_baudrate": 115200,
+  "trm_log_level": "WARN",
+  "driver_log_level": "WARN",
+  "working_mode": "C (3)",
+  "phy_rate": 8,
+  "payload_protocol_rate": 2,
+  "ns_rate_mode": 3,
+  "center_frequency_hz": 509808000,
+  "terminal_frequency_hz_prior_test": 509800000,
+  "s2_s3_payload_bytes": [
+    52,
+    52
+  ],
+  "frame_us": 225000,
+  "slot_us": [
+    42732,
+    0,
+    88544,
+    93724
+  ],
+  "gap_us": [
+    32000,
+    0,
+    5600,
+    10780
+  ],
+  "phy_rate_register": "0x00800000",
+  "gateway_id": "0011223344550880",
+  "gateway_ip": "192.168.100.180",
+  "ground_followup_seconds_approx": 12,
+  "ground_md_data_delta": 54,
+  "ground_sampled_frames_crc_ok": 8,
+  "ground_sampled_frames_crc_zero": 46,
+  "business_payload_records": "用户确认双向正常，未提供本轮上下行唯一载荷及完整包数",
+  "firmware_sha256": "3B6E1EFE7AC378B7A7D07A8CEC15A943835F4CC9605E1C42EB05D5EF3F7CD19A",
+  "firmware_file": "tms570_x_v1.0.7_sdram_spi8_warn.hex",
+  "scope": "GR-09仍为台架部分覆盖，未进行整机验收；WARN修改位于SDRAM试验快照，后续正式编译需同步3处默认/初始化日志配置。"
+}

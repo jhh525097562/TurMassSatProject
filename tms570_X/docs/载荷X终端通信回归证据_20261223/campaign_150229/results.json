@@ -1,0 +1,62 @@
+[
+  {
+    "case": "RF-06-A",
+    "rate": 6,
+    "mode": 1,
+    "attempt": 1,
+    "up": "580601016B2B721AA101",
+    "ns": {
+      "0011223344550880": {
+        "dev_eui": "0000000000000002",
+        "gw_id": "0011223344550880",
+        "rssi": -105,
+        "snr": 28,
+        "port": 1,
+        "data": "580601016B2B721AA101",
+        "received_at": "2026-12-23T15:02:55.253"
+      }
+    },
+    "terminal_status": "+TXSTATUS:7",
+    "down": "580601026B2B721AB101",
+    "terminal_received": "+DI:3,0,129,-20,10,1,10,580601026B2B721AB101",
+    "elapsed_s": 5.38,
+    "pass": true
+  },
+  {
+    "case": "RF-06-B",
+    "rate": 6,
+    "mode": 2,
+    "attempt": 1,
+    "up": "580602016B2B7236A101",
+    "ns": {
+      "0011223344550880": {
+        "dev_eui": "0000000000000002",
+        "gw_id": "0011223344550880",
+        "rssi": -107,
+        "snr": 28,
+        "port": 1,
+        "data": "580602016B2B7236A101",
+        "received_at": "2026-12-23T15:03:22.883"
+      }
+    },
+    "terminal_status": "+TXSTATUS:7",
+    "down": "580602026B2B7236B101",
+    "terminal_received": "+DI:3,0,129,-27,14,1,10,580602026B2B7236B101",
+    "elapsed_s": 5.47,
+    "pass": true
+  },
+  {
+    "case": "RF-08",
+    "rate": 7,
+    "mode": 3,
+    "pass": false,
+    "error": "no ground station RX after mode change"
+  },
+  {
+    "case": "RF-09",
+    "rate": 8,
+    "mode": 3,
+    "pass": false,
+    "error": "no ground station RX after mode change"
+  }
+]

@@ -1,0 +1,16 @@
+{
+  "req_id": 8824,
+  "req_opt": "get_terminal",
+  "rsp_code": 0,
+  "rsp_desc": "终端查询成功",
+  "rsp_body": [
+    {
+      "dev_eui": "0000000000000002",
+      "dev_mode": 0,
+      "security_mode": 0,
+      "root_key": "***",
+      "related_id": "",
+      "description": ""
+    }
+  ]
+}

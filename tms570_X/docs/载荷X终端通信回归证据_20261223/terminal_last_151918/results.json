@@ -1,0 +1,9 @@
+[
+  {
+    "case": "RF-09",
+    "rate": 8,
+    "mode": 3,
+    "pass": false,
+    "error": "terminal join did not reach NWKINFO:4"
+  }
+]

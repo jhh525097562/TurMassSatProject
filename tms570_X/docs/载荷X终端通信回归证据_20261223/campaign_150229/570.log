@@ -1,0 +1,332 @@
+2026-12-23T15:02:30.275 TX AT+SETPARAM=6,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+2026-12-23T15:02:30.311 RX [1332750] [INFO] [TRM] [tk8710_sat_payload_app.c:1310:SatPayloadApp_SetWorkParams] SAT APP work params accepted: freq=509808000 rate=6 rfMask=0xFF localSync=1
+2026-12-23T15:02:30.343 RX OK result=0
+2026-12-23T15:02:30.394 TX AT+SETMODE=1
+2026-12-23T15:02:30.406 RX SAT>
+2026-12-23T15:02:30.407 RX [1332866] [INFO] [TRM] [trm_core.c:1501:TRM_StopFrequencySweep] TRM: Frequency sweep stopped
+2026-12-23T15:02:30.422 RX [1332874] [INFO] [TRM] [trm_core.c:256:TRM_Deinit] Start TRM system cleanup
+2026-12-23T15:02:30.423 RX [1332880] [INFO] [TRM] [trm_core.c:269:TRM_Deinit] Beam management cleaned
+2026-12-23T15:02:30.440 RX [1332887] [INFO] [TRM] [trm_core.c:273:TRM_Deinit] TX queue cleaned
+2026-12-23T15:02:30.440 RX [1332893] [INFO] [TRM] [trm_core.c:280:TRM_Deinit] TRM system cleaned, state: UNINIT
+2026-12-23T15:02:30.470 RX [1332923] [INFO] [TRM] [trm_log.c:463:TRM_LogConfig] TRM log system configured - level:INFO, fileLogging:disabled
+2026-12-23T15:02:30.519 RX 1332973 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:02:30.519 RX 1332978 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:02:30.582 RX 1333043 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:02:30.598 RX 1333049 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:02:30.663 RX 1333114 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+2026-12-23T15:02:30.663 RX [1333121] [INFO] [TRM] [trm_log.c:440:TRM_LogInit] TRM log system initialized - level:INFO
+2026-12-23T15:02:30.678 RX [1333129] [INFO] [TRM] [trm_core.c:192:TRM_Init] Start TRM system initialization
+2026-12-23T15:02:30.678 RX [1333136] [INFO] [TRM] [trm_core.c:222:TRM_Init] Beam management initialized
+2026-12-23T15:02:30.694 RX [1333143] [INFO] [TRM] [trm_core.c:226:TRM_Init] TX queue initialized
+2026-12-23T15:02:30.710 RX [1333149] [INFO] [TRM] [trm_satellite.c:1119:TRM_SatelliteInit] TRM SAT: role=1 local=0x00000000 gsBeamMax=5 gsBeamTimeoutMs=65000 joinMaintainMs=60000 joinResp=1 cache=128
+2026-12-23T15:02:30.711 RX [1333164] [INFO] [TRM] [trm_core.c:236:TRM_Init] TRM system initialized, state: INIT
+2026-12-23T15:02:30.727 RX [1333171] [INFO] [TRM] [trm_core.c:526:TRM_RegisterDriverCallbacks] TRM Driver callbacks registered
+2026-12-23T15:02:30.727 RX [1333180] [INFO] [TRM] [trm_core.c:244:TRM_Init] TRM Driver callbacks registered
+2026-12-23T15:02:30.743 RX [1333187] [INFO] [TRM] [trm_slot.c:323:trm_calc_multi_rate_slot_config] Calculating multi-rate slot config: type=satellite, rateCount=1
+2026-12-23T15:02:30.743 RX [1333198] [INFO] [TRM] [trm_slot.c:327:trm_calc_multi_rate_slot_config] Rate[0]: mode=6, brdBlocks=0, ulBlocks=2, dlBlocks=2
+2026-12-23T15:02:30.759 RX [1333209] [INFO] [TRM] [trm_slot.c:331:trm_calc_multi_rate_slot_config] MinGap position config: BCN=0, BRD=0, UL=0, DL=1
+2026-12-23T15:02:30.775 RX [1333219] [INFO] [TRM] [trm_slot.c:377:trm_calc_multi_rate_slot_config] Rate[0] raw period: 744976 us (BCN:36340 + BRD:0 + UL:348432 + DL:360204)
+2026-12-23T15:02:30.775 RX [1333232] [INFO] [TRM] [trm_slot.c:381:trm_calc_multi_rate_slot_config] Total raw frame period: 744976 us
+2026-12-23T15:02:30.790 RX [1333241] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=1, gap=255024 us, period=1000000 us
+2026-12-23T15:02:30.806 RX [1333253] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=3s, N=4, gap=5024 us, period=750000 us
+2026-12-23T15:02:30.807 RX [1333265] [INFO] [TRM] [trm_slot.c:456:trm_calc_multi_rate_slot_config] Added minGap 5024 to rate[0] DL gap
+2026-12-23T15:02:30.823 RX [1333275] [INFO] [TRM] [trm_slot.c:459:trm_calc_multi_rate_slot_config] Multi-rate slot calculation completed:
+2026-12-23T15:02:30.839 RX [1333284] [INFO] [TRM] [trm_slot.c:462:trm_calc_multi_rate_slot_config]   Frame period: 750000 us, Frame count: 4 (total 3000 ms)
+2026-12-23T15:02:30.840 RX [1333295] [INFO] [TRM] [trm_slot.c:464:trm_calc_multi_rate_slot_config]   Total raw period: 744976 us, Added gap: 5024 us
+2026-12-23T15:02:30.855 RX [1333306] [INFO] [TRM] [trm_slot.c:469:trm_calc_multi_rate_slot_config]   Rate[0] - Gaps: BCN:0, BRD:0, UL:19728, DL:36524 us
+2026-12-23T15:02:30.871 RX [1333317] [INFO] [TRM] [trm_slot.c:472:trm_calc_multi_rate_slot_config]   Rate[0] - Slot lengths: BCN:36340, BRD:0, UL:348432, DL:365228 us
+2026-12-23T15:02:30.886 RX [1333329] [INFO] [TRM] [tk8710_sat_payload_app.c:371:SatPayloadBuildSlotConfig] SAT APP slot[0]: mode=6 blocks=0/2/2 da_m=0/0/19728/36524
+2026-12-23T15:02:30.887 RX [1333341] [INFO] [TRM] [tk8710_sat_payload_app.c:383:SatPayloadBuildSlotConfig] SAT APP slot period: raw=744976 adjusted=750000 frames=4 addedGap=5024
+2026-12-23T15:02:30.903 RX 1333354 [WARN] [CONFIG] Slot time lengths - S0:36340, S1:0, S2:348432, S3:365228 (us)
+2026-12-23T15:02:30.903 RX 1333361 [WARN] [CONFIG] Frame total time length: 750000 (us)
+2026-12-23T15:02:30.918 RX 1333367 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+2026-12-23T15:02:30.919 RX 1333373 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+2026-12-23T15:02:30.934 RX [1333379] [INFO] [TRM] [tk8710_sat_payload_app.c:1325:SatPayloadApp_SetWorkMode] SAT APP mode started: mode=1 state=4
+2026-12-23T15:02:31.014 RX OK result=0
+2026-12-23T15:02:31.031 RX SAT> [1333480] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 0/512, TxQueue=0/128, processed=0
+2026-12-23T15:02:31.060 TX AT+RREG=0xC000
+2026-12-23T15:02:31.079 RX VALUE=0x00600000
+2026-12-23T15:02:31.079 RX OK result=0
+2026-12-23T15:02:50.102 RX SAT> [1352556] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:02:50.118 RX [1352567] [INFO] [TRM] [trm_satellite.c:679:trm_sat_gs_beam_put] TRM SAT: ground-station beam add addr=0x00000001 snr=28 rssi=-105
+2026-12-23T15:02:50.134 RX [1352578] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:02:50.135 RX [1352592] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=25, userCount=1
+2026-12-23T15:02:50.150 RX [1352603] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=255 user=0x00000001 freq=509754503Hz rssi=-105 snr=28
+2026-12-23T15:02:50.167 RX [1352616] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=25 users=1
+2026-12-23T15:02:50.182 RX [1352627] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=6 len=52 valid=0 rssi=-105 snr=28 freq=-53497Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:02:53.846 RX [1356306] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=3 dev=0 src=0x00008100 fctrl=0x00
+2026-12-23T15:02:53.862 RX [1356317] [INFO] [TRM] [trm_satellite.c:502:trm_sat_route_put] TRM SAT: route add terminal=0x00008100 -> gs=0x00000001
+2026-12-23T15:02:53.879 RX [1356327] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00008100 gs=0x00000001
+2026-12-23T15:02:53.895 RX [1356340] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=30, userCount=1
+2026-12-23T15:02:53.895 RX [1356350] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=256 user=0x00008100 freq=509866609Hz rssi=-101 snr=28
+2026-12-23T15:02:53.911 RX [1356364] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=30 users=1
+2026-12-23T15:02:53.927 RX [1356375] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00008100 rate=6 len=52 valid=0 rssi=-101 snr=28 freq=58609Hz data=30 0C 18 00 81 00 00 00 ...
+2026-12-23T15:02:54.214 RX [1356662] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=6 freq=-5737 power=31 ah0=FFFCA/FEEF2 pilot=1487693
+2026-12-23T15:02:54.215 RX [1356675] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:02:54.230 RX [1356684] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=31 total=1 results=1 remaining=0
+2026-12-23T15:02:54.246 RX [1356697] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:02:55.351 RX [1357807] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:02:55.366 RX [1357818] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-100
+2026-12-23T15:02:55.382 RX [1357830] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:02:55.398 RX [1357843] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=32, userCount=1
+2026-12-23T15:02:55.399 RX [1357854] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=257 user=0x00000001 freq=509837754Hz rssi=-100 snr=28
+2026-12-23T15:02:55.414 RX [1357867] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=32 users=1
+2026-12-23T15:02:55.431 RX [1357879] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=6 len=52 valid=0 rssi=-100 snr=28 freq=29754Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:02:56.855 RX [1359307] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=3 dev=2 src=0x00008100 fctrl=0x80
+2026-12-23T15:02:56.871 RX [1359318] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-91
+2026-12-23T15:02:56.887 RX [1359329] [INFO] [TRM] [trm_satellite.c:1037:trm_sat_payload_process_ground_station] TRM SAT: downlink response queued terminal=0x00008100 frame=3
+2026-12-23T15:02:56.887 RX [1359342] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=34, userCount=1
+2026-12-23T15:02:56.903 RX [1359353] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=258 user=0x00008100 freq=509855424Hz rssi=-91 snr=28
+2026-12-23T15:02:56.919 RX [1359366] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=34 users=1
+2026-12-23T15:02:56.935 RX [1359377] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00008100 rate=6 len=52 valid=0 rssi=-91 snr=28 freq=47424Hz data=38 3C 18 00 81 00 00 80 ...
+2026-12-23T15:02:57.207 RX [1359662] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=33024 index=0 len=52 rate=6 freq=58609 power=31 ah0=FF338/FF97F pilot=4118379
+2026-12-23T15:02:57.222 RX [1359675] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:02:57.238 RX [1359684] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=35 total=1 results=1 remaining=0
+2026-12-23T15:02:57.239 RX [1359697] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00008100 result=OK(0)
+2026-12-23T15:02:57.917 TX AT+SETPARAM=6,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+2026-12-23T15:02:57.942 RX [1360394] [INFO] [TRM] [tk8710_sat_payload_app.c:1310:SatPayloadApp_SetWorkParams] SAT APP work params accepted: freq=509808000 rate=6 rfMask=0xFF localSync=1
+2026-12-23T15:02:57.991 RX OK result=0
+2026-12-23T15:02:58.038 TX AT+SETMODE=2
+2026-12-23T15:02:58.054 RX SAT>
+2026-12-23T15:02:58.054 RX [1360512] [INFO] [TRM] [trm_core.c:1501:TRM_StopFrequencySweep] TRM: Frequency sweep stopped
+2026-12-23T15:02:58.071 RX [1360520] [INFO] [TRM] [trm_core.c:256:TRM_Deinit] Start TRM system cleanup
+2026-12-23T15:02:58.071 RX [1360526] [INFO] [TRM] [trm_core.c:269:TRM_Deinit] Beam management cleaned
+2026-12-23T15:02:58.072 RX [1360533] [INFO] [TRM] [trm_core.c:273:TRM_Deinit] TX queue cleaned
+2026-12-23T15:02:58.086 RX [1360539] [INFO] [TRM] [trm_core.c:280:TRM_Deinit] TRM system cleaned, state: UNINIT
+2026-12-23T15:02:58.119 RX [1360569] [INFO] [TRM] [trm_log.c:463:TRM_LogConfig] TRM log system configured - level:INFO, fileLogging:disabled
+2026-12-23T15:02:58.166 RX 1360619 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:02:58.167 RX 1360624 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:02:58.230 RX 1360689 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:02:58.231 RX 1360695 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:02:58.311 RX 1360760 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+2026-12-23T15:02:58.311 RX [1360767] [INFO] [TRM] [trm_log.c:440:TRM_LogInit] TRM log system initialized - level:INFO
+2026-12-23T15:02:58.327 RX [1360775] [INFO] [TRM] [trm_core.c:192:TRM_Init] Start TRM system initialization
+2026-12-23T15:02:58.327 RX [1360782] [INFO] [TRM] [trm_core.c:222:TRM_Init] Beam management initialized
+2026-12-23T15:02:58.328 RX [1360789] [INFO] [TRM] [trm_core.c:226:TRM_Init] TX queue initialized
+2026-12-23T15:02:58.344 RX [1360795] [INFO] [TRM] [trm_satellite.c:1119:TRM_SatelliteInit] TRM SAT: role=1 local=0x00000000 gsBeamMax=5 gsBeamTimeoutMs=65000 joinMaintainMs=60000 joinResp=1 cache=128
+2026-12-23T15:02:58.359 RX [1360809] [INFO] [TRM] [trm_core.c:236:TRM_Init] TRM system initialized, state: INIT
+2026-12-23T15:02:58.359 RX [1360817] [INFO] [TRM] [trm_core.c:526:TRM_RegisterDriverCallbacks] TRM Driver callbacks registered
+2026-12-23T15:02:58.374 RX [1360825] [INFO] [TRM] [trm_core.c:244:TRM_Init] TRM Driver callbacks registered
+2026-12-23T15:02:58.375 RX [1360832] [INFO] [TRM] [trm_slot.c:323:trm_calc_multi_rate_slot_config] Calculating multi-rate slot config: type=satellite, rateCount=1
+2026-12-23T15:02:58.390 RX [1360844] [INFO] [TRM] [trm_slot.c:327:trm_calc_multi_rate_slot_config] Rate[0]: mode=6, brdBlocks=0, ulBlocks=2, dlBlocks=2
+2026-12-23T15:02:58.406 RX [1360855] [INFO] [TRM] [trm_slot.c:331:trm_calc_multi_rate_slot_config] MinGap position config: BCN=0, BRD=0, UL=0, DL=1
+2026-12-23T15:02:58.422 RX [1360865] [INFO] [TRM] [trm_slot.c:377:trm_calc_multi_rate_slot_config] Rate[0] raw period: 744976 us (BCN:36340 + BRD:0 + UL:348432 + DL:360204)
+2026-12-23T15:02:58.423 RX [1360878] [INFO] [TRM] [trm_slot.c:381:trm_calc_multi_rate_slot_config] Total raw frame period: 744976 us
+2026-12-23T15:02:58.438 RX [1360887] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=1, gap=255024 us, period=1000000 us
+2026-12-23T15:02:58.455 RX [1360899] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=3s, N=4, gap=5024 us, period=750000 us
+2026-12-23T15:02:58.455 RX [1360911] [INFO] [TRM] [trm_slot.c:456:trm_calc_multi_rate_slot_config] Added minGap 5024 to rate[0] DL gap
+2026-12-23T15:02:58.471 RX [1360921] [INFO] [TRM] [trm_slot.c:459:trm_calc_multi_rate_slot_config] Multi-rate slot calculation completed:
+2026-12-23T15:02:58.471 RX [1360930] [INFO] [TRM] [trm_slot.c:462:trm_calc_multi_rate_slot_config]   Frame period: 750000 us, Frame count: 4 (total 3000 ms)
+2026-12-23T15:02:58.487 RX [1360941] [INFO] [TRM] [trm_slot.c:464:trm_calc_multi_rate_slot_config]   Total raw period: 744976 us, Added gap: 5024 us
+2026-12-23T15:02:58.503 RX [1360952] [INFO] [TRM] [trm_slot.c:469:trm_calc_multi_rate_slot_config]   Rate[0] - Gaps: BCN:0, BRD:0, UL:19728, DL:36524 us
+2026-12-23T15:02:58.519 RX [1360963] [INFO] [TRM] [trm_slot.c:472:trm_calc_multi_rate_slot_config]   Rate[0] - Slot lengths: BCN:36340, BRD:0, UL:348432, DL:365228 us
+2026-12-23T15:02:58.519 RX [1360975] [INFO] [TRM] [tk8710_sat_payload_app.c:371:SatPayloadBuildSlotConfig] SAT APP slot[0]: mode=6 blocks=0/2/2 da_m=0/0/19728/36524
+2026-12-23T15:02:58.535 RX [1360987] [INFO] [TRM] [tk8710_sat_payload_app.c:383:SatPayloadBuildSlotConfig] SAT APP slot period: raw=744976 adjusted=750000 frames=4 addedGap=5024
+2026-12-23T15:02:58.551 RX 1361000 [WARN] [CONFIG] Slot time lengths - S0:36340, S1:0, S2:348432, S3:365228 (us)
+2026-12-23T15:02:58.551 RX 1361007 [WARN] [CONFIG] Frame total time length: 750000 (us)
+2026-12-23T15:02:58.552 RX 1361013 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+2026-12-23T15:02:58.567 RX 1361019 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+2026-12-23T15:02:58.567 RX [1361025] [INFO] [TRM] [tk8710_sat_payload_app.c:1325:SatPayloadApp_SetWorkMode] SAT APP mode started: mode=2 state=4
+2026-12-23T15:02:58.662 RX OK result=0
+2026-12-23T15:02:58.702 TX AT+RREG=0xC000
+2026-12-23T15:02:58.711 RX SAT>
+2026-12-23T15:02:58.711 RX VALUE=0x00600000
+2026-12-23T15:02:58.711 RX OK result=0
+2026-12-23T15:03:17.751 RX SAT> [1380202] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:03:17.767 RX [1380213] [INFO] [TRM] [trm_satellite.c:679:trm_sat_gs_beam_put] TRM SAT: ground-station beam add addr=0x00000001 snr=28 rssi=-99
+2026-12-23T15:03:17.768 RX [1380224] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:03:17.783 RX [1380238] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=25, userCount=1
+2026-12-23T15:03:17.799 RX [1380249] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=259 user=0x00000001 freq=509791277Hz rssi=-99 snr=28
+2026-12-23T15:03:17.815 RX [1380262] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=25 users=1
+2026-12-23T15:03:17.831 RX [1380273] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=6 len=52 valid=0 rssi=-99 snr=28 freq=-16723Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:03:21.494 RX [1383952] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=3 dev=0 src=0x00008100 fctrl=0x00
+2026-12-23T15:03:21.511 RX [1383963] [INFO] [TRM] [trm_satellite.c:502:trm_sat_route_put] TRM SAT: route add terminal=0x00008100 -> gs=0x00000001
+2026-12-23T15:03:21.527 RX [1383973] [INFO] [TRM] [trm_satellite.c:991:trm_sat_payload_process_terminal] TRM SAT: terminal uplink queued terminal=0x00008100 gs=0x00000001
+2026-12-23T15:03:21.527 RX [1383986] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=30, userCount=1
+2026-12-23T15:03:21.543 RX [1383996] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=260 user=0x00008100 freq=509798662Hz rssi=-95 snr=28
+2026-12-23T15:03:21.559 RX [1384010] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=30 users=1
+2026-12-23T15:03:21.575 RX [1384021] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00008100 rate=6 len=52 valid=0 rssi=-95 snr=28 freq=-9338Hz data=30 0C 18 00 81 00 00 00 ...
+2026-12-23T15:03:21.863 RX [1384308] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=1 index=0 len=52 rate=6 freq=-4512 power=31 ah0=01F8F/FF765 pilot=6754562
+2026-12-23T15:03:21.863 RX [1384321] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:03:21.879 RX [1384330] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=31 total=1 results=1 remaining=0
+2026-12-23T15:03:21.895 RX [1384343] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00000001 result=OK(0)
+2026-12-23T15:03:22.999 RX [1385452] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=0 dev=2 src=0x00000001 fctrl=0x00
+2026-12-23T15:03:23.015 RX [1385463] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-100
+2026-12-23T15:03:23.031 RX [1385475] [INFO] [TRM] [trm_satellite.c:1010:trm_sat_payload_process_ground_station] TRM SAT: join request from gs=0x00000001 responseStatus=0, accept skipped
+2026-12-23T15:03:23.032 RX [1385488] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=32, userCount=1
+2026-12-23T15:03:23.047 RX [1385499] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=261 user=0x00000001 freq=509826966Hz rssi=-100 snr=28
+2026-12-23T15:03:23.063 RX [1385512] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=32 users=1
+2026-12-23T15:03:23.079 RX [1385524] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00000001 rate=6 len=52 valid=0 rssi=-100 snr=28 freq=18966Hz data=08 00 18 00 01 00 00 00 ...
+2026-12-23T15:03:24.502 RX [1386952] [INFO] [TRM] [trm_satellite.c:1361:TRM_SatelliteProcessRxUser] TRM SAT: rx role=1 frame=3 dev=2 src=0x00008100 fctrl=0x80
+2026-12-23T15:03:24.503 RX [1386963] [INFO] [TRM] [trm_satellite.c:649:trm_sat_gs_beam_put] TRM SAT: ground-station beam update addr=0x00000001 snr=28 rssi=-89
+2026-12-23T15:03:24.518 RX [1386974] [INFO] [TRM] [trm_satellite.c:1037:trm_sat_payload_process_ground_station] TRM SAT: downlink response queued terminal=0x00008100 frame=3
+2026-12-23T15:03:24.534 RX [1386987] [INFO] [TRM] [trm_data.c:1305:TRM_ProcessRxUserDataBatch] TRM: RX users - rateMode=6, systemFrame=34, userCount=1
+2026-12-23T15:03:24.550 RX [1386998] [INFO] [TRM] [tk8710_sat_payload_app.c:455:SatPayloadOnRxData] SAT APP first valid RX: gen=262 user=0x00008100 freq=509858033Hz rssi=-89 snr=28
+2026-12-23T15:03:24.551 RX [1387011] [INFO] [TRM] [tk8710_sat_payload_app.c:463:SatPayloadOnRxData] SAT APP RX callback: superFrame=1 systemFrame=34 users=1
+2026-12-23T15:03:24.566 RX [1387022] [INFO] [TRM] [tk8710_sat_payload_app.c:474:SatPayloadOnRxData] SAT APP RX[0]: id=0x00008100 rate=6 len=52 valid=0 rssi=-89 snr=28 freq=50033Hz data=38 3C 18 00 81 00 00 80 ...
+2026-12-23T15:03:24.855 RX [1387308] [INFO] [TRM] [trm_data.c:931:TRM_SendCollectedUsers] TRM: TX user=33024 index=0 len=52 rate=6 freq=-9338 power=31 ah0=FEB3C/00F03 pilot=15306706
+2026-12-23T15:03:24.871 RX [1387321] [INFO] [TRM] [trm_data.c:973:TRM_SendCollectedUsers] TRM: Sent 1/1 users with fixed power=31
+2026-12-23T15:03:24.886 RX [1387330] [INFO] [TRM] [tk8710_sat_payload_app.c:496:SatPayloadOnTxComplete] SAT APP TX callback: superFrame=1 systemFrame=35 total=1 results=1 remaining=0
+2026-12-23T15:03:24.887 RX [1387343] [INFO] [TRM] [tk8710_sat_payload_app.c:512:SatPayloadOnTxComplete] SAT APP TX[0]: id=0x00008100 result=OK(0)
+2026-12-23T15:03:25.585 TX AT+STOP
+2026-12-23T15:03:25.607 RX [1388060] [INFO] [TRM] [trm_core.c:1501:TRM_StopFrequencySweep] TRM: Frequency sweep stopped
+2026-12-23T15:03:25.607 RX [1388068] [INFO] [TRM] [trm_core.c:256:TRM_Deinit] Start TRM system cleanup
+2026-12-23T15:03:25.622 RX [1388074] [INFO] [TRM] [trm_core.c:269:TRM_Deinit] Beam management cleaned
+2026-12-23T15:03:25.623 RX [1388081] [INFO] [TRM] [trm_core.c:273:TRM_Deinit] TX queue cleaned
+2026-12-23T15:03:25.623 RX [1388087] [INFO] [TRM] [trm_core.c:280:TRM_Deinit] TRM system cleaned, state: UNINIT
+2026-12-23T15:03:25.670 RX [1388117] [INFO] [TRM] [tk8710_sat_payload_app.c:1347:SatPayloadApp_Stop] SAT APP stopped and returned to control-ready
+2026-12-23T15:03:25.671 RX OK result=0
+2026-12-23T15:03:25.929 TX AT+SETPARAM=7,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+2026-12-23T15:03:25.942 RX SAT>
+2026-12-23T15:03:25.958 RX [1388409] [INFO] [TRM] [tk8710_sat_payload_app.c:1310:SatPayloadApp_SetWorkParams] SAT APP work params accepted: freq=509808000 rate=7 rfMask=0xFF localSync=1
+2026-12-23T15:03:26.055 RX OK result=0
+2026-12-23T15:03:26.111 TX AT+SETMODE=3
+2026-12-23T15:03:26.119 RX SAT>
+2026-12-23T15:03:26.135 RX [1388586] [INFO] [TRM] [trm_log.c:463:TRM_LogConfig] TRM log system configured - level:INFO, fileLogging:disabled
+2026-12-23T15:03:26.183 RX 1388636 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:03:26.184 RX 1388642 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:03:26.247 RX 1388707 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:03:26.247 RX 1388712 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:03:26.327 RX 1388777 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+2026-12-23T15:03:26.327 RX [1388784] [INFO] [TRM] [trm_log.c:440:TRM_LogInit] TRM log system initialized - level:INFO
+2026-12-23T15:03:26.328 RX [1388792] [INFO] [TRM] [trm_core.c:192:TRM_Init] Start TRM system initialization
+2026-12-23T15:03:26.343 RX [1388799] [INFO] [TRM] [trm_core.c:222:TRM_Init] Beam management initialized
+2026-12-23T15:03:26.343 RX [1388806] [INFO] [TRM] [trm_core.c:226:TRM_Init] TX queue initialized
+2026-12-23T15:03:26.359 RX [1388812] [INFO] [TRM] [trm_satellite.c:1119:TRM_SatelliteInit] TRM SAT: role=1 local=0x00000000 gsBeamMax=5 gsBeamTimeoutMs=65000 joinMaintainMs=60000 joinResp=1 cache=128
+2026-12-23T15:03:26.375 RX [1388827] [INFO] [TRM] [trm_core.c:236:TRM_Init] TRM system initialized, state: INIT
+2026-12-23T15:03:26.375 RX [1388834] [INFO] [TRM] [trm_core.c:526:TRM_RegisterDriverCallbacks] TRM Driver callbacks registered
+2026-12-23T15:03:26.391 RX [1388843] [INFO] [TRM] [trm_core.c:244:TRM_Init] TRM Driver callbacks registered
+2026-12-23T15:03:26.391 RX [1388850] [INFO] [TRM] [trm_slot.c:323:trm_calc_multi_rate_slot_config] Calculating multi-rate slot config: type=satellite, rateCount=1
+2026-12-23T15:03:26.407 RX [1388861] [INFO] [TRM] [trm_slot.c:327:trm_calc_multi_rate_slot_config] Rate[0]: mode=7, brdBlocks=0, ulBlocks=2, dlBlocks=2
+2026-12-23T15:03:26.423 RX [1388872] [INFO] [TRM] [trm_slot.c:331:trm_calc_multi_rate_slot_config] MinGap position config: BCN=0, BRD=0, UL=0, DL=1
+2026-12-23T15:03:26.423 RX [1388883] [INFO] [TRM] [trm_slot.c:377:trm_calc_multi_rate_slot_config] Rate[0] raw period: 396357 us (BCN:40129 + BRD:0 + UL:176864 + DL:179364)
+2026-12-23T15:03:26.439 RX [1388895] [INFO] [TRM] [trm_slot.c:381:trm_calc_multi_rate_slot_config] Total raw frame period: 396357 us
+2026-12-23T15:03:26.455 RX [1388904] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=1, gap=603643 us, period=1000000 us
+2026-12-23T15:03:26.471 RX [1388916] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=2, gap=103643 us, period=500000 us
+2026-12-23T15:03:26.472 RX [1388928] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=2s, N=5, gap=3643 us, period=400000 us
+2026-12-23T15:03:26.487 RX [1388940] [INFO] [TRM] [trm_slot.c:456:trm_calc_multi_rate_slot_config] Added minGap 3643 to rate[0] DL gap
+2026-12-23T15:03:26.503 RX [1388950] [INFO] [TRM] [trm_slot.c:459:trm_calc_multi_rate_slot_config] Multi-rate slot calculation completed:
+2026-12-23T15:03:26.503 RX [1388959] [INFO] [TRM] [trm_slot.c:462:trm_calc_multi_rate_slot_config]   Frame period: 400000 us, Frame count: 5 (total 2000 ms)
+2026-12-23T15:03:26.519 RX [1388971] [INFO] [TRM] [trm_slot.c:464:trm_calc_multi_rate_slot_config]   Total raw period: 396357 us, Added gap: 3643 us
+2026-12-23T15:03:26.535 RX [1388981] [INFO] [TRM] [trm_slot.c:469:trm_calc_multi_rate_slot_config]   Rate[0] - Gaps: BCN:21000, BRD:0, UL:12000, DL:18143 us
+2026-12-23T15:03:26.535 RX [1388992] [INFO] [TRM] [trm_slot.c:472:trm_calc_multi_rate_slot_config]   Rate[0] - Slot lengths: BCN:40129, BRD:0, UL:176864, DL:183007 us
+2026-12-23T15:03:26.551 RX [1389004] [INFO] [TRM] [tk8710_sat_payload_app.c:371:SatPayloadBuildSlotConfig] SAT APP slot[0]: mode=7 blocks=0/2/2 da_m=21000/0/12000/18143
+2026-12-23T15:03:26.566 RX [1389017] [INFO] [TRM] [tk8710_sat_payload_app.c:383:SatPayloadBuildSlotConfig] SAT APP slot period: raw=396357 adjusted=400000 frames=5 addedGap=3643
+2026-12-23T15:03:26.567 RX 1389030 [WARN] [CONFIG] Slot time lengths - S0:40129, S1:0, S2:176864, S3:183007 (us)
+2026-12-23T15:03:26.583 RX 1389037 [WARN] [CONFIG] Frame total time length: 400000 (us)
+2026-12-23T15:03:26.583 RX 1389043 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+2026-12-23T15:03:26.584 RX 1389049 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+2026-12-23T15:03:26.599 RX [1389055] [INFO] [TRM] [tk8710_sat_payload_app.c:1325:SatPayloadApp_SetWorkMode] SAT APP mode started: mode=3 state=4
+2026-12-23T15:03:26.695 RX OK result=0
+2026-12-23T15:03:26.712 TX AT+RREG=0xC000
+2026-12-23T15:03:26.727 RX SAT>
+2026-12-23T15:03:26.727 RX VALUE=0x00700000
+2026-12-23T15:03:26.728 RX OK result=0
+2026-12-23T15:04:01.808 TX AT+STOP
+2026-12-23T15:04:01.815 RX SAT>
+2026-12-23T15:04:01.831 RX [1424285] [INFO] [TRM] [trm_core.c:1501:TRM_StopFrequencySweep] TRM: Frequency sweep stopped
+2026-12-23T15:04:01.831 RX [1424293] [INFO] [TRM] [trm_core.c:256:TRM_Deinit] Start TRM system cleanup
+2026-12-23T15:04:01.847 RX [1424300] [INFO] [TRM] [trm_core.c:269:TRM_Deinit] Beam management cleaned
+2026-12-23T15:04:01.848 RX [1424306] [INFO] [TRM] [trm_core.c:273:TRM_Deinit] TX queue cleaned
+2026-12-23T15:04:01.848 RX [1424312] [INFO] [TRM] [trm_core.c:280:TRM_Deinit] TRM system cleaned, state: UNINIT
+2026-12-23T15:04:01.879 RX [1424342] [INFO] [TRM] [tk8710_sat_payload_app.c:1347:SatPayloadApp_Stop] SAT APP stopped and returned to control-ready
+2026-12-23T15:04:01.895 RX OK result=0
+2026-12-23T15:04:02.107 TX AT+SETPARAM=8,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+2026-12-23T15:04:02.119 RX SAT>
+2026-12-23T15:04:02.135 RX [1424588] [INFO] [TRM] [tk8710_sat_payload_app.c:1310:SatPayloadApp_SetWorkParams] SAT APP work params accepted: freq=509808000 rate=8 rfMask=0xFF localSync=1
+2026-12-23T15:04:02.231 RX OK result=0
+2026-12-23T15:04:02.286 TX AT+SETMODE=3
+2026-12-23T15:04:02.295 RX SAT>
+2026-12-23T15:04:02.311 RX [1424764] [INFO] [TRM] [trm_log.c:463:TRM_LogConfig] TRM log system configured - level:INFO, fileLogging:disabled
+2026-12-23T15:04:02.359 RX 1424814 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:04:02.359 RX 1424819 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:04:02.423 RX 1424884 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:04:02.423 RX 1424890 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:04:02.503 RX 1424955 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+2026-12-23T15:04:02.503 RX [1424962] [INFO] [TRM] [trm_log.c:440:TRM_LogInit] TRM log system initialized - level:INFO
+2026-12-23T15:04:02.504 RX [1424970] [INFO] [TRM] [trm_core.c:192:TRM_Init] Start TRM system initialization
+2026-12-23T15:04:02.519 RX [1424977] [INFO] [TRM] [trm_core.c:222:TRM_Init] Beam management initialized
+2026-12-23T15:04:02.520 RX [1424984] [INFO] [TRM] [trm_core.c:226:TRM_Init] TX queue initialized
+2026-12-23T15:04:02.535 RX [1424990] [INFO] [TRM] [trm_satellite.c:1119:TRM_SatelliteInit] TRM SAT: role=1 local=0x00000000 gsBeamMax=5 gsBeamTimeoutMs=65000 joinMaintainMs=60000 joinResp=1 cache=128
+2026-12-23T15:04:02.551 RX [1425005] [INFO] [TRM] [trm_core.c:236:TRM_Init] TRM system initialized, state: INIT
+2026-12-23T15:04:02.551 RX [1425012] [INFO] [TRM] [trm_core.c:526:TRM_RegisterDriverCallbacks] TRM Driver callbacks registered
+2026-12-23T15:04:02.567 RX [1425021] [INFO] [TRM] [trm_core.c:244:TRM_Init] TRM Driver callbacks registered
+2026-12-23T15:04:02.568 RX [1425027] [INFO] [TRM] [trm_slot.c:323:trm_calc_multi_rate_slot_config] Calculating multi-rate slot config: type=satellite, rateCount=1
+2026-12-23T15:04:02.582 RX [1425039] [INFO] [TRM] [trm_slot.c:327:trm_calc_multi_rate_slot_config] Rate[0]: mode=8, brdBlocks=0, ulBlocks=2, dlBlocks=2
+2026-12-23T15:04:02.598 RX [1425050] [INFO] [TRM] [trm_slot.c:331:trm_calc_multi_rate_slot_config] MinGap position config: BCN=0, BRD=0, UL=0, DL=1
+2026-12-23T15:04:02.599 RX [1425060] [INFO] [TRM] [trm_slot.c:377:trm_calc_multi_rate_slot_config] Rate[0] raw period: 222220 us (BCN:42732 + BRD:0 + UL:88544 + DL:90944)
+2026-12-23T15:04:02.614 RX [1425073] [INFO] [TRM] [trm_slot.c:381:trm_calc_multi_rate_slot_config] Total raw frame period: 222220 us
+2026-12-23T15:04:02.630 RX [1425082] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=1, gap=777780 us, period=1000000 us
+2026-12-23T15:04:02.647 RX [1425094] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=2, gap=277780 us, period=500000 us
+2026-12-23T15:04:02.647 RX [1425106] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=4, gap=27780 us, period=250000 us
+2026-12-23T15:04:02.663 RX [1425118] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=6s, N=25, gap=17780 us, period=240000 us
+2026-12-23T15:04:02.678 RX [1425130] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=9s, N=40, gap=2780 us, period=225000 us
+2026-12-23T15:04:02.679 RX [1425142] [INFO] [TRM] [trm_slot.c:456:trm_calc_multi_rate_slot_config] Added minGap 2780 to rate[0] DL gap
+2026-12-23T15:04:02.695 RX [1425151] [INFO] [TRM] [trm_slot.c:459:trm_calc_multi_rate_slot_config] Multi-rate slot calculation completed:
+2026-12-23T15:04:02.710 RX [1425161] [INFO] [TRM] [trm_slot.c:462:trm_calc_multi_rate_slot_config]   Frame period: 225000 us, Frame count: 40 (total 9000 ms)
+2026-12-23T15:04:02.711 RX [1425172] [INFO] [TRM] [trm_slot.c:464:trm_calc_multi_rate_slot_config]   Total raw period: 222220 us, Added gap: 2780 us
+2026-12-23T15:04:02.727 RX [1425182] [INFO] [TRM] [trm_slot.c:469:trm_calc_multi_rate_slot_config]   Rate[0] - Gaps: BCN:32000, BRD:0, UL:5600, DL:10780 us
+2026-12-23T15:04:02.743 RX [1425194] [INFO] [TRM] [trm_slot.c:472:trm_calc_multi_rate_slot_config]   Rate[0] - Slot lengths: BCN:42732, BRD:0, UL:88544, DL:93724 us
+2026-12-23T15:04:02.758 RX [1425205] [INFO] [TRM] [tk8710_sat_payload_app.c:371:SatPayloadBuildSlotConfig] SAT APP slot[0]: mode=8 blocks=0/2/2 da_m=32000/0/5600/10780
+2026-12-23T15:04:02.759 RX [1425218] [INFO] [TRM] [tk8710_sat_payload_app.c:383:SatPayloadBuildSlotConfig] SAT APP slot period: raw=222220 adjusted=225000 frames=40 addedGap=2780
+2026-12-23T15:04:02.774 RX 1425231 [WARN] [CONFIG] Slot time lengths - S0:42732, S1:0, S2:88544, S3:93724 (us)
+2026-12-23T15:04:02.775 RX 1425238 [WARN] [CONFIG] Frame total time length: 225000 (us)
+2026-12-23T15:04:02.790 RX 1425244 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+2026-12-23T15:04:02.791 RX 1425250 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+2026-12-23T15:04:02.806 RX [1425256] [INFO] [TRM] [tk8710_sat_payload_app.c:1325:SatPayloadApp_SetWorkMode] SAT APP mode started: mode=3 state=4
+2026-12-23T15:04:02.839 RX OK result=0
+2026-12-23T15:04:02.886 TX AT+RREG=0xC000
+2026-12-23T15:04:02.902 RX SAT>
+2026-12-23T15:04:02.903 RX VALUE=0x00800000
+2026-12-23T15:04:02.903 RX OK result=0
+2026-12-23T15:04:25.334 RX SAT> [1447795] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 0/512, TxQueue=0/128, processed=0
+2026-12-23T15:04:37.981 TX AT+STOP
+2026-12-23T15:04:37.991 RX [1460460] [INFO] [TRM] [trm_core.c:1501:TRM_StopFrequencySweep] TRM: Frequency sweep stopped
+2026-12-23T15:04:38.007 RX [1460467] [INFO] [TRM] [trm_core.c:256:TRM_Deinit] Start TRM system cleanup
+2026-12-23T15:04:38.008 RX [1460474] [INFO] [TRM] [trm_core.c:269:TRM_Deinit] Beam management cleaned
+2026-12-23T15:04:38.023 RX [1460481] [INFO] [TRM] [trm_core.c:273:TRM_Deinit] TX queue cleaned
+2026-12-23T15:04:38.023 RX [1460486] [INFO] [TRM] [trm_core.c:280:TRM_Deinit] TRM system cleaned, state: UNINIT
+2026-12-23T15:04:38.055 RX [1460517] [INFO] [TRM] [tk8710_sat_payload_app.c:1347:SatPayloadApp_Stop] SAT APP stopped and returned to control-ready
+2026-12-23T15:04:38.056 RX OK result=0
+2026-12-23T15:04:38.315 TX AT+SETPARAM=6,0,0,0,0,52,0,52,0,509808000,126,46,255,255
+2026-12-23T15:04:38.327 RX SAT>
+2026-12-23T15:04:38.344 RX [1460799] [INFO] [TRM] [tk8710_sat_payload_app.c:1310:SatPayloadApp_SetWorkParams] SAT APP work params accepted: freq=509808000 rate=6 rfMask=0xFF localSync=1
+2026-12-23T15:04:38.439 RX OK result=0
+2026-12-23T15:04:38.496 TX AT+SETMODE=3
+2026-12-23T15:04:38.503 RX SAT>
+2026-12-23T15:04:38.519 RX [1460976] [INFO] [TRM] [trm_log.c:463:TRM_LogConfig] TRM log system configured - level:INFO, fileLogging:disabled
+2026-12-23T15:04:38.567 RX 1461026 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:04:38.568 RX 1461032 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:04:38.631 RX 1461097 [WARN] [CORE] TXADC storage txadc.bin is not available
+2026-12-23T15:04:38.631 RX 1461102 [WARN] [CORE] Using zero TXADC config
+2026-12-23T15:04:38.711 RX 1461167 [WARN] [CORE] Automatic ACM gain/calibration skipped during initialization
+2026-12-23T15:04:38.711 RX [1461174] [INFO] [TRM] [trm_log.c:440:TRM_LogInit] TRM log system initialized - level:INFO
+2026-12-23T15:04:38.727 RX [1461182] [INFO] [TRM] [trm_core.c:192:TRM_Init] Start TRM system initialization
+2026-12-23T15:04:38.728 RX [1461189] [INFO] [TRM] [trm_core.c:222:TRM_Init] Beam management initialized
+2026-12-23T15:04:38.728 RX [1461196] [INFO] [TRM] [trm_core.c:226:TRM_Init] TX queue initialized
+2026-12-23T15:04:38.742 RX [1461202] [INFO] [TRM] [trm_satellite.c:1119:TRM_SatelliteInit] TRM SAT: role=1 local=0x00000000 gsBeamMax=5 gsBeamTimeoutMs=65000 joinMaintainMs=60000 joinResp=1 cache=128
+2026-12-23T15:04:38.759 RX [1461217] [INFO] [TRM] [trm_core.c:236:TRM_Init] TRM system initialized, state: INIT
+2026-12-23T15:04:38.759 RX [1461224] [INFO] [TRM] [trm_core.c:526:TRM_RegisterDriverCallbacks] TRM Driver callbacks registered
+2026-12-23T15:04:38.775 RX [1461233] [INFO] [TRM] [trm_core.c:244:TRM_Init] TRM Driver callbacks registered
+2026-12-23T15:04:38.776 RX [1461240] [INFO] [TRM] [trm_slot.c:323:trm_calc_multi_rate_slot_config] Calculating multi-rate slot config: type=satellite, rateCount=1
+2026-12-23T15:04:38.791 RX [1461251] [INFO] [TRM] [trm_slot.c:327:trm_calc_multi_rate_slot_config] Rate[0]: mode=6, brdBlocks=0, ulBlocks=2, dlBlocks=2
+2026-12-23T15:04:38.807 RX [1461262] [INFO] [TRM] [trm_slot.c:331:trm_calc_multi_rate_slot_config] MinGap position config: BCN=0, BRD=0, UL=0, DL=1
+2026-12-23T15:04:38.823 RX [1461273] [INFO] [TRM] [trm_slot.c:377:trm_calc_multi_rate_slot_config] Rate[0] raw period: 744976 us (BCN:36340 + BRD:0 + UL:348432 + DL:360204)
+2026-12-23T15:04:38.824 RX [1461285] [INFO] [TRM] [trm_slot.c:381:trm_calc_multi_rate_slot_config] Total raw frame period: 744976 us
+2026-12-23T15:04:38.839 RX [1461294] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=1s, N=1, gap=255024 us, period=1000000 us
+2026-12-23T15:04:38.854 RX [1461306] [INFO] [TRM] [trm_slot.c:409:trm_calc_multi_rate_slot_config] Found better solution: M=3s, N=4, gap=5024 us, period=750000 us
+2026-12-23T15:04:38.855 RX [1461319] [INFO] [TRM] [trm_slot.c:456:trm_calc_multi_rate_slot_config] Added minGap 5024 to rate[0] DL gap
+2026-12-23T15:04:38.871 RX [1461328] [INFO] [TRM] [trm_slot.c:459:trm_calc_multi_rate_slot_config] Multi-rate slot calculation completed:
+2026-12-23T15:04:38.887 RX [1461337] [INFO] [TRM] [trm_slot.c:462:trm_calc_multi_rate_slot_config]   Frame period: 750000 us, Frame count: 4 (total 3000 ms)
+2026-12-23T15:04:38.888 RX [1461349] [INFO] [TRM] [trm_slot.c:464:trm_calc_multi_rate_slot_config]   Total raw period: 744976 us, Added gap: 5024 us
+2026-12-23T15:04:38.903 RX [1461359] [INFO] [TRM] [trm_slot.c:469:trm_calc_multi_rate_slot_config]   Rate[0] - Gaps: BCN:0, BRD:0, UL:19728, DL:36524 us
+2026-12-23T15:04:38.918 RX [1461370] [INFO] [TRM] [trm_slot.c:472:trm_calc_multi_rate_slot_config]   Rate[0] - Slot lengths: BCN:36340, BRD:0, UL:348432, DL:365228 us
+2026-12-23T15:04:38.919 RX [1461382] [INFO] [TRM] [tk8710_sat_payload_app.c:371:SatPayloadBuildSlotConfig] SAT APP slot[0]: mode=6 blocks=0/2/2 da_m=0/0/19728/36524
+2026-12-23T15:04:38.936 RX [1461394] [INFO] [TRM] [tk8710_sat_payload_app.c:383:SatPayloadBuildSlotConfig] SAT APP slot period: raw=744976 adjusted=750000 frames=4 addedGap=5024
+2026-12-23T15:04:38.951 RX 1461407 [WARN] [CONFIG] Slot time lengths - S0:36340, S1:0, S2:348432, S3:365228 (us)
+2026-12-23T15:04:38.951 RX 1461415 [WARN] [CONFIG] Frame total time length: 750000 (us)
+2026-12-23T15:04:38.952 RX 1461420 [WARN] [CORE] IRQ mask pre-trigger expected=0x647 readback=0x647
+2026-12-23T15:04:38.967 RX 1461426 [WARN] [CORE] IRQ mask post-trigger expected=0x647 readback=0x647
+2026-12-23T15:04:38.967 RX [1461433] [INFO] [TRM] [tk8710_sat_payload_app.c:1325:SatPayloadApp_SetWorkMode] SAT APP mode started: mode=3 state=4
+2026-12-23T15:04:39.015 RX OK result=0
+2026-12-23T15:04:39.031 RX SAT> [1461488] [INFO] [TRM] [trm_data.c:277:TRM_ProcessBeamRamReleases] TRM: Queue status - BeamRelease: 0/512, TxQueue=0/128, processed=0

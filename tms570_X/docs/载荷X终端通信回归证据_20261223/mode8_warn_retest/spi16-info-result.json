@@ -1,0 +1,9 @@
+[
+  {
+    "case": "RF-09",
+    "rate": 8,
+    "mode": 3,
+    "pass": false,
+    "error": "terminal did not reach NWKINFO:4 after 90s"
+  }
+]
